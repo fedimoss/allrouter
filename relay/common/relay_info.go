@@ -146,7 +146,8 @@ type RelayInfo struct {
 	Billing BillingSettler
 	// BillingSource indicates whether this request is billed from wallet quota or subscription.
 	// "" or "wallet" => wallet; "subscription" => subscription
-	BillingSource string
+	BillingSource  string
+	WalletPaidOnly bool
 	// WalletRewardConsumed / WalletPaidConsumed are the final wallet funding
 	// breakdown captured after settlement. Async tasks persist this snapshot and
 	// defer invite consumption rebates until the task reaches SUCCESS.

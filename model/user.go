@@ -2007,6 +2007,8 @@ type UserQuotaBreakdown struct {
 	PaidUsed   int
 }
 
+var ErrInsufficientUserPaidQuota = errors.New("user recharged quota is not enough")
+
 // 钱包消费时先扣 reward_quota，不够再扣充值余额。
 func DecreaseUserQuotaPreferReward(id int, quota int) (UserQuotaBreakdown, error) {
 	breakdown := UserQuotaBreakdown{Total: quota}
@@ -2049,6 +2051,51 @@ func DecreaseUserQuotaPreferReward(id int, quota int) (UserQuotaBreakdown, error
 	if err != nil {
 		return breakdown, err
 	}
+	gopool.Go(func() {
+		if err := cacheDecrUserQuota(id, int64(quota)); err != nil {
+			common.SysLog("failed to decrease user quota: " + err.Error())
+		}
+	})
+	return breakdown, nil
+}
+
+// DecreaseUserPaidQuota deducts only the portion of quota not tracked as
+// reward_quota. The wallet balance is stored in quota, so recharged quota is
+// quota - reward_quota, clamped to the valid range.
+func DecreaseUserPaidQuota(id int, quota int) (UserQuotaBreakdown, error) {
+	breakdown := UserQuotaBreakdown{Total: quota}
+	if quota < 0 {
+		return breakdown, errors.New("quota cannot be negative")
+	}
+	if quota == 0 {
+		return breakdown, nil
+	}
+
+	err := DB.Transaction(func(tx *gorm.DB) error {
+		var user User
+		if err := tx.Set("gorm:query_option", "FOR UPDATE").
+			Select("id", "quota", "reward_quota").
+			Where("id = ?", id).
+			First(&user).Error; err != nil {
+			return err
+		}
+		rewardAvailable := user.RewardQuota
+		if rewardAvailable < 0 {
+			rewardAvailable = 0
+		}
+		if rewardAvailable > user.Quota {
+			rewardAvailable = user.Quota
+		}
+		paidAvailable := user.Quota - rewardAvailable
+		if paidAvailable < quota {
+			return fmt.Errorf("%w: available %s, need %s", ErrInsufficientUserPaidQuota, logger.FormatQuota(paidAvailable), logger.FormatQuota(quota))
+		}
+		return tx.Model(&User{}).Where("id = ?", id).Update("quota", gorm.Expr("quota - ?", quota)).Error
+	})
+	if err != nil {
+		return breakdown, err
+	}
+	breakdown.PaidUsed = quota
 	gopool.Go(func() {
 		if err := cacheDecrUserQuota(id, int64(quota)); err != nil {
 			common.SysLog("failed to decrease user quota: " + err.Error())

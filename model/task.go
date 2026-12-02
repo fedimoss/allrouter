@@ -197,6 +197,7 @@ type TaskBillingContext struct {
 	ProviderOwnerUserId              int                `json:"provider_owner_user_id,omitempty"`
 	ProviderOwnerReservedQuota       int                `json:"provider_owner_reserved_quota,omitempty"`
 	ProviderOwnerReservedRewardQuota int                `json:"provider_owner_reserved_reward_quota,omitempty"`
+	WalletPaidOnly                   bool               `json:"wallet_paid_only,omitempty"`
 }
 
 // GetUpstreamTaskID 获取上游真实 task ID（用于与 provider 通信）

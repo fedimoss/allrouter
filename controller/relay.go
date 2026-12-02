@@ -860,6 +860,7 @@ func RelayTask(c *gin.Context) {
 			ProviderOwnerUserId:              common.GetContextKeyInt(c, constant.ContextKeyProviderOwnerUserId),
 			ProviderOwnerReservedQuota:       relayInfo.ProviderOwnerReservedQuota,
 			ProviderOwnerReservedRewardQuota: relayInfo.ProviderOwnerReservedRewardQuota,
+			WalletPaidOnly:                   relayInfo.WalletPaidOnly,
 		}
 		if constant.IsMiniMaxH3Model(task.Properties.OriginModelName) {
 			task.PrivateData.MiniMaxH3OutputShortEdge = service.MiniMaxH3SourceShortEdge

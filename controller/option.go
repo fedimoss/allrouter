@@ -365,6 +365,15 @@ func UpdateOption(c *gin.Context) {
 			})
 			return
 		}
+	case "ModelPaidQuotaOnly":
+		err = ratio_setting.ValidateModelPaidQuotaOnlyJSON(option.Value.(string))
+		if err != nil {
+			c.JSON(http.StatusOK, gin.H{
+				"success": false,
+				"message": "invalid per-model paid-quota-only configuration: " + err.Error(),
+			})
+			return
+		}
 	case "ImageRatio":
 		err = ratio_setting.UpdateImageRatioByJSONString(option.Value.(string))
 		if err != nil {

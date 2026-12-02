@@ -5991,6 +5991,8 @@
     "Some reference media duration could not be checked locally.": "部分參考素材無法在本機讀取時長，將由後端或上游校驗。",
     "Reference video total duration must not exceed {{seconds}} seconds": "參考影片總時長不超過 {{seconds}} 秒",
     "Reference audio total duration must not exceed {{seconds}} seconds": "參考音訊總時長不超過 {{seconds}} 秒",
-    "Reference media": "參考素材"
+    "Reference media": "參考素材",
+    "Wallet charges use recharged balance only": "錢包扣款僅使用儲值餘額",
+    "When enabled, wallet charges for this model won't use reward balance. Subscriptions continue to follow the user's billing preference.": "啟用後，此模型的錢包扣款不會使用獎勵餘額。訂閱仍依照使用者的計費偏好執行。"
   }
 }

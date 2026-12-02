@@ -1178,3 +1178,26 @@ func TestFinalizeMidjourneyConsumeRebate_AppliesOnce(t *testing.T) {
 	assert.Equal(t, 50, getUserRewardQuota(t, inviterID))
 	assert.Equal(t, 1, task.ConsumeRebateSettled)
 }
+
+func TestTaskAdjustFundingPaidOnlyUsesQuotaMinusReward(t *testing.T) {
+	truncate(t)
+	const userID = 111
+	require.NoError(t, model.DB.Create(&model.User{
+		Id: userID, Username: "paid-only-task-user", AffCode: "paid-only-task-aff",
+		Quota: 100, RewardQuota: 60, Status: common.UserStatusEnabled,
+	}).Error)
+	task := makeTask(userID, 0, 0, 0, BillingSourceWallet, 0)
+	task.PrivateData.WalletQuotaBreakdownRecorded = true
+	task.PrivateData.BillingContext.WalletPaidOnly = true
+
+	require.NoError(t, taskAdjustFunding(task, 30))
+	assert.Equal(t, 70, getUserQuota(t, userID))
+	assert.Equal(t, 60, getUserRewardQuota(t, userID))
+	assert.Equal(t, 30, task.PrivateData.WalletPaidUsed)
+	assert.Zero(t, task.PrivateData.WalletRewardUsed)
+
+	err := taskAdjustFunding(task, 11)
+	require.ErrorIs(t, err, model.ErrInsufficientUserPaidQuota)
+	assert.Equal(t, 70, getUserQuota(t, userID))
+	assert.Equal(t, 60, getUserRewardQuota(t, userID))
+}

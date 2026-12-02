@@ -6039,6 +6039,8 @@
     "Some reference media duration could not be checked locally.": "Не удалось локально проверить длительность части референсных медиа.",
     "Reference video total duration must not exceed {{seconds}} seconds": "Общая длительность референсных видео не должна превышать {{seconds}} секунд",
     "Reference audio total duration must not exceed {{seconds}} seconds": "Общая длительность референсного аудио не должна превышать {{seconds}} секунд",
-    "Reference media": "Референсные медиа"
+    "Reference media": "Референсные медиа",
+    "Wallet charges use recharged balance only": "Для оплаты использовать только пополненный баланс",
+    "When enabled, wallet charges for this model won't use reward balance. Subscriptions continue to follow the user's billing preference.": "При включении оплата этой модели из кошелька не использует бонусный баланс. Подписки по-прежнему оплачиваются согласно настройкам пользователя."
   }
 }

@@ -6048,6 +6048,8 @@
     "Some reference media duration could not be checked locally.": "Some reference media duration could not be checked locally.",
     "Reference video total duration must not exceed {{seconds}} seconds": "Reference video total duration must not exceed {{seconds}} seconds",
     "Reference audio total duration must not exceed {{seconds}} seconds": "Reference audio total duration must not exceed {{seconds}} seconds",
-    "Reference media": "Reference media"
+    "Reference media": "Reference media",
+    "Wallet charges use recharged balance only": "Wallet charges use recharged balance only",
+    "When enabled, wallet charges for this model won't use reward balance. Subscriptions continue to follow the user's billing preference.": "When enabled, wallet charges for this model won't use reward balance. Subscriptions continue to follow the user's billing preference."
   }
 }

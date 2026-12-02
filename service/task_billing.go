@@ -181,7 +181,13 @@ func taskAdjustFunding(task *model.Task, delta int) error {
 		// Async task adjustments keep using reward balance first. Rebates are
 		// deferred until the task reaches SUCCESS, so only update the persisted
 		// funding snapshot here.
-		breakdown, err := model.DecreaseUserQuotaPreferReward(task.UserId, delta)
+		var breakdown model.UserQuotaBreakdown
+		var err error
+		if task.PrivateData.BillingContext != nil && task.PrivateData.BillingContext.WalletPaidOnly {
+			breakdown, err = model.DecreaseUserPaidQuota(task.UserId, delta)
+		} else {
+			breakdown, err = model.DecreaseUserQuotaPreferReward(task.UserId, delta)
+		}
 		if err != nil {
 			return err
 		}

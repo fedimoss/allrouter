@@ -6489,6 +6489,8 @@
     "Some reference media duration could not be checked locally.": "Không thể kiểm tra cục bộ thời lượng của một số phương tiện tham chiếu.",
     "Reference video total duration must not exceed {{seconds}} seconds": "Tổng thời lượng video tham chiếu không được vượt quá {{seconds}} giây",
     "Reference audio total duration must not exceed {{seconds}} seconds": "Tổng thời lượng âm thanh tham chiếu không được vượt quá {{seconds}} giây",
-    "Reference media": "Phương tiện tham chiếu"
+    "Reference media": "Phương tiện tham chiếu",
+    "Wallet charges use recharged balance only": "Ví chỉ sử dụng số dư đã nạp",
+    "When enabled, wallet charges for this model won't use reward balance. Subscriptions continue to follow the user's billing preference.": "Khi bật, khoản thanh toán từ ví cho mô hình này sẽ không dùng số dư thưởng. Gói đăng ký vẫn tuân theo tùy chọn thanh toán của người dùng."
   }
 }
