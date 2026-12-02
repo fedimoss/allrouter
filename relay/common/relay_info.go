@@ -103,19 +103,21 @@ type RelayInfo struct {
 	FirstResponseTime time.Time
 	isFirstResponse   bool
 	//SendLastReasoningResponse bool
-	IsStream               bool
-	IsGeminiBatchEmbedding bool
-	IsPlayground           bool
-	UsePrice               bool
-	RelayMode              int
-	OriginModelName        string
-	ProviderId             int
-	UserProviderId         int
-	ProviderPricingId      int
-	ProviderPublicModel    string
-	ProviderBaseModel      string
-	RequestURLPath         string
-	RequestHeaders         map[string]string
+	IsStream                         bool
+	IsGeminiBatchEmbedding           bool
+	IsPlayground                     bool
+	UsePrice                         bool
+	RelayMode                        int
+	OriginModelName                  string
+	ProviderId                       int
+	UserProviderId                   int
+	ProviderPricingId                int
+	ProviderOwnerReservedQuota       int
+	ProviderOwnerReservedRewardQuota int
+	ProviderPublicModel              string
+	ProviderBaseModel                string
+	RequestURLPath                   string
+	RequestHeaders                   map[string]string
 	// ForceRequestBodyConversion skips original body pass-through after a relay mode conversion.
 	ForceRequestBodyConversion bool
 	ShouldIncludeUsage         bool
