@@ -254,6 +254,12 @@ func GetAndValidateTextRequest(c *gin.Context, relayMode int) (*dto.GeneralOpenA
 		return nil, err
 	}
 
+	if relayMode == relayconstant.RelayModeChatCompletions {
+		if err := NormalizeChatReasoningEffort(textRequest); err != nil {
+			return nil, err
+		}
+	}
+
 	if textRequest.ReasoningEffort == "" && len(textRequest.THINKING) > 0 {
 		var thinking struct {
 			Type string `json:"type"`

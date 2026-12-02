@@ -207,6 +207,12 @@ func TextHelper(c *gin.Context, info *relaycommon.RelayInfo) (newAPIError *types
 				return types.NewError(err, types.ErrorCodeInvalidRequest, types.ErrOptionWithSkipRetry())
 			}
 		}
+		if !passThroughBodyEnabled && info.RelayMode == relayconstant.RelayModeChatCompletions && info.RelayFormat == types.RelayFormatOpenAI {
+			jsonData, err = helper.NormalizeChatReasoningEffortBody(jsonData, info)
+			if err != nil {
+				return types.NewError(err, types.ErrorCodeConvertRequestFailed, types.ErrOptionWithSkipRetry())
+			}
+		}
 		if !passThroughBodyEnabled {
 			logger.LogDebug(c, "text request body: %s", jsonData)
 		}
