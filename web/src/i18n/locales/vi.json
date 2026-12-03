@@ -6489,6 +6489,11 @@
     "Some reference media duration could not be checked locally.": "Không thể kiểm tra cục bộ thời lượng của một số phương tiện tham chiếu.",
     "Reference video total duration must not exceed {{seconds}} seconds": "Tổng thời lượng video tham chiếu không được vượt quá {{seconds}} giây",
     "Reference audio total duration must not exceed {{seconds}} seconds": "Tổng thời lượng âm thanh tham chiếu không được vượt quá {{seconds}} giây",
-    "Reference media": "Phương tiện tham chiếu"
+    "Reference media": "Phương tiện tham chiếu",
+    "请输入有效的手机号或邮箱": "Vui lòng nhập số điện thoại hoặc email hợp lệ",
+    "请输入有效的电话号码": "Vui lòng nhập số điện thoại hợp lệ",
+    "问题描述不能超过 500 个字符": "Mô tả vấn đề không được vượt quá 500 ký tự",
+    "业务场景与需求不能超过 500 个字符": "Bối cảnh kinh doanh và yêu cầu không được vượt quá 500 ký tự",
+    "其他补充不能超过 200 个字符": "Thông tin bổ sung khác không được vượt quá 200 ký tự"
   }
 }

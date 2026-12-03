@@ -160,12 +160,17 @@ func SetApiRouter(router *gin.Engine) {
 			}
 
 			// 问卷提交：公开接口（登录可选），未登录用户可通过域名归属服务商提交；
-			// QuestionnaireSubmitRateLimit 独立限流（10 次/10 分钟/IP），防止匿名刷库
+			// QuestionnaireSubmitRateLimit 仅作用于这条问卷提交路由（5 次/60 秒 + 20 次/小时/IP），
+			// 防止匿名刷库，不影响其他接口。
 			userRoute.POST("/questionnaire", middleware.TryUserAuth(), middleware.QuestionnaireSubmitRateLimit(), middleware.AnonymousRequestBodyLimit(), controller.SubmitUserQuestionnaire)
-			// 问卷截图上传：公开接口（登录可选）。请求体在 multipart 解析前按 6MB 截断，
-			// 魔数/大小/类型白名单在控制器内校验；UploadRateLimit 独立限流（10 次/60 秒/IP），
-			// 不与注册等 CriticalRateLimit 关键接口共用配额
-			userRoute.POST("/questionnaire/upload", middleware.TryUserAuth(), middleware.RequestBodyLimit(controller.QuestionnaireUploadBodyLimit), middleware.UploadRateLimit(), controller.UploadQuestionnaireFile)
+			// 问卷附件上传：两个公开接口（登录可选），白名单与 body 上限互不复用。
+			// 请求体在 multipart 解析前按各自上限截断，魔数/大小/类型白名单在控制器内校验；
+			// QuestionnaireUploadRateLimit 仅作用于这两条问卷上传路由（5 次/60 秒 + 20 次/小时，按 IP），
+			// 不影响其他上传功能。问题截图（/userQuestion）：仅图片，单张 5MB。
+			// 限流放在 body 读取之前，避免已超额请求仍被缓冲整段 multipart。
+			userRoute.POST("/questionnaire/screenshot", middleware.TryUserAuth(), middleware.QuestionnaireUploadRateLimit(), middleware.RequestBodyLimit(controller.QuestionnaireScreenshotBodyLimit), controller.UploadQuestionnaireScreenshot)
+			// 合作申请资料：文档宽白名单（含图片），单个 10MB
+			userRoute.POST("/questionnaire/attachment", middleware.TryUserAuth(), middleware.QuestionnaireUploadRateLimit(), middleware.RequestBodyLimit(controller.QuestionnaireAttachmentBodyLimit), controller.UploadQuestionnaireAttachment)
 
 			adminRoute := userRoute.Group("/")
 			adminRoute.Use(middleware.AdminOrModuleAuth("user"))

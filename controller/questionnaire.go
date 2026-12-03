@@ -29,25 +29,6 @@ type UserQuestionnaireRequest struct {
 // 站点归属解析优先级：
 //  1. 站点域名（前端传入的页面域名，或请求所在域名）匹配 provider_domains；
 //  2. 域名未匹配到服务商（主站）：已登录用户取其 provider_id，未登录归主站(0)
-//
-// 问卷内附件引用数量上限：与前端 3 张截图 / 3 份资料的约束一致，防绕过前端塞超长数组
-const maxSurveyAttachmentCount = 3
-
-// checkSurveyAttachmentLimit 校验 survey_data 中的附件引用数组（screenshots / files）
-// 长度不超上限；字段不存在或非数组时跳过，不影响老数据。
-func checkSurveyAttachmentLimit(surveyData map[string]interface{}) error {
-	for _, field := range []string{"screenshots", "files"} {
-		arr, ok := surveyData[field].([]interface{})
-		if !ok {
-			continue
-		}
-		if len(arr) > maxSurveyAttachmentCount {
-			return errors.New("附件数量不能超过 3 个")
-		}
-	}
-	return nil
-}
-
 func SubmitUserQuestionnaire(c *gin.Context) {
 	var req UserQuestionnaireRequest
 	if err := common.UnmarshalBodyReusable(c, &req); err != nil {
@@ -56,10 +37,6 @@ func SubmitUserQuestionnaire(c *gin.Context) {
 	}
 	if len(req.SurveyData) == 0 {
 		common.ApiErrorMsg(c, "问卷数据不能为空")
-		return
-	}
-	if err := checkSurveyAttachmentLimit(req.SurveyData); err != nil {
-		common.ApiErrorMsg(c, err.Error())
 		return
 	}
 
@@ -75,6 +52,14 @@ func SubmitUserQuestionnaire(c *gin.Context) {
 		return
 	}
 
+	// 按问卷类型做必填/空值/类型/枚举/格式/长度校验，并剥离未知字段。
+	// 放在 provider 解析之前：非法请求无需触库，匿名刷库也不会产生脏记录。
+	sanitizedData, err := validateAndSanitizeSurveyData(surveyType, req.SurveyData)
+	if err != nil {
+		common.ApiErrorMsg(c, err.Error())
+		return
+	}
+
 	providerId, err := resolveQuestionnaireProviderId(c, req.Domain)
 	if err != nil {
 		common.ApiErrorMsg(c, err.Error())
@@ -82,7 +67,7 @@ func SubmitUserQuestionnaire(c *gin.Context) {
 	}
 	userId := c.GetInt("id")
 
-	jsonBytes, err := common.Marshal(req.SurveyData)
+	jsonBytes, err := common.Marshal(sanitizedData)
 	if err != nil {
 		common.ApiErrorMsg(c, "问卷数据序列化失败")
 		return
@@ -92,7 +77,8 @@ func SubmitUserQuestionnaire(c *gin.Context) {
 	// /cooperationApplication 传 2 合作申请
 	record, err := model.CreateUserQuestionnaire(providerId, userId, surveyType, string(jsonBytes))
 	if err != nil {
-		common.ApiErrorMsg(c, err.Error())
+		common.SysLog("failed to create questionnaire: " + err.Error())
+		common.ApiErrorMsg(c, "提交失败，请稍后重试")
 		return
 	}
 

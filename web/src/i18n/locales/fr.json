@@ -6008,6 +6008,11 @@
     "Some reference media duration could not be checked locally.": "Certaines durées de médias de référence n'ont pas pu être vérifiées localement.",
     "Reference video total duration must not exceed {{seconds}} seconds": "La durée totale des vidéos de référence ne doit pas dépasser {{seconds}} secondes",
     "Reference audio total duration must not exceed {{seconds}} seconds": "La durée totale de l'audio de référence ne doit pas dépasser {{seconds}} secondes",
-    "Reference media": "Médias de référence"
+    "Reference media": "Médias de référence",
+    "请输入有效的手机号或邮箱": "Veuillez saisir un numéro de téléphone ou une adresse e-mail valide",
+    "请输入有效的电话号码": "Veuillez saisir un numéro de téléphone valide",
+    "问题描述不能超过 500 个字符": "La description du problème ne peut pas dépasser 500 caractères",
+    "业务场景与需求不能超过 500 个字符": "Le scénario d’activité et les besoins ne peuvent pas dépasser 500 caractères",
+    "其他补充不能超过 200 个字符": "Les informations complémentaires ne peuvent pas dépasser 200 caractères"
   }
 }

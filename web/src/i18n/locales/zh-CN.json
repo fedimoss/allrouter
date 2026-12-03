@@ -5981,6 +5981,11 @@
     "Some reference media duration could not be checked locally.": "部分参考素材无法在本地读取时长，将由后端或上游校验。",
     "Reference video total duration must not exceed {{seconds}} seconds": "参考视频总时长不超过 {{seconds}} 秒",
     "Reference audio total duration must not exceed {{seconds}} seconds": "参考音频总时长不超过 {{seconds}} 秒",
-    "Reference media": "参考素材"
+    "Reference media": "参考素材",
+    "请输入有效的手机号或邮箱": "请输入有效的手机号或邮箱",
+    "请输入有效的电话号码": "请输入有效的电话号码",
+    "问题描述不能超过 500 个字符": "问题描述不能超过 500 个字符",
+    "业务场景与需求不能超过 500 个字符": "业务场景与需求不能超过 500 个字符",
+    "其他补充不能超过 200 个字符": "其他补充不能超过 200 个字符"
   }
 }

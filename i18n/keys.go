@@ -243,11 +243,13 @@ const (
 	MsgTwoFACodeInvalid   = "twofa.code_invalid"
 )
 
-// Rate limit related messages
+// 限流相关提示文案
 const (
 	MsgRateLimitReached       = "rate_limit.reached"
 	MsgRateLimitTotalReached  = "rate_limit.total_reached"
 	MsgUploadRateLimitReached = "rate_limit.upload_reached"
+	// 问卷提交限流提示：提交次数过多，请稍后再试
+	MsgQuestionnaireSubmitRateLimitReached = "rate_limit.questionnaire_submit_reached"
 )
 
 // Setting related messages
