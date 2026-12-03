@@ -6040,6 +6040,8 @@
     "Reference video total duration must not exceed {{seconds}} seconds": "Общая длительность референсных видео не должна превышать {{seconds}} секунд",
     "Reference audio total duration must not exceed {{seconds}} seconds": "Общая длительность референсного аудио не должна превышать {{seconds}} секунд",
     "Reference media": "Референсные медиа",
+    "Wallet charges use recharged balance only": "Для оплаты использовать только пополненный баланс",
+    "When enabled, wallet charges for this model won't use reward balance. Subscriptions continue to follow the user's billing preference.": "При включении оплата этой модели из кошелька не использует бонусный баланс. Подписки по-прежнему оплачиваются согласно настройкам пользователя.",
     "请输入有效的手机号或邮箱": "Введите действительный номер телефона или адрес электронной почты",
     "请输入有效的电话号码": "Введите действительный номер телефона",
     "问题描述不能超过 500 个字符": "Описание проблемы не может превышать 500 символов",

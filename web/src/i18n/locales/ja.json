@@ -5970,6 +5970,8 @@
     "Reference video total duration must not exceed {{seconds}} seconds": "参照動画の合計時間は {{seconds}} 秒以下にしてください",
     "Reference audio total duration must not exceed {{seconds}} seconds": "参照音声の合計時間は {{seconds}} 秒以下にしてください",
     "Reference media": "参照メディア",
+    "Wallet charges use recharged balance only": "ウォレットではチャージ残高のみを使用",
+    "When enabled, wallet charges for this model won't use reward balance. Subscriptions continue to follow the user's billing preference.": "有効にすると、このモデルのウォレット決済では報酬残高を使用しません。サブスクリプションは引き続きユーザーの課金設定に従います。",
     "请输入有效的手机号或邮箱": "有効な電話番号またはメールアドレスを入力してください",
     "请输入有效的电话号码": "有効な電話番号を入力してください",
     "问题描述不能超过 500 个字符": "問題の説明は500文字以内で入力してください",

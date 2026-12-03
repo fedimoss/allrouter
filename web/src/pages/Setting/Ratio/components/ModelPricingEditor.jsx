@@ -126,6 +126,7 @@ export default function ModelPricingEditor({
     handleOptionalFieldToggle,
     handleNumericFieldChange,
     handleBillingModeChange,
+    handleWalletPaidOnlyChange,
     handleBillingExprChange,
     handleRequestRuleExprChange,
     handleDefaultResolutionChange,
@@ -417,6 +418,22 @@ export default function ModelPricingEditor({
               />
             ) : (
               <div>
+                <Card bodyStyle={{ padding: 16 }} style={{ marginBottom: 16 }}>
+                  <div className='flex items-center justify-between gap-4'>
+                    <div>
+                      <div className='font-medium text-gray-700'>
+                        {t('Wallet charges use recharged balance only')}
+                      </div>
+                      <div className='mt-1 text-xs text-gray-500'>
+                        {t("When enabled, wallet charges for this model won't use reward balance. Subscriptions continue to follow the user's billing preference.")}
+                      </div>
+                    </div>
+                    <Switch
+                      checked={Boolean(selectedModel.walletPaidOnly)}
+                      onChange={handleWalletPaidOnlyChange}
+                    />
+                  </div>
+                </Card>
                 <div className='mb-4'>
                   <div className='mb-2 font-medium text-gray-700'>
                     {t('计费方式')}

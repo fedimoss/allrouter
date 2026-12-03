@@ -134,11 +134,12 @@ type TaskPrivateData struct {
 	BillingContext          *TaskBillingContext `json:"billing_context,omitempty"`           // 计费参数快照（用于轮询阶段重新计算）
 	// New async wallet tasks persist the funding split so terminal refunds and
 	// adjustments preserve reward/paid balance semantics.
-	WalletQuotaBreakdownRecorded bool `json:"wallet_quota_breakdown_recorded,omitempty"`
-	WalletRewardUsed             int  `json:"wallet_reward_used,omitempty"`
-	WalletPaidUsed               int  `json:"wallet_paid_used,omitempty"`
-	ConsumeRebateSettled         bool `json:"consume_rebate_settled,omitempty"`
-	ProviderProfitSettled        bool `json:"provider_profit_settled,omitempty"`
+	WalletQuotaBreakdownRecorded    bool `json:"wallet_quota_breakdown_recorded,omitempty"`
+	WalletRewardUsed                int  `json:"wallet_reward_used,omitempty"`
+	WalletPaidUsed                  int  `json:"wallet_paid_used,omitempty"`
+	ConsumeRebateSettled            bool `json:"consume_rebate_settled,omitempty"`
+	ProviderProfitSettled           bool `json:"provider_profit_settled,omitempty"`
+	ProviderCostReservationReleased bool `json:"provider_cost_reservation_released,omitempty"`
 	// Billing settlement is a small two-phase state machine for asynchronous
 	// tasks.  Funding (wallet/subscription) and token quota are persisted
 	// independently because the two stores cannot be committed atomically.  If
@@ -174,26 +175,29 @@ var miniMaxH3QueueMutex sync.Mutex
 
 // TaskBillingContext 记录任务提交时的计费参数，以便轮询阶段可以重新计算额度。
 type TaskBillingContext struct {
-	ModelPrice          float64            `json:"model_price,omitempty"`       // 模型单价
-	GroupRatio          float64            `json:"group_ratio,omitempty"`       // 分组倍率
-	ModelRatio          float64            `json:"model_ratio,omitempty"`       // 模型倍率
-	OtherRatios         map[string]float64 `json:"other_ratios,omitempty"`      // 附加倍率（时长、分辨率等）
-	OriginModelName     string             `json:"origin_model_name,omitempty"` // 模型名称，必须为OriginModelName
-	ProviderId          int                `json:"provider_id,omitempty"`
-	ProviderPricingId   int                `json:"provider_pricing_id,omitempty"`
-	ProviderPublicModel string             `json:"provider_public_model,omitempty"`
-	ProviderBaseModel   string             `json:"provider_base_model,omitempty"`
-	PerCallBilling      bool               `json:"per_call_billing,omitempty"` // 按次计费：跳过轮询阶段的差额结算
-	BillingMode         string             `json:"billing_mode,omitempty"`
-	BillingUnit         string             `json:"billing_unit,omitempty"`
-	Resolution          string             `json:"resolution,omitempty"`
-	UnitPrice           float64            `json:"unit_price,omitempty"`
-	UnitCount           float64            `json:"unit_count,omitempty"`
-	OutputCount         int                `json:"output_count,omitempty"`
-	BaseQuota           int                `json:"base_quota,omitempty"`
-	ProviderBaseQuota   int                `json:"provider_base_quota,omitempty"`
-	ProviderUserQuota   int                `json:"provider_user_quota,omitempty"`
-	ProviderOwnerUserId int                `json:"provider_owner_user_id,omitempty"`
+	ModelPrice                       float64            `json:"model_price,omitempty"`       // 模型单价
+	GroupRatio                       float64            `json:"group_ratio,omitempty"`       // 分组倍率
+	ModelRatio                       float64            `json:"model_ratio,omitempty"`       // 模型倍率
+	OtherRatios                      map[string]float64 `json:"other_ratios,omitempty"`      // 附加倍率（时长、分辨率等）
+	OriginModelName                  string             `json:"origin_model_name,omitempty"` // 模型名称，必须为OriginModelName
+	ProviderId                       int                `json:"provider_id,omitempty"`
+	ProviderPricingId                int                `json:"provider_pricing_id,omitempty"`
+	ProviderPublicModel              string             `json:"provider_public_model,omitempty"`
+	ProviderBaseModel                string             `json:"provider_base_model,omitempty"`
+	PerCallBilling                   bool               `json:"per_call_billing,omitempty"` // 按次计费：跳过轮询阶段的差额结算
+	BillingMode                      string             `json:"billing_mode,omitempty"`
+	BillingUnit                      string             `json:"billing_unit,omitempty"`
+	Resolution                       string             `json:"resolution,omitempty"`
+	UnitPrice                        float64            `json:"unit_price,omitempty"`
+	UnitCount                        float64            `json:"unit_count,omitempty"`
+	OutputCount                      int                `json:"output_count,omitempty"`
+	BaseQuota                        int                `json:"base_quota,omitempty"`
+	ProviderBaseQuota                int                `json:"provider_base_quota,omitempty"`
+	ProviderUserQuota                int                `json:"provider_user_quota,omitempty"`
+	ProviderOwnerUserId              int                `json:"provider_owner_user_id,omitempty"`
+	ProviderOwnerReservedQuota       int                `json:"provider_owner_reserved_quota,omitempty"`
+	ProviderOwnerReservedRewardQuota int                `json:"provider_owner_reserved_reward_quota,omitempty"`
+	WalletPaidOnly                   bool               `json:"wallet_paid_only,omitempty"`
 }
 
 // GetUpstreamTaskID 获取上游真实 task ID（用于与 provider 通信）

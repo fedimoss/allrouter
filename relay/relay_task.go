@@ -608,12 +608,13 @@ func RelayTaskSubmit(c *gin.Context, info *relaycommon.RelayInfo) (*TaskSubmitRe
 		common.SetContextKey(c, constant.ContextKeyProviderBaseQuota, importCostQuota)
 		common.SetContextKey(c, constant.ContextKeyProviderUserQuota, providerQuota)
 		if ownerUserID := common.GetContextKeyInt(c, constant.ContextKeyProviderOwnerUserId); ownerUserID > 0 {
-			ownerQuota, ownerErr := model.GetUserQuota(ownerUserID, false)
-			if ownerErr != nil {
-				return nil, service.TaskErrorWrapperLocal(ownerErr, "provider_quota_query_failed", http.StatusInternalServerError)
-			}
-			if ownerQuota < importCostQuota {
-				return nil, service.TaskErrorWrapperLocal(fmt.Errorf("provider quota is not enough"), "provider_quota_not_enough", http.StatusForbidden)
+			if importCostQuota > 0 {
+				rewardReserved, reserveErr := model.ReserveProviderCost(info.ProviderId, ownerUserID, importCostQuota)
+				if reserveErr != nil {
+					return nil, service.TaskErrorWrapperLocal(reserveErr, "provider_quota_not_enough", http.StatusForbidden)
+				}
+				info.ProviderOwnerReservedQuota = importCostQuota
+				info.ProviderOwnerReservedRewardQuota = rewardReserved
 			}
 		}
 	}

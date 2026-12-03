@@ -673,7 +673,13 @@ func PostConsumeQuota(relayInfo *relaycommon.RelayInfo, quota int, preConsumedQu
 		// Wallet
 		if quota > 0 {
 			//兼容旧的 PostConsumeQuota 路径：没有 BillingSession 的钱包扣费也改成奖励优先，并对充值额度消费部分触发返利。
-			breakdown, decreaseErr := model.DecreaseUserQuotaPreferReward(relayInfo.UserId, quota)
+			var breakdown model.UserQuotaBreakdown
+			var decreaseErr error
+			if ratio_setting.ModelUsesPaidQuotaOnly(relayInfo.OriginModelName) {
+				breakdown, decreaseErr = model.DecreaseUserPaidQuota(relayInfo.UserId, quota)
+			} else {
+				breakdown, decreaseErr = model.DecreaseUserQuotaPreferReward(relayInfo.UserId, quota)
+			}
 			err = decreaseErr
 			if err == nil {
 				relayInfo.WalletRewardConsumed = breakdown.RewardUsed

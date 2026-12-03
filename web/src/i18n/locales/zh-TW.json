@@ -5992,6 +5992,8 @@
     "Reference video total duration must not exceed {{seconds}} seconds": "參考影片總時長不超過 {{seconds}} 秒",
     "Reference audio total duration must not exceed {{seconds}} seconds": "參考音訊總時長不超過 {{seconds}} 秒",
     "Reference media": "參考素材",
+    "Wallet charges use recharged balance only": "錢包扣款僅使用儲值餘額",
+    "When enabled, wallet charges for this model won't use reward balance. Subscriptions continue to follow the user's billing preference.": "啟用後，此模型的錢包扣款不會使用獎勵餘額。訂閱仍依照使用者的計費偏好執行。",
     "请输入有效的手机号或邮箱": "請輸入有效的手機號或郵箱",
     "请输入有效的电话号码": "請輸入有效的電話號碼",
     "问题描述不能超过 500 个字符": "問題描述不能超過 500 個字元",

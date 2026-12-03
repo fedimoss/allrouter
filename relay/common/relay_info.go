@@ -103,19 +103,21 @@ type RelayInfo struct {
 	FirstResponseTime time.Time
 	isFirstResponse   bool
 	//SendLastReasoningResponse bool
-	IsStream               bool
-	IsGeminiBatchEmbedding bool
-	IsPlayground           bool
-	UsePrice               bool
-	RelayMode              int
-	OriginModelName        string
-	ProviderId             int
-	UserProviderId         int
-	ProviderPricingId      int
-	ProviderPublicModel    string
-	ProviderBaseModel      string
-	RequestURLPath         string
-	RequestHeaders         map[string]string
+	IsStream                         bool
+	IsGeminiBatchEmbedding           bool
+	IsPlayground                     bool
+	UsePrice                         bool
+	RelayMode                        int
+	OriginModelName                  string
+	ProviderId                       int
+	UserProviderId                   int
+	ProviderPricingId                int
+	ProviderOwnerReservedQuota       int
+	ProviderOwnerReservedRewardQuota int
+	ProviderPublicModel              string
+	ProviderBaseModel                string
+	RequestURLPath                   string
+	RequestHeaders                   map[string]string
 	// ForceRequestBodyConversion skips original body pass-through after a relay mode conversion.
 	ForceRequestBodyConversion bool
 	ShouldIncludeUsage         bool
@@ -144,7 +146,8 @@ type RelayInfo struct {
 	Billing BillingSettler
 	// BillingSource indicates whether this request is billed from wallet quota or subscription.
 	// "" or "wallet" => wallet; "subscription" => subscription
-	BillingSource string
+	BillingSource  string
+	WalletPaidOnly bool
 	// WalletRewardConsumed / WalletPaidConsumed are the final wallet funding
 	// breakdown captured after settlement. Async tasks persist this snapshot and
 	// defer invite consumption rebates until the task reaches SUCCESS.

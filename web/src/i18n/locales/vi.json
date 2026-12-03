@@ -6490,6 +6490,8 @@
     "Reference video total duration must not exceed {{seconds}} seconds": "Tổng thời lượng video tham chiếu không được vượt quá {{seconds}} giây",
     "Reference audio total duration must not exceed {{seconds}} seconds": "Tổng thời lượng âm thanh tham chiếu không được vượt quá {{seconds}} giây",
     "Reference media": "Phương tiện tham chiếu",
+    "Wallet charges use recharged balance only": "Ví chỉ sử dụng số dư đã nạp",
+    "When enabled, wallet charges for this model won't use reward balance. Subscriptions continue to follow the user's billing preference.": "Khi bật, khoản thanh toán từ ví cho mô hình này sẽ không dùng số dư thưởng. Gói đăng ký vẫn tuân theo tùy chọn thanh toán của người dùng.",
     "请输入有效的手机号或邮箱": "Vui lòng nhập số điện thoại hoặc email hợp lệ",
     "请输入有效的电话号码": "Vui lòng nhập số điện thoại hợp lệ",
     "问题描述不能超过 500 个字符": "Mô tả vấn đề không được vượt quá 500 ký tự",

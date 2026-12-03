@@ -29,6 +29,7 @@ type FundingSource interface {
 
 type WalletFunding struct {
 	userId         int
+	paidOnly       bool
 	consumed       int // 实际预扣的用户额度
 	rewardConsumed int
 	paidConsumed   int
@@ -40,7 +41,7 @@ func (w *WalletFunding) PreConsume(amount int) error {
 	if amount <= 0 {
 		return nil
 	}
-	breakdown, err := model.DecreaseUserQuotaPreferReward(w.userId, amount)
+	breakdown, err := w.decreaseQuota(amount)
 	if err != nil {
 		return err
 	}
@@ -56,7 +57,7 @@ func (w *WalletFunding) Settle(delta int) error {
 		return nil
 	}
 	if delta > 0 {
-		breakdown, err := model.DecreaseUserQuotaPreferReward(w.userId, delta)
+		breakdown, err := w.decreaseQuota(delta)
 		if err != nil {
 			return err
 		}
@@ -86,6 +87,13 @@ func (w *WalletFunding) Settle(delta int) error {
 	w.paidConsumed -= paidRefund
 	w.rewardConsumed -= rewardRefund
 	return nil
+}
+
+func (w *WalletFunding) decreaseQuota(amount int) (model.UserQuotaBreakdown, error) {
+	if w.paidOnly {
+		return model.DecreaseUserPaidQuota(w.userId, amount)
+	}
+	return model.DecreaseUserQuotaPreferReward(w.userId, amount)
 }
 
 func (w *WalletFunding) Refund() error {

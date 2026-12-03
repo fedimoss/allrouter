@@ -12,24 +12,26 @@ import (
 )
 
 type ProviderProfit struct {
-	Id                int    `json:"id"`
-	ProviderId        int    `json:"provider_id" gorm:"index;not null"`
-	OwnerUserId       int    `json:"owner_user_id" gorm:"index;not null"`
-	ProviderUserId    int    `json:"provider_user_id" gorm:"index;not null"`
-	RequestId         string `json:"request_id" gorm:"type:varchar(64);uniqueIndex;not null"`
-	PublicModelName   string `json:"public_model_name" gorm:"type:varchar(255)"`
-	BaseModelName     string `json:"base_model_name" gorm:"type:varchar(255)"`
-	ProviderUserQuota int    `json:"provider_user_quota"`
-	BaseCostQuota     int    `json:"base_cost_quota"`
-	PaidQuota         int    `json:"paid_quota"`
-	CoveredCostQuota  int    `json:"covered_cost_quota"`
-	OwnerCostQuota    int    `json:"owner_cost_quota"`
-	ProfitQuota       int    `json:"profit_quota"`
-	GrossProfitQuota  int    `json:"gross_profit_quota" gorm:"default:0"`
-	RebateQuota       int    `json:"rebate_quota" gorm:"default:0"`
-	ProfitSettled     bool   `json:"profit_settled" gorm:"default:false;index"`
-	OwnerCostSettled  bool   `json:"owner_cost_settled" gorm:"default:false;index"`
-	CreatedAt         int64  `json:"created_at" gorm:"bigint;index"`
+	Id                       int    `json:"id"`
+	ProviderId               int    `json:"provider_id" gorm:"index;not null"`
+	OwnerUserId              int    `json:"owner_user_id" gorm:"index;not null"`
+	ProviderUserId           int    `json:"provider_user_id" gorm:"index;not null"`
+	RequestId                string `json:"request_id" gorm:"type:varchar(64);uniqueIndex;not null"`
+	PublicModelName          string `json:"public_model_name" gorm:"type:varchar(255)"`
+	BaseModelName            string `json:"base_model_name" gorm:"type:varchar(255)"`
+	ProviderUserQuota        int    `json:"provider_user_quota"`
+	BaseCostQuota            int    `json:"base_cost_quota"`
+	PaidQuota                int    `json:"paid_quota"`
+	CoveredCostQuota         int    `json:"covered_cost_quota"`
+	OwnerCostQuota           int    `json:"owner_cost_quota"`
+	ProfitQuota              int    `json:"profit_quota"`
+	GrossProfitQuota         int    `json:"gross_profit_quota" gorm:"default:0"`
+	RebateQuota              int    `json:"rebate_quota" gorm:"default:0"`
+	ProfitSettled            bool   `json:"profit_settled" gorm:"default:false;index"`
+	OwnerCostSettled         bool   `json:"owner_cost_settled" gorm:"default:false;index"`
+	CreatedAt                int64  `json:"created_at" gorm:"bigint;index"`
+	OwnerReservedQuota       int    `json:"-" gorm:"-"`
+	OwnerReservedRewardQuota int    `json:"-" gorm:"-"`
 }
 
 func (ProviderProfit) TableName() string {
@@ -351,15 +353,13 @@ func ApplyProviderProfit(record *ProviderProfit) (*ProviderProfitApplyResult, er
 	if record == nil || record.ProviderId <= 0 || record.OwnerUserId <= 0 || record.ProviderUserId <= 0 || record.RequestId == "" {
 		return result, nil
 	}
-	if record.ProfitQuota <= 0 && record.OwnerCostQuota <= 0 {
-		return result, nil
-	}
 	if record.CreatedAt == 0 {
 		record.CreatedAt = common.GetTimestamp()
 	}
 	grossProfitQuota := record.ProfitQuota
 	receiverRebates := map[int]int{}
 	var rebateLogs []providerProfitRebateLog
+	ownerQuotaCacheDelta := 0
 	err := DB.Transaction(func(tx *gorm.DB) error {
 		var existing ProviderProfit
 		if err := tx.Where("request_id = ?", record.RequestId).First(&existing).Error; err == nil {
@@ -388,7 +388,14 @@ func ApplyProviderProfit(record *ProviderProfit) (*ProviderProfitApplyResult, er
 		if err := tx.Create(record).Error; err != nil {
 			return err
 		}
-		if record.OwnerCostQuota > 0 {
+		if record.OwnerReservedQuota > 0 {
+			reservedDelta, reservationErr := settleProviderCostReservationTx(
+				tx, record.OwnerUserId, record.OwnerReservedQuota, record.OwnerReservedRewardQuota, record.OwnerCostQuota)
+			if reservationErr != nil {
+				return reservationErr
+			}
+			ownerQuotaCacheDelta = reservedDelta
+		} else if record.OwnerCostQuota > 0 {
 			var owner User
 			if err := tx.Set("gorm:query_option", "FOR UPDATE").
 				Select("id", "quota", "reward_quota").
@@ -415,6 +422,7 @@ func ApplyProviderProfit(record *ProviderProfit) (*ProviderProfitApplyResult, er
 			}).Error; err != nil {
 				return err
 			}
+			ownerQuotaCacheDelta = record.OwnerCostQuota
 		}
 		if record.ProfitQuota > 0 {
 			if err := tx.Model(&User{}).Where("id = ?", record.OwnerUserId).Update("quota", gorm.Expr("quota + ?", record.ProfitQuota)).Error; err != nil {
@@ -449,6 +457,15 @@ func ApplyProviderProfit(record *ProviderProfit) (*ProviderProfitApplyResult, er
 	if err != nil {
 		return result, err
 	}
+	if ownerQuotaCacheDelta > 0 {
+		if cacheErr := cacheDecrUserQuota(record.OwnerUserId, int64(ownerQuotaCacheDelta)); cacheErr != nil {
+			common.SysLog("failed to decrease provider owner quota cache: " + cacheErr.Error())
+		}
+	} else if ownerQuotaCacheDelta < 0 {
+		if cacheErr := cacheIncrUserQuota(record.OwnerUserId, int64(-ownerQuotaCacheDelta)); cacheErr != nil {
+			common.SysLog("failed to increase provider owner quota cache: " + cacheErr.Error())
+		}
+	}
 	for receiverId, rebateQuota := range receiverRebates {
 		asyncIncrUserQuotaCache(receiverId, rebateQuota)
 	}
@@ -462,7 +479,7 @@ func LogProviderProfit(record *ProviderProfit) {
 	if record == nil || record.OwnerUserId <= 0 {
 		return
 	}
-	if record.OwnerCostQuota > 0 {
+	if record.OwnerReservedQuota == 0 && record.OwnerCostQuota > 0 {
 		if err := cacheDecrUserQuota(record.OwnerUserId, int64(record.OwnerCostQuota)); err != nil {
 			common.SysLog("failed to decrease provider owner quota cache: " + err.Error())
 		}

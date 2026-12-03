@@ -6009,6 +6009,8 @@
     "Reference video total duration must not exceed {{seconds}} seconds": "La durée totale des vidéos de référence ne doit pas dépasser {{seconds}} secondes",
     "Reference audio total duration must not exceed {{seconds}} seconds": "La durée totale de l'audio de référence ne doit pas dépasser {{seconds}} secondes",
     "Reference media": "Médias de référence",
+    "Wallet charges use recharged balance only": "Le portefeuille utilise uniquement le solde rechargé",
+    "When enabled, wallet charges for this model won't use reward balance. Subscriptions continue to follow the user's billing preference.": "Lorsqu'elle est activée, cette option empêche les paiements du portefeuille pour ce modèle d'utiliser le solde de récompense. Les abonnements suivent toujours la préférence de facturation de l'utilisateur.",
     "请输入有效的手机号或邮箱": "Veuillez saisir un numéro de téléphone ou une adresse e-mail valide",
     "请输入有效的电话号码": "Veuillez saisir un numéro de téléphone valide",
     "问题描述不能超过 500 个字符": "La description du problème ne peut pas dépasser 500 caractères",
