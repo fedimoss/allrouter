@@ -63,6 +63,9 @@ func (a *Adaptor) GetRequestURL(info *relaycommon.RelayInfo) (string, error) {
 
 	switch info.RelayFormat {
 	case types.RelayFormatClaude:
+		if info.ChannelOtherSettings.MoonshotMessagesCompat {
+			return fmt.Sprintf("%s/v1/messages", strings.TrimRight(baseURL, "/")), nil
+		}
 		return fmt.Sprintf("%s/anthropic/v1/messages", info.ChannelBaseUrl), nil
 	default:
 		if info.RelayMode == constant.RelayModeRerank {
