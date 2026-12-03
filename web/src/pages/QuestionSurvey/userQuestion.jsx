@@ -1,3 +1,22 @@
+/*
+Copyright (C) 2025 QuantumNous
+
+This program is free software: you can redistribute it and/or modify
+it under the terms of the GNU Affero General Public License as
+published by the Free Software Foundation, either version 3 of the
+License, or (at your option) any later version.
+
+This program is distributed in the hope that it will be useful,
+but WITHOUT ANY WARRANTY; without even the implied warranty of
+MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE. See the
+GNU Affero General Public License for more details.
+
+You should have received a copy of the GNU Affero General Public License
+along with this program. If not, see <https://www.gnu.org/licenses/>.
+
+For commercial licensing, please contact support@quantumnous.com
+*/
+
 import React, { useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import {
@@ -19,12 +38,26 @@ const systemName = getSystemName();
 // 问题截图最多张数，与后端 5MB/张限制配合
 const MAX_SCREENSHOTS = 3;
 
+// 文本字段上限，与后端 controller/questionnaire_validate.go 保持一致
+const MAX_NAME_LENGTH = 50; // 姓名
+const MAX_CONTACT_LENGTH = 100; // 联系方式（邮箱或电话）
+const MAX_DESCRIPTION_LENGTH = 500; // 问题描述
+const MAX_OTHER_LENGTH = 200; // 其他补充
+
+// 与 Go utf8.RuneCountInString 对齐：emoji 等补充平面字符按 1 个字符计数
+const countCodePoints = (value) => Array.from(value ?? '').length;
+
+// 联系方式：邮箱或电话（与后端校验正则一致）
+const CONTACT_PATTERN = /^([^\s@]+@[^\s@]+\.[^\s@]+|\+?[0-9][0-9\s-]{5,19})$/;
+
 const UserQuestion = () => {
   const { t } = useTranslation();
   const [formKey, setFormKey] = useState(0);
   // 问题截图：固定 3 个槽位块，空块点击选图自动上传，完成后回显
   const [screenshots, setScreenshots] = useState([]);
   const [uploadingSlots, setUploadingSlots] = useState([]);
+  // 提交中状态：用于禁用按钮，避免用户连续点击重复提交。
+  const [submitting, setSubmitting] = useState(false);
 
   const issueOptions = [
     t('功能问题'),
@@ -40,15 +73,20 @@ const UserQuestion = () => {
   };
 
   const handleSubmit = async (values) => {
+    if (submitting) return;
     if (uploadingSlots.length > 0) {
       Toast.warning(t('截图正在上传，请稍候'));
       return;
     }
+    setSubmitting(true);
     try {
       const res = await API.post('/api/user/questionnaire', {
         // 截图 URL 数组随表单一并存入 survey_data JSON，无需后端加列
         survey_data: {
           ...values,
+          // Semi Form.Checkbox 的表单值是布尔 checked，这里再归一化一次，
+          // 后端要求 consent 必须为 true。
+          consent: Boolean(values.consent),
           screenshots: screenshots.filter(Boolean),
         },
         // 未登录时后端按此域名匹配服务商；已登录时以用户 provider_id 为准
@@ -62,6 +100,8 @@ const UserQuestion = () => {
       }
     } catch (err) {
       Toast.error(t('提交失败，请稍后重试'));
+    } finally {
+      setSubmitting(false);
     }
   };
 
@@ -85,8 +125,9 @@ const UserQuestion = () => {
       const formData = new FormData();
       formData.append('image', uploadFile);
       formData.append('domain', window.location.host);
+      // 截图上传走独立接口，后端只接受 image 字段和图片类型。
       const res = await API.post(
-        '/api/user/questionnaire/upload',
+        '/api/user/questionnaire/screenshot',
         formData,
         {
           headers: { 'Content-Type': 'multipart/form-data' },
@@ -140,14 +181,36 @@ const UserQuestion = () => {
               <Form.Input
                 field='name'
                 label={t('姓名')}
+                maxLength={MAX_NAME_LENGTH}
+                getValueLength={countCodePoints}
                 placeholder={t('请输入您的姓名')}
-                rules={[{ required: true, message: t('请输入姓名') }]}
+                rules={[
+                  {
+                    required: true,
+                    whitespace: true,
+                    message: t('请输入姓名'),
+                  },
+                ]}
               />
               <Form.Input
                 field='contact'
                 label={t('联系方式')}
+                maxLength={MAX_CONTACT_LENGTH}
+                getValueLength={countCodePoints}
+                transform={(value) => value?.trim()}
                 placeholder={t('手机号或邮箱，方便我们回复您')}
-                rules={[{ required: true, message: t('请输入联系方式') }]}
+                rules={[
+                  {
+                    required: true,
+                    whitespace: true,
+                    message: t('请输入联系方式'),
+                  },
+                  {
+                    // 联系方式必须是邮箱或电话，与后端同一套规则。
+                    pattern: CONTACT_PATTERN,
+                    message: t('请输入有效的手机号或邮箱'),
+                  },
+                ]}
               />
               <Form.Select
                 field='issueType'
@@ -176,11 +239,28 @@ const UserQuestion = () => {
             <Form.TextArea
               field='description'
               label={t('问题描述')}
+              maxLength={MAX_DESCRIPTION_LENGTH}
+              maxCount={MAX_DESCRIPTION_LENGTH}
+              showCounter
+              getValueLength={countCodePoints}
               placeholder={t(
                 '请尽量详细描述您遇到的问题或建议，包括操作步骤、期望结果与实际结果等',
               )}
               autosize={{ minRows: 4, maxRows: 8 }}
-              rules={[{ required: true, message: t('请填写问题描述') }]}
+              rules={[
+                {
+                  required: true,
+                  whitespace: true,
+                  message: t('请填写问题描述'),
+                },
+                {
+                  // 第二层长度校验：防止程序化赋值绕过 maxLength 截断。
+                  validator: (rule, value) =>
+                    countCodePoints(value) <= MAX_DESCRIPTION_LENGTH
+                      ? Promise.resolve()
+                      : Promise.reject(t('问题描述不能超过 500 个字符')),
+                },
+              ]}
             />
 
             {/* 问题截图：非必填，3 个槽位块；空块点击选图自动上传，完成后回显，可删除 */}
@@ -238,24 +318,34 @@ const UserQuestion = () => {
             <Form.TextArea
               field='other'
               label={t('其他')}
+              maxLength={MAX_OTHER_LENGTH}
+              getValueLength={countCodePoints}
               placeholder={t('还有什么想告诉我们的')}
               autosize={{ minRows: 3, maxRows: 6 }}
             />
 
-            <Form.Checkbox field='consent' noLabel value='consent'>
-              {t(
-                '同意我们通过上述联系方式与您联系，跟进本次反馈的处理结果',
-              )}
+            {/* 未勾选同意时阻止提交，后端也会做同样校验。 */}
+            <Form.Checkbox
+              field='consent'
+              noLabel
+              value='consent'
+              trigger='change'
+              validate={(value) => (value ? undefined : t('请确认同意后继续'))}
+            >
+              {t('同意我们通过上述联系方式与您联系，跟进本次反馈的处理结果')}
             </Form.Checkbox>
           </section>
 
           <div className='question-survey__actions'>
+            {/* 提交中显示 loading 并禁用，避免重复提交。 */}
             <Button
               htmlType='submit'
               theme='solid'
               type='primary'
               icon={<IconSend />}
               block
+              loading={submitting}
+              disabled={submitting}
             >
               {t('提交反馈')}
             </Button>

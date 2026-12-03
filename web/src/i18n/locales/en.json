@@ -6050,6 +6050,11 @@
     "Reference audio total duration must not exceed {{seconds}} seconds": "Reference audio total duration must not exceed {{seconds}} seconds",
     "Reference media": "Reference media",
     "Wallet charges use recharged balance only": "Wallet charges use recharged balance only",
-    "When enabled, wallet charges for this model won't use reward balance. Subscriptions continue to follow the user's billing preference.": "When enabled, wallet charges for this model won't use reward balance. Subscriptions continue to follow the user's billing preference."
+    "When enabled, wallet charges for this model won't use reward balance. Subscriptions continue to follow the user's billing preference.": "When enabled, wallet charges for this model won't use reward balance. Subscriptions continue to follow the user's billing preference.",
+    "请输入有效的手机号或邮箱": "Please enter a valid phone number or email address",
+    "请输入有效的电话号码": "Please enter a valid phone number",
+    "问题描述不能超过 500 个字符": "The issue description cannot exceed 500 characters",
+    "业务场景与需求不能超过 500 个字符": "The business scenario and requirements cannot exceed 500 characters",
+    "其他补充不能超过 200 个字符": "Other information cannot exceed 200 characters"
   }
 }

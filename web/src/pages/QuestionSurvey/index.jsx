@@ -25,6 +25,7 @@ import {
   Space,
   Modal,
   Empty,
+  Image,
   Toast,
   Table,
   Select,
@@ -48,6 +49,7 @@ import {
   hasUserPermission,
 } from '../../helpers';
 import CardPro from '../../components/common/ui/CardPro';
+import './questionSurvey.css';
 
 const { Text } = Typography;
 
@@ -72,6 +74,15 @@ const SURVEY_TYPE_MAP = {
   1: { label: '用户反馈', color: 'teal' },
   2: { label: '合作申请', color: 'violet' },
 };
+
+// 历史问卷数据可能包含未校验的任意 URL（新提交已被后端拒绝）。
+// 管理端只把本地上传路径渲染成可点击链接，其他值一律当纯文本，避免
+// javascript:/data:/file: 等 scheme 在管理员会话中执行。
+// 只允许本地上传接口产出的路径：/static/questionnaire/{站点}/{用户}/{64hex}.{扩展名}
+const SAFE_ATTACHMENT_URL_PATTERN =
+  /^\/static\/questionnaire\/\d+\/\d+\/[0-9a-f]{64}\.(jpe?g|png|gif|webp|pdf|docx?|xlsx?|pptx?|zip|txt|md|csv|json)$/;
+const isSafeAttachmentUrl = (url) =>
+  typeof url === 'string' && SAFE_ATTACHMENT_URL_PATTERN.test(url);
 
 // 合作申请：期望时间 /cooperationApplication 页提交的值为 asap/1m/3m/eval
 const COOP_TIMELINE_MAP = {
@@ -192,6 +203,29 @@ const QuestionSurvey = () => {
   // 问卷详情弹窗
   const [detailRecord, setDetailRecord] = useState(null);
 
+  // Modal 只锁 body，不会锁控制台自己的滚动容器 .semi-layout-content；
+  // 弹窗打开时同时锁住页面与控制台内容区，关闭后恢复。
+  useEffect(() => {
+    if (!detailRecord) return undefined;
+    // 页面滚动容器 + 控制台内容区，两处都锁住才能阻止背景滚动。
+    const containers = [
+      document.scrollingElement,
+      document.querySelector('.semi-layout-content'),
+    ].filter(Boolean);
+    const previousOverflows = containers.map((el) => el.style.overflowY);
+    containers.forEach((el) => {
+      el.style.overflowY = 'hidden';
+    });
+    const previousBodyOverflow = document.body.style.overflow;
+    document.body.style.overflow = 'hidden';
+    return () => {
+      containers.forEach((el, index) => {
+        el.style.overflowY = previousOverflows[index] || '';
+      });
+      document.body.style.overflow = previousBodyOverflow;
+    };
+  }, [detailRecord]);
+
   useEffect(() => {
     loadRecords(1);
   }, [loadRecords]);
@@ -237,9 +271,10 @@ const QuestionSurvey = () => {
     {
       label: t('问题截图'),
       // 数组走弹窗里的图片分支渲染；老记录无此字段显示 '-'
-      value: Array.isArray(data.screenshots) && data.screenshots.length
-        ? data.screenshots
-        : '-',
+      value:
+        Array.isArray(data.screenshots) && data.screenshots.length
+          ? data.screenshots
+          : '-',
     },
     { label: t('其他'), value: data.other || '-' },
     {
@@ -277,9 +312,10 @@ const QuestionSurvey = () => {
     },
     {
       label: t('期望窗口'),
-      value: COOP_WINDOW_MAP[data.windowPreference] !== undefined
-        ? t(COOP_WINDOW_MAP[data.windowPreference])
-        : '-',
+      value:
+        COOP_WINDOW_MAP[data.windowPreference] !== undefined
+          ? t(COOP_WINDOW_MAP[data.windowPreference])
+          : '-',
     },
     { label: t('期望日期'), value: formatWindowDate(data.windowDate) },
     { label: t('业务场景与需求'), value: data.requirement || '-' },
@@ -379,13 +415,22 @@ const QuestionSurvey = () => {
       dataIndex: 'user_id',
       width: 90,
       render: (value) => {
-        return <div>{value != null ? value : '-'}</div>;
+        // 匿名提交的 user_id 为 0，没有展示意义，统一显示占位符
+        return <div>{value > 0 ? value : '-'}</div>;
       },
     },
     {
       title: t('用户名称'),
       dataIndex: 'username',
       render: (_, record) => {
+        if (record.user_id === 0) {
+          // 匿名用户用灰色胶囊，和正常用户名的文字层级区分开。
+          return (
+            <Tag color='grey' size='small' shape='circle' type='light'>
+              {t('匿名')}
+            </Tag>
+          );
+        }
         return <div className='font-medium'>{formatUserName(record)}</div>;
       },
     },
@@ -522,11 +567,17 @@ const QuestionSurvey = () => {
         />
       </CardPro>
 
-      {/* 问卷详情弹窗 */}
+      {/* 问卷详情弹窗：加宽并限制最大宽度；正文独立滚动；
+          挂到 body 上，避免控制台滚动容器影响弹窗定位。 */}
       <Modal
         visible={!!detailRecord}
         onCancel={handleCloseDetail}
         title={t('问卷详情')}
+        width={820}
+        className='question-survey-detail-modal'
+        getPopupContainer={() => document.body}
+        style={{ maxWidth: 'calc(100vw - 32px)' }}
+        bodyStyle={{ maxHeight: '60vh', overflowY: 'auto' }}
         footer={
           <Button theme='solid' onClick={handleCloseDetail}>
             {t('确定')}
@@ -567,33 +618,71 @@ const QuestionSurvey = () => {
                     {Array.isArray(field.value) ? (
                       // 附件：字符串为问题截图（缩略图），对象为合作申请资料（文件链接）
                       <div className='flex min-w-0 flex-wrap gap-2'>
-                        {field.value.map((item, i) =>
-                          typeof item === 'string' ? (
-                            <a
-                              key={item}
-                              href={item}
-                              target='_blank'
-                              rel='noreferrer'
-                            >
-                              <img
+                        {field.value.map((item, i) => {
+                          if (typeof item === 'string') {
+                            if (!isSafeAttachmentUrl(item)) {
+                              return (
+                                <span
+                                  key={`${item}-${i}`}
+                                  className='break-all text-gray-500'
+                                >
+                                  {item}
+                                </span>
+                              );
+                            }
+                            return (
+                              // 使用 Semi Image 的站内预览，点击缩略图不再新开标签页。
+                              <Image
+                                key={`${item}-${i}`}
                                 src={item}
+                                width={64}
+                                height={64}
                                 alt={t('问题截图')}
-                                className='w-16 h-16 object-cover rounded-md border border-gray-200'
+                                style={{
+                                  borderRadius: 6,
+                                  overflow: 'hidden',
+                                  border: '1px solid var(--semi-color-border)',
+                                }}
+                                imgStyle={{ objectFit: 'cover' }}
+                                preview={{
+                                  src: item,
+                                  maskClosable: true,
+                                  closable: true,
+                                  zIndex: 2000,
+                                  getPopupContainer: () => document.body,
+                                }}
                               />
-                            </a>
-                          ) : (
+                            );
+                          }
+
+                          const fileUrl =
+                            item && typeof item === 'object' ? item.url : null;
+                          const fileName =
+                            item && typeof item === 'object'
+                              ? item.name || item.url
+                              : null;
+                          if (!isSafeAttachmentUrl(fileUrl)) {
+                            return (
+                              <span
+                                key={`unsafe-${i}`}
+                                className='break-all text-gray-500'
+                              >
+                                {fileName || '-'}
+                              </span>
+                            );
+                          }
+                          return (
                             <a
-                              key={item.url || i}
-                              href={item.url}
-                              target='_blank'
-                              rel='noreferrer'
+                              key={fileUrl}
+                              href={fileUrl}
+                              download={fileName || true}
                               className='break-all text-blue-500 hover:underline'
-                              title={item.name}
+                              title={fileName}
                             >
-                              {item.name || item.url}
+                              {fileName}
                             </a>
-                          ),
-                        )}
+                          );
+                        })}
                       </div>
                     ) : (
                       <span className='min-w-0 break-all font-medium'>
