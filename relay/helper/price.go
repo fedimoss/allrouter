@@ -6,6 +6,7 @@ import (
 	"strings"
 
 	"github.com/QuantumNous/new-api/common"
+	"github.com/QuantumNous/new-api/constant"
 	"github.com/QuantumNous/new-api/logger"
 	"github.com/QuantumNous/new-api/model"
 	"github.com/QuantumNous/new-api/pkg/billingexpr"
@@ -106,10 +107,22 @@ func ModelPriceHelper(c *gin.Context, info *relaycommon.RelayInfo, promptTokens 
 		}
 		completionRatio = ratio_setting.GetCompletionRatio(info.OriginModelName)
 		cacheRatio, _ = ratio_setting.GetCacheRatio(info.OriginModelName)
-		cacheCreationRatio, _ = ratio_setting.GetCreateCacheRatio(info.OriginModelName)
+		var cacheCreationConfigured bool
+		cacheCreationRatio, cacheCreationConfigured = ratio_setting.GetCreateCacheRatio(info.OriginModelName)
+		channelType := common.GetContextKeyInt(c, constant.ContextKeyChannelType)
+		if info.ChannelMeta != nil {
+			channelType = info.ChannelType
+		}
+		if channelType == constant.ChannelTypeMoonshot && !cacheCreationConfigured {
+			// Kimi 5m cache writes cost the same as uncached input.
+			cacheCreationRatio = 1
+		}
 		cacheCreationRatio5m = cacheCreationRatio
 		// 固定1h和5min缓存写入价格的比例
 		cacheCreationRatio1h = cacheCreationRatio * claudeCacheCreation1hMultiplier
+		if channelType == constant.ChannelTypeMoonshot {
+			cacheCreationRatio1h = cacheCreationRatio * 2
+		}
 		imageRatio, _ = ratio_setting.GetImageRatio(info.OriginModelName)
 		audioRatio = ratio_setting.GetAudioRatio(info.OriginModelName)
 		audioCompletionRatio = ratio_setting.GetAudioCompletionRatio(info.OriginModelName)

@@ -301,6 +301,11 @@ func isLegacyClaudeDerivedOpenAIUsage(relayInfo *relaycommon.RelayInfo, usage *d
 	if usage.UsageSource != "" || usage.UsageSemantic != "" {
 		return false
 	}
+	// Moonshot's OpenAI protocols include cache reads and writes in prompt_tokens.
+	// Their TTL counters reuse these fields without implying Claude semantics.
+	if relayInfo.ChannelMeta != nil && relayInfo.ChannelType == constant.ChannelTypeMoonshot {
+		return false
+	}
 	return usage.ClaudeCacheCreation5mTokens > 0 || usage.ClaudeCacheCreation1hTokens > 0
 }
 
@@ -515,6 +520,9 @@ func calculateTextQuotaSummary(ctx *gin.Context, relayInfo *relaycommon.RelayInf
 		if !dCachedCreationTokens.IsZero() || hasSplitCacheCreationTokens {
 			if !summary.IsClaudeUsageSemantic && !legacyClaudeDerived {
 				baseTokens = baseTokens.Sub(dCachedCreationTokens)
+			}
+			moonshotSplit := relayInfo.ChannelMeta != nil && relayInfo.ChannelType == constant.ChannelTypeMoonshot
+			if !summary.IsClaudeUsageSemantic && !legacyClaudeDerived && !moonshotSplit {
 				cachedCreationTokensWithRatio = dCachedCreationTokens.Mul(dCacheCreationRatio)
 			} else {
 				remaining := summary.CacheCreationTokens - summary.CacheCreationTokens5m - summary.CacheCreationTokens1h

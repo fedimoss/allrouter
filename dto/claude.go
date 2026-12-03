@@ -561,6 +561,7 @@ type ClaudeUsage struct {
 	CacheReadInputTokens     int                       `json:"cache_read_input_tokens"`
 	OutputTokens             int                       `json:"output_tokens"`
 	ReasoningTokens          int                       `json:"reasoning_tokens,omitempty"` // 思考 Token 是总输出的可选明细，不另算消耗。
+	OutputTokensDetails      *ClaudeOutputTokenDetails `json:"output_tokens_details,omitempty"`
 	CacheCreation            *ClaudeCacheCreationUsage `json:"cache_creation,omitempty"`
 	// claude cache 1h
 	ClaudeCacheCreation5mTokens int                  `json:"claude_cache_creation_5_m_tokens"`
@@ -571,6 +572,21 @@ type ClaudeUsage struct {
 type ClaudeCacheCreationUsage struct {
 	Ephemeral5mInputTokens int `json:"ephemeral_5m_input_tokens,omitempty"`
 	Ephemeral1hInputTokens int `json:"ephemeral_1h_input_tokens,omitempty"`
+}
+
+// Moonshot's native Messages protocol reports thinking as a subset of output.
+type ClaudeOutputTokenDetails struct {
+	ThinkingTokens *int `json:"thinking_tokens,omitempty"`
+}
+
+func (u *ClaudeUsage) GetReasoningTokens() int {
+	if u == nil {
+		return 0
+	}
+	if u.OutputTokensDetails != nil && u.OutputTokensDetails.ThinkingTokens != nil {
+		return *u.OutputTokensDetails.ThinkingTokens
+	}
+	return u.ReasoningTokens
 }
 
 func (u *ClaudeUsage) GetCacheCreation5mTokens() int {

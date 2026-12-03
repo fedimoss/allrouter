@@ -1,6 +1,7 @@
 package moonshot
 
 import (
+	"bytes"
 	"errors"
 	"fmt"
 	"io"
@@ -49,6 +50,9 @@ func (a *Adaptor) Init(info *relaycommon.RelayInfo) {
 func (a *Adaptor) GetRequestURL(info *relaycommon.RelayInfo) (string, error) {
 	baseURL := info.ChannelBaseUrl
 	if specialPlan, ok := channelconstant.ChannelSpecialBases[baseURL]; ok {
+		if info.RelayMode == constant.RelayModeResponses {
+			return "", errors.New("native Responses is not configured for the Moonshot coding-plan base")
+		}
 		if info.RelayFormat == types.RelayFormatClaude {
 			return fmt.Sprintf("%s/v1/messages", specialPlan.ClaudeBaseURL), nil
 		}
@@ -69,6 +73,8 @@ func (a *Adaptor) GetRequestURL(info *relaycommon.RelayInfo) (string, error) {
 			return fmt.Sprintf("%s/v1/chat/completions", info.ChannelBaseUrl), nil
 		} else if info.RelayMode == constant.RelayModeCompletions {
 			return fmt.Sprintf("%s/v1/completions", info.ChannelBaseUrl), nil
+		} else if info.RelayMode == constant.RelayModeResponses {
+			return fmt.Sprintf("%s/v1/responses", info.ChannelBaseUrl), nil
 		}
 		return fmt.Sprintf("%s/v1/chat/completions", info.ChannelBaseUrl), nil
 	}
@@ -98,12 +104,42 @@ func isTemperatureOneOnlyModel(model string) bool {
 	return strings.EqualFold(model, "kimi-k2.6")
 }
 
+// ConvertOpenAIResponsesRequest preserves Moonshot's native Responses protocol.
+// Its provider-specific validation runs on the final body in DoRequest.
 func (a *Adaptor) ConvertOpenAIResponsesRequest(c *gin.Context, info *relaycommon.RelayInfo, request dto.OpenAIResponsesRequest) (any, error) {
-	// TODO implement me
-	return nil, errors.New("not implemented")
+	return request, nil
 }
 
 func (a *Adaptor) DoRequest(c *gin.Context, info *relaycommon.RelayInfo, requestBody io.Reader) (any, error) {
+	if info != nil && info.RelayMode == constant.RelayModeResponses {
+		// DTO omitempty drops explicit empty effort/summary strings. Validate the
+		// original native request too, before checking the final overridden body.
+		// A Chat request converted to Responses has a different input contract.
+		if c != nil && c.Request != nil && constant.Path2RelayMode(c.Request.URL.Path) == constant.RelayModeResponses {
+			storage, err := common.GetBodyStorage(c)
+			if err != nil {
+				return nil, types.NewErrorWithStatusCode(err, types.ErrorCodeReadRequestBodyFailed, http.StatusBadRequest,
+					types.ErrOptionWithSkipRetry(), types.ErrOptionWithSkipChannelErrorHandling())
+			}
+			original, err := storage.Bytes()
+			if err != nil {
+				return nil, types.NewErrorWithStatusCode(err, types.ErrorCodeReadRequestBodyFailed, http.StatusBadRequest,
+					types.ErrOptionWithSkipRetry(), types.ErrOptionWithSkipChannelErrorHandling())
+			}
+			if err := validateResponsesBody(original); err != nil {
+				return nil, err
+			}
+		}
+		body, err := io.ReadAll(requestBody)
+		if err != nil {
+			return nil, types.NewErrorWithStatusCode(err, types.ErrorCodeReadRequestBodyFailed, http.StatusBadRequest,
+				types.ErrOptionWithSkipRetry(), types.ErrOptionWithSkipChannelErrorHandling())
+		}
+		if err := validateResponsesBody(body); err != nil {
+			return nil, err
+		}
+		requestBody = bytes.NewReader(body)
+	}
 	return channel.DoApiRequest(a, c, info, requestBody)
 }
 
@@ -116,13 +152,20 @@ func (a *Adaptor) ConvertEmbeddingRequest(c *gin.Context, info *relaycommon.Rela
 }
 
 func (a *Adaptor) DoResponse(c *gin.Context, resp *http.Response, info *relaycommon.RelayInfo) (usage any, err *types.NewAPIError) {
+	copyCacheWriteHeaders(c, resp)
 	switch info.RelayFormat {
 	case types.RelayFormatClaude:
 		adaptor := claude.Adaptor{}
 		return adaptor.DoResponse(c, resp, info)
 	default:
 		adaptor := openai.Adaptor{}
-		return adaptor.DoResponse(c, resp, info)
+		usage, err = adaptor.DoResponse(c, resp, info)
+		if err == nil && resp != nil {
+			if counters, ok := usage.(*dto.Usage); ok {
+				normalizeCacheWriteUsage(info, counters, resp.Header)
+			}
+		}
+		return usage, err
 	}
 }
 
