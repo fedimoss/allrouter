@@ -157,7 +157,7 @@ func Distribute() func(c *gin.Context) {
 							return
 						}
 						if !modelExists {
-							abortWithOpenAiMessage(c, http.StatusNotFound, fmt.Sprintf("model %q not found", modelRequest.Model), types.ErrorCodeModelNotFound)
+							abortWithOpenAiMessage(c, http.StatusNotFound, fmt.Sprintf("model %q not found or may have been discontinued. Please contact administrator.", modelRequest.Model), types.ErrorCodeModelNotFound)
 							return
 						}
 						abortWithOpenAiMessage(c, http.StatusServiceUnavailable, i18n.T(c, i18n.MsgDistributorNoAvailableChannel, map[string]any{"Group": usingGroup, "Model": modelRequest.Model}), types.ErrorCodeGetChannelFailed)

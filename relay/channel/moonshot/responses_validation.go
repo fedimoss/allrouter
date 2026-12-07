@@ -16,12 +16,12 @@ import (
 func validateResponsesBody(body []byte) *types.NewAPIError {
 	var request map[string]json.RawMessage
 	if err := common.Unmarshal(body, &request); err != nil || request == nil {
-		return invalidResponsesParameter("body", "must be a JSON object")
+		return invalidMoonshotParameter("body", "must be a JSON object")
 	}
-	if raw := request["reasoning"]; !isUnsetResponsesValue(raw) {
+	if raw := request["reasoning"]; !isUnsetMoonshotValue(raw) {
 		var reasoning map[string]json.RawMessage
 		if err := common.Unmarshal(raw, &reasoning); err != nil || reasoning == nil {
-			return invalidResponsesParameter("reasoning", "must be an object")
+			return invalidMoonshotParameter("reasoning", "must be an object")
 		}
 		if err := validateResponsesEnum(reasoning["effort"], "reasoning.effort", "low", "high", "max"); err != nil {
 			return err
@@ -41,13 +41,13 @@ func validateResponsesBody(body []byte) *types.NewAPIError {
 	return nil
 }
 
-func isUnsetResponsesValue(value json.RawMessage) bool {
+func isUnsetMoonshotValue(value json.RawMessage) bool {
 	value = bytes.TrimSpace(value)
 	return len(value) == 0 || bytes.Equal(value, []byte("null"))
 }
 
 func validateResponsesEnum(raw json.RawMessage, param string, allowed ...string) *types.NewAPIError {
-	if isUnsetResponsesValue(raw) {
+	if isUnsetMoonshotValue(raw) {
 		return nil
 	}
 	var value string
@@ -58,10 +58,10 @@ func validateResponsesEnum(raw json.RawMessage, param string, allowed ...string)
 			}
 		}
 	}
-	return invalidResponsesParameter(param, fmt.Sprintf("must be one of %v for Moonshot native Responses", allowed))
+	return invalidMoonshotParameter(param, fmt.Sprintf("must be one of %v for Moonshot native Responses", allowed))
 }
 
-func invalidResponsesParameter(param, message string) *types.NewAPIError {
+func invalidMoonshotParameter(param, message string) *types.NewAPIError {
 	return types.WithOpenAIError(types.OpenAIError{
 		// Dotted parameter names resemble hosts to the common error sanitizer.
 		// Keep the machine-readable dotted path in Param and use words in Message.

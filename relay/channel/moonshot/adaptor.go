@@ -114,23 +114,39 @@ func (a *Adaptor) ConvertOpenAIResponsesRequest(c *gin.Context, info *relaycommo
 }
 
 func (a *Adaptor) DoRequest(c *gin.Context, info *relaycommon.RelayInfo, requestBody io.Reader) (any, error) {
-	if info != nil && info.RelayMode == constant.RelayModeResponses {
-		// DTO omitempty drops explicit empty effort/summary strings. Validate the
-		// original native request too, before checking the final overridden body.
-		// A Chat request converted to Responses has a different input contract.
-		if c != nil && c.Request != nil && constant.Path2RelayMode(c.Request.URL.Path) == constant.RelayModeResponses {
-			storage, err := common.GetBodyStorage(c)
-			if err != nil {
-				return nil, types.NewErrorWithStatusCode(err, types.ErrorCodeReadRequestBodyFailed, http.StatusBadRequest,
-					types.ErrOptionWithSkipRetry(), types.ErrOptionWithSkipChannelErrorHandling())
-			}
-			original, err := storage.Bytes()
-			if err != nil {
-				return nil, types.NewErrorWithStatusCode(err, types.ErrorCodeReadRequestBodyFailed, http.StatusBadRequest,
-					types.ErrOptionWithSkipRetry(), types.ErrOptionWithSkipChannelErrorHandling())
-			}
-			if err := validateResponsesBody(original); err != nil {
-				return nil, err
+	validateResponses := info != nil && info.RelayMode == constant.RelayModeResponses
+	validateCache := info != nil && info.RelayFormat != types.RelayFormatClaude &&
+		(info.RelayMode == constant.RelayModeChatCompletions || validateResponses)
+	if validateResponses || validateCache {
+		// Check the original request as well as the final overridden payload.
+		// Overrides must not hide invalid client values, and conversion can omit
+		// explicit empty fields. A Chat request has its own reasoning contract.
+		if c != nil && c.Request != nil {
+			originalMode := constant.Path2RelayMode(c.Request.URL.Path)
+			checkOriginalResponses := validateResponses && originalMode == constant.RelayModeResponses
+			checkOriginalCache := validateCache &&
+				(originalMode == constant.RelayModeChatCompletions || originalMode == constant.RelayModeResponses)
+			if checkOriginalResponses || checkOriginalCache {
+				storage, err := common.GetBodyStorage(c)
+				if err != nil {
+					return nil, types.NewErrorWithStatusCode(err, types.ErrorCodeReadRequestBodyFailed, http.StatusBadRequest,
+						types.ErrOptionWithSkipRetry(), types.ErrOptionWithSkipChannelErrorHandling())
+				}
+				original, err := storage.Bytes()
+				if err != nil {
+					return nil, types.NewErrorWithStatusCode(err, types.ErrorCodeReadRequestBodyFailed, http.StatusBadRequest,
+						types.ErrOptionWithSkipRetry(), types.ErrOptionWithSkipChannelErrorHandling())
+				}
+				if checkOriginalResponses {
+					if err := validateResponsesBody(original); err != nil {
+						return nil, err
+					}
+				}
+				if checkOriginalCache {
+					if err := validatePromptCacheOptionsBody(original); err != nil {
+						return nil, err
+					}
+				}
 			}
 		}
 		body, err := io.ReadAll(requestBody)
@@ -138,8 +154,15 @@ func (a *Adaptor) DoRequest(c *gin.Context, info *relaycommon.RelayInfo, request
 			return nil, types.NewErrorWithStatusCode(err, types.ErrorCodeReadRequestBodyFailed, http.StatusBadRequest,
 				types.ErrOptionWithSkipRetry(), types.ErrOptionWithSkipChannelErrorHandling())
 		}
-		if err := validateResponsesBody(body); err != nil {
-			return nil, err
+		if validateResponses {
+			if err := validateResponsesBody(body); err != nil {
+				return nil, err
+			}
+		}
+		if validateCache {
+			if err := validatePromptCacheOptionsBody(body); err != nil {
+				return nil, err
+			}
 		}
 		requestBody = bytes.NewReader(body)
 	}

@@ -105,6 +105,11 @@ func chatCompletionsViaResponses(c *gin.Context, info *relaycommon.RelayInfo, ad
 	if err != nil {
 		return nil, types.NewErrorWithStatusCode(err, types.ErrorCodeInvalidRequest, http.StatusBadRequest, types.ErrOptionWithSkipRetry())
 	}
+	if info.ChannelType == constant.ChannelTypeMoonshot {
+		// Moonshot uses the same native cache options for Chat and Responses.
+		// Keep the overridden value so the adapter can validate the final payload.
+		responsesReq.PromptCacheOptions = overriddenChatReq.PromptCacheOptions
+	}
 	info.AppendRequestConversion(types.RelayFormatOpenAIResponses)
 
 	savedRelayMode := info.RelayMode
