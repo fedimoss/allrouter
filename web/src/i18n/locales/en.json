@@ -4912,6 +4912,7 @@
     "用户主页，展示系统信息": "User homepage, displaying system information",
     "用户注册时看到的网站名称，比如'我的网站'": "Website name users see during registration, e.g. 'My Website'",
     "用户专属折扣 {{discount}}x": "User-specific discount {{discount}}x",
+    "用户邮箱": "User Email",
     "用户组": "User group",
     "用户最大令牌数量": "Maximum Tokens per User",
     "用户ID": "User ID",
@@ -6048,6 +6049,13 @@
     "Some reference media duration could not be checked locally.": "Some reference media duration could not be checked locally.",
     "Reference video total duration must not exceed {{seconds}} seconds": "Reference video total duration must not exceed {{seconds}} seconds",
     "Reference audio total duration must not exceed {{seconds}} seconds": "Reference audio total duration must not exceed {{seconds}} seconds",
-    "Reference media": "Reference media"
+    "Reference media": "Reference media",
+    "Wallet charges use recharged balance only": "Wallet charges use recharged balance only",
+    "When enabled, wallet charges for this model won't use reward balance. Subscriptions continue to follow the user's billing preference.": "When enabled, wallet charges for this model won't use reward balance. Subscriptions continue to follow the user's billing preference.",
+    "请输入有效的手机号或邮箱": "Please enter a valid phone number or email address",
+    "请输入有效的电话号码": "Please enter a valid phone number",
+    "问题描述不能超过 500 个字符": "The issue description cannot exceed 500 characters",
+    "业务场景与需求不能超过 500 个字符": "The business scenario and requirements cannot exceed 500 characters",
+    "其他补充不能超过 200 个字符": "Other information cannot exceed 200 characters"
   }
 }

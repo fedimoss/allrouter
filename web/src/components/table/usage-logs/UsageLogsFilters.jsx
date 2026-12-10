@@ -244,6 +244,44 @@ const LogsFilters = ({
                 </div>
               </>
             )}
+
+            {/* 仅主站管理员可见：按不可变的用户 ID / 邮箱定位日志。 */}
+            {isAdminUser && (
+              <>
+                <div className='usage-logs-v2-filter-item'>
+                  <div className='usage-logs-v2-filter-label'>{t('用户ID')}</div>
+                  <Form.Input
+                    field='user_id'
+                    prefix={<IconSearch />}
+                    placeholder={t('用户ID')}
+                    showClear
+                    pure
+                    size='large'
+                    className='usage-logs-v2-control'
+                    onChange={(value) => {
+                      // 只保留数字，避免提交后后端按“未启用”处理。
+                      const digits = String(value ?? '').replace(/\D/g, '');
+                      if (digits !== value) {
+                        formApi?.setValue('user_id', digits);
+                      }
+                    }}
+                  />
+                </div>
+
+                <div className='usage-logs-v2-filter-item'>
+                  <div className='usage-logs-v2-filter-label'>{t('用户邮箱')}</div>
+                  <Form.Input
+                    field='email'
+                    prefix={<IconSearch />}
+                    placeholder={t('用户邮箱')}
+                    showClear
+                    pure
+                    size='large'
+                    className='usage-logs-v2-control'
+                  />
+                </div>
+              </>
+            )}
           </div>
         </div>
       )}

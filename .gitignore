@@ -47,6 +47,7 @@ docs/modelcontent/*
 
 *.diff
 *.py
+/scripts/deepseek_flash_slow_probe.local.json
 *.tmp
 *.txt
 *.ps1

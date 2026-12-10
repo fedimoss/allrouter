@@ -32,6 +32,27 @@ const FILE_ACCEPT =
 const FILE_EXTENSION =
   /\.(pdf|docx?|xlsx?|pptx?|txt|md|csv|json|zip|png|jpe?g)$/i;
 
+// 文本字段长度上限，与后端 controller/questionnaire_validate.go 保持一致
+const FIELD_LIMITS = {
+  company: 100, // 公司 / 机构
+  contact: 50, // 联系人
+  title: 50, // 职务
+  email: 100, // 邮箱
+  phone: 30, // 电话
+  wechat: 50, // 微信
+  concurrency: 50, // 并发目标
+  contextLength: 50, // 上下文长度
+  models: 100, // 目标模型
+  requirement: 500, // 业务场景与需求
+  remark: 200, // 其他补充
+};
+
+// 与 Go utf8.RuneCountInString 对齐：emoji 等补充平面字符按 1 个字符计数
+const countCodePoints = (value) => Array.from(value ?? '').length;
+
+// 电话格式（与后端一致）；选填字段空值放行
+const PHONE_PATTERN = /^\+?[0-9][0-9\s-]{5,19}$/;
+
 const clearFileInput = (inputRef) => {
   if (inputRef.current) {
     inputRef.current.value = '';
@@ -107,7 +128,7 @@ const CooperationApplication = () => {
     }
   };
 
-  // 附件上传：与 /userQuestion 截图共用 /api/user/questionnaire/upload，
+  // 附件上传：合作申请资料走独立的 /api/user/questionnaire/attachment（文档宽白名单），
   // 未登录时后端按 domain 匹配服务商站点，与问卷提交的归属逻辑一致
   const uploadFile = async (file) => {
     const id = `${file.name}-${file.size}-${Date.now()}`;
@@ -120,7 +141,7 @@ const CooperationApplication = () => {
       formData.append('file', file);
       formData.append('domain', window.location.host);
       const res = await API.post(
-        '/api/user/questionnaire/upload',
+        '/api/user/questionnaire/attachment',
         formData,
         {
           headers: { 'Content-Type': 'multipart/form-data' },
@@ -153,7 +174,11 @@ const CooperationApplication = () => {
         error = t('仅支持指定格式且单个不超过 10 MB 的文件。');
         return;
       }
-      if (files.some((picked) => picked.name === file.name && picked.size === file.size)) {
+      if (
+        files.some(
+          (picked) => picked.name === file.name && picked.size === file.size,
+        )
+      ) {
         return;
       }
       if (count >= MAX_FILES) {
@@ -225,7 +250,8 @@ const CooperationApplication = () => {
               <Form.Input
                 field='company'
                 label={t('公司 / 机构')}
-                maxLength={120}
+                maxLength={FIELD_LIMITS.company}
+                getValueLength={countCodePoints}
                 autoComplete='organization'
                 placeholder={t('请输入公司或机构名称')}
                 rules={requiredRule(t('请填写公司或机构名称'))}
@@ -233,7 +259,8 @@ const CooperationApplication = () => {
               <Form.Input
                 field='contact'
                 label={t('联系人')}
-                maxLength={60}
+                maxLength={FIELD_LIMITS.contact}
+                getValueLength={countCodePoints}
                 autoComplete='name'
                 placeholder={t('请输入联系人姓名')}
                 rules={requiredRule(t('请填写联系人姓名'))}
@@ -241,7 +268,8 @@ const CooperationApplication = () => {
               <Form.Input
                 field='title'
                 label={optionalLabel(t('职务'))}
-                maxLength={60}
+                maxLength={FIELD_LIMITS.title}
+                getValueLength={countCodePoints}
                 autoComplete='organization-title'
                 placeholder={t('例如：技术负责人')}
               />
@@ -249,12 +277,17 @@ const CooperationApplication = () => {
                 field='email'
                 type='email'
                 label={t('邮箱')}
-                maxLength={120}
+                maxLength={FIELD_LIMITS.email}
+                getValueLength={countCodePoints}
                 autoComplete='email'
                 placeholder={t('请输入工作邮箱')}
                 transform={(value) => value?.trim()}
                 rules={[
-                  { required: true, message: t('请填写有效的邮箱') },
+                  {
+                    required: true,
+                    whitespace: true,
+                    message: t('请填写有效的邮箱'),
+                  },
                   {
                     pattern: /^[^\s@]+@[^\s@]+\.[^\s@]+$/,
                     message: t('请填写有效的邮箱'),
@@ -265,14 +298,26 @@ const CooperationApplication = () => {
                 field='phone'
                 type='tel'
                 label={optionalLabel(t('电话'))}
-                maxLength={40}
+                maxLength={FIELD_LIMITS.phone}
+                getValueLength={countCodePoints}
+                transform={(value) => value?.trim()}
                 autoComplete='tel'
                 placeholder={t('请输入联系电话')}
+                rules={[
+                  {
+                    // 电话选填：空值放行，非空时校验号码格式。
+                    validator: (rule, value) =>
+                      !value || PHONE_PATTERN.test(value)
+                        ? Promise.resolve()
+                        : Promise.reject(t('请输入有效的电话号码')),
+                  },
+                ]}
               />
               <Form.Input
                 field='wechat'
                 label={optionalLabel(t('微信'))}
-                maxLength={60}
+                maxLength={FIELD_LIMITS.wechat}
+                getValueLength={countCodePoints}
                 placeholder={t('请输入微信号')}
               />
               <Form.Select
@@ -287,19 +332,22 @@ const CooperationApplication = () => {
               <Form.Input
                 field='concurrency'
                 label={optionalLabel(t('并发目标'))}
-                maxLength={40}
+                maxLength={FIELD_LIMITS.concurrency}
+                getValueLength={countCodePoints}
                 placeholder={t('如：50 路并发')}
               />
               <Form.Input
                 field='contextLength'
                 label={optionalLabel(t('上下文长度'))}
-                maxLength={40}
+                maxLength={FIELD_LIMITS.contextLength}
+                getValueLength={countCodePoints}
                 placeholder={t('如：128K')}
               />
               <Form.Input
                 field='models'
                 label={optionalLabel(t('目标模型'))}
-                maxLength={200}
+                maxLength={FIELD_LIMITS.models}
+                getValueLength={countCodePoints}
                 placeholder={t('如：DeepSeek、Kimi 等')}
               />
               <Form.Select
@@ -375,18 +423,44 @@ const CooperationApplication = () => {
                 field='requirement'
                 fieldClassName='cooperation-application__full'
                 label={t('业务场景与需求')}
-                maxLength={2000}
+                maxLength={FIELD_LIMITS.requirement}
+                maxCount={FIELD_LIMITS.requirement}
+                showCounter
+                getValueLength={countCodePoints}
                 placeholder={t('请描述应用场景、当前架构和希望解决的问题。')}
                 autosize={{ minRows: 4, maxRows: 10 }}
-                rules={requiredRule(t('请简要说明您的业务场景与需求'))}
+                rules={[
+                  ...requiredRule(t('请简要说明您的业务场景与需求')),
+                  {
+                    // 第二层长度校验：防止程序化赋值绕过 maxLength 截断。
+                    validator: (rule, value) =>
+                      countCodePoints(value) <= FIELD_LIMITS.requirement
+                        ? Promise.resolve()
+                        : Promise.reject(
+                            t('业务场景与需求不能超过 500 个字符'),
+                          ),
+                  },
+                ]}
               />
               <Form.TextArea
                 field='remark'
                 fieldClassName='cooperation-application__full'
                 label={optionalLabel(t('其他补充'))}
-                maxLength={1000}
+                maxLength={FIELD_LIMITS.remark}
+                maxCount={FIELD_LIMITS.remark}
+                showCounter
+                getValueLength={countCodePoints}
                 placeholder={t('还有什么想告诉我们的')}
                 autosize={{ minRows: 4, maxRows: 8 }}
+                rules={[
+                  {
+                    // 第二层长度校验：防止程序化赋值绕过 maxLength 截断。
+                    validator: (rule, value) =>
+                      countCodePoints(value) <= FIELD_LIMITS.remark
+                        ? Promise.resolve()
+                        : Promise.reject(t('其他补充不能超过 200 个字符')),
+                  },
+                ]}
               />
               <Form.Slot
                 className='cooperation-application__full'
@@ -458,7 +532,9 @@ const CooperationApplication = () => {
                         type='button'
                         aria-label={t('移除 {{name}}', { name: file.name })}
                         onClick={() => {
-                          setFiles((prev) => prev.filter((_, i) => i !== index));
+                          setFiles((prev) =>
+                            prev.filter((_, i) => i !== index),
+                          );
                           clearFileInput(fileInputRef);
                           setFileError('');
                         }}
@@ -520,9 +596,7 @@ const CooperationApplication = () => {
           </span>
           <h2 id='cooperation-result-title'>{t('合作申请已提交')}</h2>
           <p>
-            {t(
-              '我们已收到您的合作意向，会通过您留下的联系方式尽快与您联系。',
-            )}
+            {t('我们已收到您的合作意向，会通过您留下的联系方式尽快与您联系。')}
           </p>
           <Button
             className='cooperation-application__edit'

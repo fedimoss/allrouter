@@ -1,0 +1,23 @@
+/* 问卷详情弹窗：细滚动条，降低视觉存在感（仅作用于本页弹窗） */
+.question-survey-detail-modal .semi-modal-body {
+  scrollbar-width: thin;
+  scrollbar-color: rgba(var(--semi-grey-5), 0.28) transparent;
+}
+
+.question-survey-detail-modal .semi-modal-body::-webkit-scrollbar {
+  width: 4px;
+  height: 4px;
+}
+
+.question-survey-detail-modal .semi-modal-body::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+.question-survey-detail-modal .semi-modal-body::-webkit-scrollbar-thumb {
+  background: rgba(var(--semi-grey-5), 0.22);
+  border-radius: 999px;
+}
+
+.question-survey-detail-modal .semi-modal-body::-webkit-scrollbar-thumb:hover {
+  background: rgba(var(--semi-grey-5), 0.4);
+}

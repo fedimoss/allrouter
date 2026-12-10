@@ -4851,6 +4851,7 @@
     "用户主页，展示系统信息": "ユーザー向けのホーム。システム情報を表示します",
     "用户注册时看到的网站名称，比如'我的网站'": "ユーザーがサインアップ時に表示されるウェブサイト名です。例：「マイサイト」",
     "用户专属折扣 {{discount}}x": "ユーザー専用割引 {{discount}}x",
+    "用户邮箱": "ユーザーのメールアドレス",
     "用户组": "ユーザーグループ",
     "用户最大令牌数量": "ユーザーあたりの最大トークン数",
     "用户ID": "ユーザーID",
@@ -5969,6 +5970,13 @@
     "Some reference media duration could not be checked locally.": "一部の参照メディアの長さをローカルで確認できませんでした。",
     "Reference video total duration must not exceed {{seconds}} seconds": "参照動画の合計時間は {{seconds}} 秒以下にしてください",
     "Reference audio total duration must not exceed {{seconds}} seconds": "参照音声の合計時間は {{seconds}} 秒以下にしてください",
-    "Reference media": "参照メディア"
+    "Reference media": "参照メディア",
+    "Wallet charges use recharged balance only": "ウォレットではチャージ残高のみを使用",
+    "When enabled, wallet charges for this model won't use reward balance. Subscriptions continue to follow the user's billing preference.": "有効にすると、このモデルのウォレット決済では報酬残高を使用しません。サブスクリプションは引き続きユーザーの課金設定に従います。",
+    "请输入有效的手机号或邮箱": "有効な電話番号またはメールアドレスを入力してください",
+    "请输入有效的电话号码": "有効な電話番号を入力してください",
+    "问题描述不能超过 500 个字符": "問題の説明は500文字以内で入力してください",
+    "业务场景与需求不能超过 500 个字符": "業務シーンと要件は500文字以内で入力してください",
+    "其他补充不能超过 200 个字符": "その他の補足は200文字以内で入力してください"
   }
 }

@@ -181,7 +181,13 @@ func taskAdjustFunding(task *model.Task, delta int) error {
 		// Async task adjustments keep using reward balance first. Rebates are
 		// deferred until the task reaches SUCCESS, so only update the persisted
 		// funding snapshot here.
-		breakdown, err := model.DecreaseUserQuotaPreferReward(task.UserId, delta)
+		var breakdown model.UserQuotaBreakdown
+		var err error
+		if task.PrivateData.BillingContext != nil && task.PrivateData.BillingContext.WalletPaidOnly {
+			breakdown, err = model.DecreaseUserPaidQuota(task.UserId, delta)
+		} else {
+			breakdown, err = model.DecreaseUserQuotaPreferReward(task.UserId, delta)
+		}
 		if err != nil {
 			return err
 		}
@@ -375,18 +381,20 @@ func FinalizeTaskProviderProfit(ctx context.Context, task *model.Task) {
 		ownerCost = 0
 	}
 	record := &model.ProviderProfit{
-		ProviderId:        bc.ProviderId,
-		OwnerUserId:       bc.ProviderOwnerUserId,
-		ProviderUserId:    task.UserId,
-		RequestId:         stableConsumeRebateRequestId("task-provider-profit", task.TaskID),
-		PublicModelName:   bc.ProviderPublicModel,
-		BaseModelName:     bc.ProviderBaseModel,
-		ProviderUserQuota: providerCharge,
-		BaseCostQuota:     bc.ProviderBaseQuota,
-		PaidQuota:         paidQuota,
-		CoveredCostQuota:  coveredCost,
-		OwnerCostQuota:    ownerCost,
-		ProfitQuota:       profitQuota,
+		ProviderId:               bc.ProviderId,
+		OwnerUserId:              bc.ProviderOwnerUserId,
+		ProviderUserId:           task.UserId,
+		RequestId:                stableConsumeRebateRequestId("task-provider-profit", task.TaskID),
+		PublicModelName:          bc.ProviderPublicModel,
+		BaseModelName:            bc.ProviderBaseModel,
+		ProviderUserQuota:        providerCharge,
+		BaseCostQuota:            bc.ProviderBaseQuota,
+		PaidQuota:                paidQuota,
+		CoveredCostQuota:         coveredCost,
+		OwnerCostQuota:           ownerCost,
+		ProfitQuota:              profitQuota,
+		OwnerReservedQuota:       bc.ProviderOwnerReservedQuota,
+		OwnerReservedRewardQuota: bc.ProviderOwnerReservedRewardQuota,
 	}
 	result, err := model.ApplyProviderProfit(record)
 	if err != nil {
@@ -973,6 +981,21 @@ func RefundTaskQuota(ctx context.Context, task *model.Task, reason string) {
 	if err := settleTaskBillingTarget(ctx, task, 0); err != nil {
 		logger.LogWarn(ctx, fmt.Sprintf("退还任务资金/令牌失败 task %s: %s", task.TaskID, err.Error()))
 		return
+	}
+	if !task.PrivateData.ProviderCostReservationReleased && task.PrivateData.BillingContext != nil && task.PrivateData.BillingContext.ProviderOwnerReservedQuota > 0 {
+		if err := model.ReleaseProviderCost(
+			task.PrivateData.BillingContext.ProviderOwnerUserId,
+			task.PrivateData.BillingContext.ProviderOwnerReservedQuota,
+			task.PrivateData.BillingContext.ProviderOwnerReservedRewardQuota,
+		); err != nil {
+			logger.LogWarn(ctx, fmt.Sprintf("failed to release provider cost reservation after task refund (task=%s): %s", task.TaskID, err.Error()))
+			return
+		}
+		task.PrivateData.ProviderCostReservationReleased = true
+		if err := persistTaskBillingState(task); err != nil {
+			logger.LogWarn(ctx, fmt.Sprintf("failed to persist provider reservation release state (task=%s): %s", task.TaskID, err.Error()))
+			return
+		}
 	}
 	clearTaskBillingSettlement(task)
 	task.PrivateData.BillingRefunded = true

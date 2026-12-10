@@ -24,7 +24,10 @@ func SetRouter(router *gin.Engine, buildFS embed.FS, indexPage []byte) {
 	SetDashboardRouter(router)
 	SetRelayRouter(router)
 	SetVideoRouter(router)
-	// 静态文件服务：/static 路径
+	// 静态文件服务：/static 路径。问卷目录前的路径穿越拦截与文件响应头
+	// 都只作用于 /static/questionnaire/，不影响其他静态资源与功能。
+	router.Use(middleware.RejectQuestionnairePathTraversal())
+	router.Use(middleware.QuestionnaireFileHeaders())
 	router.Use(static.Serve("/static", static.LocalFile("static", false)))
 	// Telegram Mini App 页面（在 SPA NoRoute 兜底之前注册）
 	router.GET("/telegram/miniapp", controller.TelegramMiniAppPage)

@@ -7,6 +7,7 @@ import (
 	"strings"
 
 	"github.com/QuantumNous/new-api/common"
+	"github.com/QuantumNous/new-api/constant"
 	"github.com/QuantumNous/new-api/dto"
 	"github.com/QuantumNous/new-api/logger"
 	relaycommon "github.com/QuantumNous/new-api/relay/common"
@@ -75,6 +76,7 @@ func OaiResponsesHandler(c *gin.Context, info *relaycommon.RelayInfo, resp *http
 			usage.PromptTokensDetails.CachedTokens = responsesResponse.Usage.InputTokensDetails.CachedTokens
 		}
 	}
+	copyMoonshotResponsesUsage(info, &usage, responsesResponse.Usage)
 	if info == nil || info.ResponsesUsageInfo == nil || info.ResponsesUsageInfo.BuiltInTools == nil {
 		return &usage, nil
 	}
@@ -113,8 +115,12 @@ func OaiResponsesStreamHandler(c *gin.Context, info *relaycommon.RelayInfo, resp
 		}
 		sendResponsesStreamData(c, streamResponse, data)
 		switch streamResponse.Type {
-		case "response.completed":
+		case "response.completed", "response.incomplete":
+			if streamResponse.Type == "response.incomplete" && (info == nil || info.ChannelMeta == nil || info.ChannelType != constant.ChannelTypeMoonshot) {
+				break // Preserve the existing behavior of other providers.
+			}
 			if streamResponse.Response != nil {
+				copyMoonshotResponsesUsage(info, usage, streamResponse.Response.Usage)
 				if streamResponse.Response.Usage != nil {
 					if streamResponse.Response.Usage.InputTokens != 0 {
 						usage.PromptTokens = streamResponse.Response.Usage.InputTokens
@@ -177,4 +183,20 @@ func OaiResponsesStreamHandler(c *gin.Context, info *relaycommon.RelayInfo, resp
 	service.SetModelContentAuditReasoningText(c, reasoningTextBuilder.String())
 
 	return usage, nil
+}
+
+// Keep native Moonshot counters available for provider-specific cache settlement.
+// Generic OpenAI and Responses-to-Chat conversion retain their existing behavior.
+func copyMoonshotResponsesUsage(info *relaycommon.RelayInfo, dst, src *dto.Usage) {
+	if info == nil || info.ChannelMeta == nil || info.ChannelType != constant.ChannelTypeMoonshot || dst == nil || src == nil {
+		return
+	}
+	if src.InputTokensDetails != nil {
+		dst.InputTokensDetails = src.InputTokensDetails
+		dst.PromptTokensDetails = *src.InputTokensDetails
+	}
+	if src.OutputTokensDetails != nil {
+		dst.OutputTokensDetails = src.OutputTokensDetails
+		dst.CompletionTokenDetails = *src.OutputTokensDetails
+	}
 }

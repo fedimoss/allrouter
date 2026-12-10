@@ -55,6 +55,52 @@ func applyExplicitLogTextFilter(tx *gorm.DB, column string, value string) (*gorm
 	return tx.Where(column+" = ?", value), nil
 }
 
+// resolveLogUserIds 把 user_id / email 筛选项解析成日志表的 user_id 集合。
+// active=false 表示未启用用户筛选；active=true 且 ids 为空表示筛选条件匹配不到任何用户。
+// 用户表在主库 DB，而日志可能位于独立的 LOG_DB，因此先解析邮箱再按 user_id 过滤，不能跨库 JOIN。
+func resolveLogUserIds(userId int, email string) (ids []int, active bool, err error) {
+	email = strings.TrimSpace(email)
+	if userId <= 0 && email == "" {
+		return nil, false, nil
+	}
+	if email == "" {
+		return []int{userId}, true, nil
+	}
+
+	// Unscoped：软删除用户的日志仍然保留，邮箱筛选也应能找到它们；邮箱唯一性检查本身就使用 Unscoped。
+	query := DB.Unscoped().Model(&User{})
+	query, err = applyExplicitLogTextFilter(query, "email", email)
+	if err != nil {
+		return nil, true, err
+	}
+	var matched []int
+	if err = query.Pluck("id", &matched).Error; err != nil {
+		return nil, true, err
+	}
+
+	// user_id 与邮箱同时提供时是 AND 语义，取交集。
+	if userId > 0 {
+		for _, id := range matched {
+			if id == userId {
+				return []int{userId}, true, nil
+			}
+		}
+		return []int{}, true, nil
+	}
+	return matched, true, nil
+}
+
+// applyLogUserIds 把解析结果应用到日志查询；未启用时原样返回，匹配不到用户时用 1 = 0 强制空结果。
+func applyLogUserIds(tx *gorm.DB, ids []int, active bool) *gorm.DB {
+	if !active {
+		return tx
+	}
+	if len(ids) == 0 {
+		return tx.Where("1 = 0")
+	}
+	return tx.Where("user_id IN ?", ids)
+}
+
 type Log struct {
 	Id                int    `json:"id" gorm:"index:idx_created_at_id,priority:2;index:idx_user_id_id,priority:2"`
 	UserId            int    `json:"user_id" gorm:"index;index:idx_user_id_id,priority:1"`
@@ -481,7 +527,7 @@ func RecordTaskBillingLog(params RecordTaskBillingLogParams) {
 	}
 }
 
-func GetAllLogs(logType int, startTimestamp int64, endTimestamp int64, modelName string, username string, tokenName string, startIdx int, num int, channel int, group string, requestId string, upstreamRequestId string, billingSource ...string) (logs []*Log, total int64, err error) {
+func GetAllLogs(logType int, startTimestamp int64, endTimestamp int64, modelName string, username string, tokenName string, startIdx int, num int, channel int, group string, requestId string, upstreamRequestId string, userId int, email string, billingSource ...string) (logs []*Log, total int64, err error) {
 	var tx *gorm.DB
 	if logType == LogTypeUnknown {
 		tx = LOG_DB
@@ -520,6 +566,12 @@ func GetAllLogs(logType int, startTimestamp int64, endTimestamp int64, modelName
 	if group != "" {
 		tx = tx.Where("logs."+logGroupCol+" = ?", group)
 	}
+	// 高级筛选：按用户 ID / 邮箱收窄日志范围；邮箱先在主库解析成 user_id，再按 IN 过滤。
+	userIds, userFilterActive, err := resolveLogUserIds(userId, email)
+	if err != nil {
+		return nil, 0, err
+	}
+	tx = applyLogUserIds(tx, userIds, userFilterActive)
 	// 使用新 session 分别执行 Count 和 Find，避免 GORM 链式调用的状态污染
 	// 导致 Count 的 SELECT count(*) 或 Limit 残留影响 Find 的结果
 	countTx := tx.Session(&gorm.Session{})
@@ -542,7 +594,7 @@ func GetAllLogs(logType int, startTimestamp int64, endTimestamp int64, modelName
 
 const logSearchCountLimit = 10000
 
-func buildAdminCallLogsQuery(startTimestamp int64, endTimestamp int64, modelName string, username string, tokenName string, channel int, group string, requestId string, upstreamRequestId string) (*gorm.DB, error) {
+func buildAdminCallLogsQuery(startTimestamp int64, endTimestamp int64, modelName string, username string, tokenName string, channel int, group string, requestId string, upstreamRequestId string, userId int, email string) (*gorm.DB, error) {
 	tx := LOG_DB.Model(&Log{}).
 		Where("logs.type = ?", LogTypeConsume).
 		Where("(logs.billing_side = ? OR logs.billing_side = ? OR logs.billing_side IS NULL)", "", "provider_user")
@@ -575,11 +627,17 @@ func buildAdminCallLogsQuery(startTimestamp int64, endTimestamp int64, modelName
 	if group != "" {
 		tx = tx.Where("logs."+logGroupCol+" = ?", group)
 	}
+	// 高级筛选：按用户 ID / 邮箱收窄日志范围；邮箱先在主库解析成 user_id，再按 IN 过滤。
+	userIds, userFilterActive, err := resolveLogUserIds(userId, email)
+	if err != nil {
+		return nil, err
+	}
+	tx = applyLogUserIds(tx, userIds, userFilterActive)
 	return tx, nil
 }
 
-func GetAdminCallLogs(startTimestamp int64, endTimestamp int64, modelName string, username string, tokenName string, startIdx int, num int, channel int, group string, requestId string, upstreamRequestId string) (logs []*Log, total int64, err error) {
-	tx, err := buildAdminCallLogsQuery(startTimestamp, endTimestamp, modelName, username, tokenName, channel, group, requestId, upstreamRequestId)
+func GetAdminCallLogs(startTimestamp int64, endTimestamp int64, modelName string, username string, tokenName string, startIdx int, num int, channel int, group string, requestId string, upstreamRequestId string, userId int, email string) (logs []*Log, total int64, err error) {
+	tx, err := buildAdminCallLogsQuery(startTimestamp, endTimestamp, modelName, username, tokenName, channel, group, requestId, upstreamRequestId, userId, email)
 	if err != nil {
 		return nil, 0, err
 	}
@@ -648,7 +706,7 @@ func GetUserLogs(userId int, logType int, startTimestamp int64, endTimestamp int
 	return logs, total, err
 }
 
-func GetProviderUserLogs(providerId int, logType int, startTimestamp int64, endTimestamp int64, modelName string, username string, tokenName string, startIdx int, num int, group string, requestId string, billingSource ...string) (logs []*Log, total int64, err error) {
+func GetProviderUserLogs(providerId int, logType int, startTimestamp int64, endTimestamp int64, modelName string, username string, tokenName string, startIdx int, num int, group string, requestId string, userId int, email string, billingSource ...string) (logs []*Log, total int64, err error) {
 	var tx *gorm.DB
 	if logType == LogTypeUnknown {
 		tx = LOG_DB.Where("logs.provider_id = ?", providerId)
@@ -682,6 +740,12 @@ func GetProviderUserLogs(providerId int, logType int, startTimestamp int64, endT
 	if group != "" {
 		tx = tx.Where("logs."+logGroupCol+" = ?", group)
 	}
+	// 高级筛选：按用户 ID / 邮箱收窄日志范围；邮箱先在主库解析成 user_id，再按 IN 过滤。
+	userIds, userFilterActive, err := resolveLogUserIds(userId, email)
+	if err != nil {
+		return nil, 0, err
+	}
+	tx = applyLogUserIds(tx, userIds, userFilterActive)
 	err = tx.Session(&gorm.Session{}).Model(&Log{}).Limit(logSearchCountLimit).Count(&total).Error
 	if err != nil {
 		common.SysError("failed to count provider user logs: " + err.Error())
@@ -703,13 +767,18 @@ type Stat struct {
 	Tpm   int `json:"tpm"`
 }
 
-func sumUsageStats(userId *int, startTimestamp int64, endTimestamp int64, modelName string, username string, tokenName string, channel int, group string, includeProviderCost bool, billingSource ...string) (stat Stat, err error) {
+func sumUsageStats(userId *int, startTimestamp int64, endTimestamp int64, modelName string, username string, tokenName string, channel int, group string, includeProviderCost bool, filterUserIds []int, filterUserActive bool, billingSource ...string) (stat Stat, err error) {
 	tx := LOG_DB.Table("logs").Select("COALESCE(SUM(quota), 0) quota")
 	rpmTpmQuery := LOG_DB.Table("logs").Select("COUNT(*) rpm, COALESCE(SUM(prompt_tokens), 0) + COALESCE(SUM(completion_tokens), 0) tpm")
 
 	if userId != nil {
 		tx = tx.Where("user_id = ?", *userId)
 		rpmTpmQuery = rpmTpmQuery.Where("user_id = ?", *userId)
+	}
+	// 额度与 rpm/tpm 是两个独立查询，必须同时应用用户筛选，否则统计结果会互相矛盾。
+	if filterUserActive {
+		tx = applyLogUserIds(tx, filterUserIds, true)
+		rpmTpmQuery = applyLogUserIds(rpmTpmQuery, filterUserIds, true)
 	}
 	if !includeProviderCost {
 		tx = excludeProviderCostLogs(tx, "billing_side")
@@ -775,17 +844,22 @@ func sumUsageStats(userId *int, startTimestamp int64, endTimestamp int64, modelN
 
 // SumUsedQuota serves the administrator's all-log view, which intentionally
 // includes provider cost entries to match GetAllLogs.
-func SumUsedQuota(logType int, startTimestamp int64, endTimestamp int64, modelName string, username string, tokenName string, channel int, group string, billingSource ...string) (stat Stat, err error) {
-	return sumUsageStats(nil, startTimestamp, endTimestamp, modelName, username, tokenName, channel, group, true, billingSource...)
+func SumUsedQuota(logType int, startTimestamp int64, endTimestamp int64, modelName string, username string, tokenName string, channel int, group string, userId int, email string, billingSource ...string) (stat Stat, err error) {
+	// 解析用户筛选条件并应用到统计查询，保证与列表使用同一口径。
+	filterUserIds, filterUserActive, err := resolveLogUserIds(userId, email)
+	if err != nil {
+		return stat, err
+	}
+	return sumUsageStats(nil, startTimestamp, endTimestamp, modelName, username, tokenName, channel, group, true, filterUserIds, filterUserActive, billingSource...)
 }
 
 // SumUserUsedQuota matches the user-visible log list: it is scoped by the
 // immutable user ID and excludes synthetic provider cost entries.
 func SumUserUsedQuota(userId int, logType int, startTimestamp int64, endTimestamp int64, modelName string, tokenName string, channel int, group string, billingSource ...string) (stat Stat, err error) {
-	return sumUsageStats(&userId, startTimestamp, endTimestamp, modelName, "", tokenName, channel, group, false, billingSource...)
+	return sumUsageStats(&userId, startTimestamp, endTimestamp, modelName, "", tokenName, channel, group, false, nil, false, billingSource...)
 }
 
-func SumAdminCallUsedQuota(startTimestamp int64, endTimestamp int64, modelName string, username string, tokenName string, channel int, group string) (stat Stat, err error) {
+func SumAdminCallUsedQuota(startTimestamp int64, endTimestamp int64, modelName string, username string, tokenName string, channel int, group string, userId int, email string) (stat Stat, err error) {
 	tx := LOG_DB.Table("logs").Select("COALESCE(SUM(quota), 0) quota")
 	rpmTpmQuery := LOG_DB.Table("logs").Select("COUNT(*) rpm, COALESCE(SUM(prompt_tokens), 0) + COALESCE(SUM(completion_tokens), 0) tpm")
 
@@ -826,6 +900,14 @@ func SumAdminCallUsedQuota(startTimestamp int64, endTimestamp int64, modelName s
 		tx = tx.Where(logGroupCol+" = ?", group)
 		rpmTpmQuery = rpmTpmQuery.Where(logGroupCol+" = ?", group)
 	}
+	// 解析用户筛选条件并应用到统计查询，保证与列表使用同一口径。
+	filterUserIds, filterUserActive, err := resolveLogUserIds(userId, email)
+	if err != nil {
+		return stat, err
+	}
+	// 额度与 rpm/tpm 查询同时收窄，保持统计口径一致。
+	tx = applyLogUserIds(tx, filterUserIds, filterUserActive)
+	rpmTpmQuery = applyLogUserIds(rpmTpmQuery, filterUserIds, filterUserActive)
 
 	rpmTpmQuery = rpmTpmQuery.Where("created_at >= ?", time.Now().Add(-60*time.Second).Unix())
 
@@ -841,7 +923,7 @@ func SumAdminCallUsedQuota(startTimestamp int64, endTimestamp int64, modelName s
 	return stat, nil
 }
 
-func SumProviderUserUsedQuota(providerId int, logType int, startTimestamp int64, endTimestamp int64, modelName string, username string, tokenName string, group string, billingSource ...string) (stat Stat, err error) {
+func SumProviderUserUsedQuota(providerId int, logType int, startTimestamp int64, endTimestamp int64, modelName string, username string, tokenName string, group string, userId int, email string, billingSource ...string) (stat Stat, err error) {
 	tx := LOG_DB.Table("logs").Select("sum(quota) quota")
 	rpmTpmQuery := LOG_DB.Table("logs").Select("count(*) rpm, sum(prompt_tokens) + sum(completion_tokens) tpm")
 
@@ -882,6 +964,14 @@ func SumProviderUserUsedQuota(providerId int, logType int, startTimestamp int64,
 		tx = tx.Where(logGroupCol+" = ?", group)
 		rpmTpmQuery = rpmTpmQuery.Where(logGroupCol+" = ?", group)
 	}
+	// 解析用户筛选条件并应用到统计查询，保证与列表使用同一口径。
+	filterUserIds, filterUserActive, err := resolveLogUserIds(userId, email)
+	if err != nil {
+		return stat, err
+	}
+	// 额度与 rpm/tpm 查询同时收窄，保持统计口径一致。
+	tx = applyLogUserIds(tx, filterUserIds, filterUserActive)
+	rpmTpmQuery = applyLogUserIds(rpmTpmQuery, filterUserIds, filterUserActive)
 
 	tx = tx.Where("type = ?", LogTypeConsume)
 	rpmTpmQuery = rpmTpmQuery.Where("type = ?", LogTypeConsume)

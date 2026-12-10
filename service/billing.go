@@ -264,18 +264,20 @@ func applyProviderProfitForRelay(ctx *gin.Context, relayInfo *relaycommon.RelayI
 	}
 
 	record := &model.ProviderProfit{
-		ProviderId:        providerId,
-		OwnerUserId:       ownerUserId,
-		ProviderUserId:    relayInfo.UserId,
-		RequestId:         relayInfo.RequestId,
-		PublicModelName:   common.GetContextKeyString(ctx, constant.ContextKeyProviderPublicModel),
-		BaseModelName:     common.GetContextKeyString(ctx, constant.ContextKeyProviderBaseModel),
-		ProviderUserQuota: providerCharge,
-		BaseCostQuota:     baseCost,
-		PaidQuota:         paidQuota,
-		CoveredCostQuota:  coveredCost,
-		OwnerCostQuota:    ownerCost,
-		ProfitQuota:       profitQuota,
+		ProviderId:               providerId,
+		OwnerUserId:              ownerUserId,
+		ProviderUserId:           relayInfo.UserId,
+		RequestId:                relayInfo.RequestId,
+		PublicModelName:          common.GetContextKeyString(ctx, constant.ContextKeyProviderPublicModel),
+		BaseModelName:            common.GetContextKeyString(ctx, constant.ContextKeyProviderBaseModel),
+		ProviderUserQuota:        providerCharge,
+		BaseCostQuota:            baseCost,
+		PaidQuota:                paidQuota,
+		CoveredCostQuota:         coveredCost,
+		OwnerCostQuota:           ownerCost,
+		ProfitQuota:              profitQuota,
+		OwnerReservedQuota:       relayInfo.ProviderOwnerReservedQuota,
+		OwnerReservedRewardQuota: relayInfo.ProviderOwnerReservedRewardQuota,
 	}
 	if record.BaseModelName == "" {
 		record.BaseModelName = relayInfo.OriginModelName

@@ -289,18 +289,25 @@ func Relay(c *gin.Context, relayFormat types.RelayFormat) {
 			preConsumeQuota, providerImportCostPreConsume = calculateProviderPreConsumeQuota(c, priceData, tokens)
 		}
 		if ownerUserId := common.GetContextKeyInt(c, constant.ContextKeyProviderOwnerUserId); ownerUserId > 0 {
-			ownerQuota, quotaErr := model.GetUserQuota(ownerUserId, false)
-			if quotaErr != nil {
-				newAPIError = types.NewError(quotaErr, types.ErrorCodeQueryDataError, types.ErrOptionWithStatusCode(http.StatusInternalServerError))
-				return
-			}
-			if ownerQuota < providerImportCostPreConsume {
-				newAPIError = types.NewError(fmt.Errorf("provider quota is not enough"), types.ErrorCodeInsufficientUserQuota, types.ErrOptionWithStatusCode(http.StatusPaymentRequired))
-				return
+			if providerImportCostPreConsume > 0 {
+				rewardReserved, reserveErr := model.ReserveProviderCost(relayInfo.ProviderId, ownerUserId, providerImportCostPreConsume)
+				if reserveErr != nil {
+					newAPIError = types.NewError(reserveErr, types.ErrorCodeInsufficientUserQuota, types.ErrOptionWithStatusCode(http.StatusPaymentRequired))
+					return
+				}
+				relayInfo.ProviderOwnerReservedQuota = providerImportCostPreConsume
+				relayInfo.ProviderOwnerReservedRewardQuota = rewardReserved
+				common.SetContextKey(c, constant.ContextKeyProviderBaseQuota, providerImportCostPreConsume)
+				common.SetContextKey(c, constant.ContextKeyProviderUserQuota, preConsumeQuota)
 			}
 		}
 		newAPIError = service.PreConsumeBilling(c, preConsumeQuota, relayInfo)
 		if newAPIError != nil {
+			if relayInfo.ProviderOwnerReservedQuota > 0 {
+				if releaseErr := model.ReleaseProviderCost(common.GetContextKeyInt(c, constant.ContextKeyProviderOwnerUserId), relayInfo.ProviderOwnerReservedQuota, relayInfo.ProviderOwnerReservedRewardQuota); releaseErr != nil {
+					common.SysLog("failed to release provider cost reservation after pre-consume failure: " + releaseErr.Error())
+				}
+			}
 			return
 		}
 	}
@@ -311,6 +318,11 @@ func Relay(c *gin.Context, relayFormat types.RelayFormat) {
 			newAPIError = service.NormalizeViolationFeeError(newAPIError)
 			if relayInfo.Billing != nil {
 				relayInfo.Billing.Refund(c)
+			}
+			if relayInfo.ProviderOwnerReservedQuota > 0 {
+				if releaseErr := model.ReleaseProviderCost(common.GetContextKeyInt(c, constant.ContextKeyProviderOwnerUserId), relayInfo.ProviderOwnerReservedQuota, relayInfo.ProviderOwnerReservedRewardQuota); releaseErr != nil {
+					common.SysLog("failed to release provider cost reservation after relay failure: " + releaseErr.Error())
+				}
 			}
 			service.ChargeViolationFeeIfNeeded(c, relayInfo, newAPIError)
 		}
@@ -691,8 +703,15 @@ func RelayTask(c *gin.Context) {
 	var result *relay.TaskSubmitResult
 	var taskErr *dto.TaskError
 	defer func() {
-		if taskErr != nil && relayInfo.Billing != nil {
-			relayInfo.Billing.Refund(c)
+		if taskErr != nil {
+			if relayInfo.Billing != nil {
+				relayInfo.Billing.Refund(c)
+			}
+			if relayInfo.ProviderOwnerReservedQuota > 0 {
+				if releaseErr := model.ReleaseProviderCost(common.GetContextKeyInt(c, constant.ContextKeyProviderOwnerUserId), relayInfo.ProviderOwnerReservedQuota, relayInfo.ProviderOwnerReservedRewardQuota); releaseErr != nil {
+					common.SysLog("failed to release provider task cost reservation after submit failure: " + releaseErr.Error())
+				}
+			}
 		}
 	}()
 
@@ -819,26 +838,29 @@ func RelayTask(c *gin.Context) {
 			task.PrivateData.WalletPaidUsed = relayInfo.WalletPaidConsumed
 		}
 		task.PrivateData.BillingContext = &model.TaskBillingContext{
-			ModelPrice:          relayInfo.PriceData.ModelPrice,
-			GroupRatio:          relayInfo.PriceData.GroupRatioInfo.GroupRatio,
-			ModelRatio:          relayInfo.PriceData.ModelRatio,
-			OtherRatios:         relayInfo.PriceData.OtherRatios,
-			OriginModelName:     relayInfo.OriginModelName,
-			ProviderId:          relayInfo.ProviderId,
-			ProviderPricingId:   relayInfo.ProviderPricingId,
-			ProviderPublicModel: relayInfo.ProviderPublicModel,
-			ProviderBaseModel:   relayInfo.ProviderBaseModel,
-			PerCallBilling:      common.StringsContains(constant.TaskPricePatches, relayInfo.OriginModelName) || relayInfo.PriceData.UsePrice,
-			BillingMode:         relayInfo.PriceData.BillingMode,
-			BillingUnit:         relayInfo.PriceData.BillingUnit,
-			Resolution:          relayInfo.PriceData.Resolution,
-			UnitPrice:           relayInfo.PriceData.UnitPrice,
-			UnitCount:           relayInfo.PriceData.UnitCount,
-			OutputCount:         relayInfo.PriceData.OutputCount,
-			BaseQuota:           relayInfo.PriceData.BaseQuota,
-			ProviderBaseQuota:   common.GetContextKeyInt(c, constant.ContextKeyProviderBaseQuota),
-			ProviderUserQuota:   common.GetContextKeyInt(c, constant.ContextKeyProviderUserQuota),
-			ProviderOwnerUserId: common.GetContextKeyInt(c, constant.ContextKeyProviderOwnerUserId),
+			ModelPrice:                       relayInfo.PriceData.ModelPrice,
+			GroupRatio:                       relayInfo.PriceData.GroupRatioInfo.GroupRatio,
+			ModelRatio:                       relayInfo.PriceData.ModelRatio,
+			OtherRatios:                      relayInfo.PriceData.OtherRatios,
+			OriginModelName:                  relayInfo.OriginModelName,
+			ProviderId:                       relayInfo.ProviderId,
+			ProviderPricingId:                relayInfo.ProviderPricingId,
+			ProviderPublicModel:              relayInfo.ProviderPublicModel,
+			ProviderBaseModel:                relayInfo.ProviderBaseModel,
+			PerCallBilling:                   common.StringsContains(constant.TaskPricePatches, relayInfo.OriginModelName) || relayInfo.PriceData.UsePrice,
+			BillingMode:                      relayInfo.PriceData.BillingMode,
+			BillingUnit:                      relayInfo.PriceData.BillingUnit,
+			Resolution:                       relayInfo.PriceData.Resolution,
+			UnitPrice:                        relayInfo.PriceData.UnitPrice,
+			UnitCount:                        relayInfo.PriceData.UnitCount,
+			OutputCount:                      relayInfo.PriceData.OutputCount,
+			BaseQuota:                        relayInfo.PriceData.BaseQuota,
+			ProviderBaseQuota:                common.GetContextKeyInt(c, constant.ContextKeyProviderBaseQuota),
+			ProviderUserQuota:                common.GetContextKeyInt(c, constant.ContextKeyProviderUserQuota),
+			ProviderOwnerUserId:              common.GetContextKeyInt(c, constant.ContextKeyProviderOwnerUserId),
+			ProviderOwnerReservedQuota:       relayInfo.ProviderOwnerReservedQuota,
+			ProviderOwnerReservedRewardQuota: relayInfo.ProviderOwnerReservedRewardQuota,
+			WalletPaidOnly:                   relayInfo.WalletPaidOnly,
 		}
 		if constant.IsMiniMaxH3Model(task.Properties.OriginModelName) {
 			task.PrivateData.MiniMaxH3OutputShortEdge = service.MiniMaxH3SourceShortEdge
