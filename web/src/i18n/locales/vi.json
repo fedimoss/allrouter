@@ -5271,6 +5271,7 @@
     "用户注册时看到的网站名称，比如'我的网站'": "Tên trang web người dùng nhìn thấy khi đăng ký, ví dụ: 'Trang web của tôi'",
     "用户专属折扣 {{discount}}x": "Chiết khấu riêng của người dùng {{discount}}x",
     "用户总数": "Tổng số người dùng",
+    "用户邮箱": "Email người dùng",
     "用户组": "Nhóm người dùng",
     "用户最大令牌数量": "Số token tối đa mỗi người dùng",
     "用户ID": "ID người dùng",

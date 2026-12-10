@@ -59,6 +59,18 @@ const renderProviderCostBillingProcess = (log, other, t) =>
     6,
   )}。${t('如果用户充值余额支付不足以覆盖主站成本，差额会由服务商主账号余额承担。')}`;
 
+// 统一用 URLSearchParams 拼接查询串：它能正确编码 +、% 与中文，
+// 避免邮箱地址里的 +（如 a+b@example.com）被后端解析成空格。
+const withQuery = (path, params) => {
+  const search = new URLSearchParams();
+  Object.entries(params).forEach(([key, value]) => {
+    if (value !== undefined && value !== null) {
+      search.set(key, String(value));
+    }
+  });
+  return `${path}?${search.toString()}`;
+};
+
 export const useLogsData = ({ scope = 'default' } = {}) => {
   const { t, i18n } = useTranslation();
   const [userState] = useContext(UserContext);
@@ -131,6 +143,9 @@ export const useLogsData = ({ scope = 'default' } = {}) => {
     channel: '',
     group: '',
     request_id: '',
+    // 高级筛选：用户 ID / 邮箱（仅主站管理员可见）。
+    user_id: '',
+    email: '',
     dateRange: [
       timestamp2string(getTodayStartTimestamp()),
       timestamp2string(now.getTime() / 1000 + 3600),
@@ -260,6 +275,11 @@ export const useLogsData = ({ scope = 'default' } = {}) => {
       channel: formValues.channel || '',
       group: formValues.group || '',
       request_id: formValues.request_id || '',
+      // 用户 ID 只保留数字，避免后端 Atoi 失败后静默变成“不筛选”；邮箱去掉首尾空格。
+      user_id: String(formValues.user_id || '')
+        .trim()
+        .replace(/\D/g, ''),
+      email: String(formValues.email || '').trim(),
       logType: formValues.logType ? parseInt(formValues.logType) : 0,
       billing_source: formValues.billing_source || '',
     };
@@ -279,6 +299,8 @@ export const useLogsData = ({ scope = 'default' } = {}) => {
       channel,
       group,
       request_id,
+      user_id,
+      email,
       billing_source,
       logType: formLogType,
     } = getFormValues();
@@ -293,18 +315,73 @@ export const useLogsData = ({ scope = 'default' } = {}) => {
     const localStartTimestamp = Date.parse(start_timestamp) / 1000;
     const localEndTimestamp = Date.parse(end_timestamp) / 1000;
 
-    let url = '';
     if (isProviderScope) {
-      url = `/api/provider/logs?p=${page}&page_size=${size}&type=${currentLogType}&username=${username}&token_name=${token_name}&model_name=${model_name}&start_timestamp=${localStartTimestamp}&end_timestamp=${localEndTimestamp}&group=${group}&request_id=${request_id}&billing_source=${billing_source}`;
-    } else if (isAdminCallScope) {
-      url = `/api/log/calls?p=${page}&page_size=${size}&username=${username}&token_name=${token_name}&model_name=${model_name}&start_timestamp=${localStartTimestamp}&end_timestamp=${localEndTimestamp}&channel=${channel}&group=${group}&request_id=${request_id}`;
-    } else if (isAdminUser) {
-      url = `/api/log/?p=${page}&page_size=${10}&type=${currentLogType}&username=${username}&token_name=${token_name}&model_name=${model_name}&start_timestamp=${localStartTimestamp}&end_timestamp=${localEndTimestamp}&channel=${channel}&group=${group}&request_id=${request_id}&billing_source=${billing_source}`;
-    } else {
-      url = `/api/log/self/?p=${page}&page_size=${10}&type=${currentLogType}&token_name=${token_name}&model_name=${model_name}&start_timestamp=${localStartTimestamp}&end_timestamp=${localEndTimestamp}&group=${group}&request_id=${request_id}&billing_source=${billing_source}`;
+      // 服务商日志页：范围由后端 provider_id 限定，服务商账号不展示用户筛选框。
+      return withQuery('/api/provider/logs', {
+        p: page,
+        page_size: size,
+        type: currentLogType,
+        username,
+        token_name,
+        model_name,
+        start_timestamp: localStartTimestamp,
+        end_timestamp: localEndTimestamp,
+        group,
+        request_id,
+        user_id,
+        email,
+        billing_source,
+      });
     }
-
-    return encodeURI(url);
+    if (isAdminCallScope) {
+      // 调用日志页：主站管理员会携带用户 ID / 邮箱筛选。
+      return withQuery('/api/log/calls', {
+        p: page,
+        page_size: size,
+        username,
+        token_name,
+        model_name,
+        start_timestamp: localStartTimestamp,
+        end_timestamp: localEndTimestamp,
+        channel,
+        group,
+        request_id,
+        user_id,
+        email,
+      });
+    }
+    if (isAdminUser) {
+      // 主站使用日志页：管理员查看全量日志，可追加用户 ID / 邮箱筛选。
+      return withQuery('/api/log/', {
+        p: page,
+        page_size: 10,
+        type: currentLogType,
+        username,
+        token_name,
+        model_name,
+        start_timestamp: localStartTimestamp,
+        end_timestamp: localEndTimestamp,
+        channel,
+        group,
+        request_id,
+        user_id,
+        email,
+        billing_source,
+      });
+    }
+    // 个人日志页：数据固定为当前登录用户，不携带用户筛选参数。
+    return withQuery('/api/log/self/', {
+      p: page,
+      page_size: 10,
+      type: currentLogType,
+      token_name,
+      model_name,
+      start_timestamp: localStartTimestamp,
+      end_timestamp: localEndTimestamp,
+      group,
+      request_id,
+      billing_source,
+    });
   };
 
   // Statistics functions
@@ -321,8 +398,16 @@ export const useLogsData = ({ scope = 'default' } = {}) => {
     const currentLogType = formLogType !== undefined ? formLogType : logType;
     let localStartTimestamp = Date.parse(start_timestamp) / 1000;
     let localEndTimestamp = Date.parse(end_timestamp) / 1000;
-    let url = `/api/log/self/stat?type=${currentLogType}&token_name=${token_name}&model_name=${model_name}&start_timestamp=${localStartTimestamp}&end_timestamp=${localEndTimestamp}&group=${group}&billing_source=${billing_source}`;
-    url = encodeURI(url);
+    // 个人统计与个人列表口径一致，不携带用户筛选。
+    const url = withQuery('/api/log/self/stat', {
+      type: currentLogType,
+      token_name,
+      model_name,
+      start_timestamp: localStartTimestamp,
+      end_timestamp: localEndTimestamp,
+      group,
+      billing_source,
+    });
     let res = await API.get(url);
     const { success, message, data } = res.data;
     if (success) {
@@ -340,14 +425,27 @@ export const useLogsData = ({ scope = 'default' } = {}) => {
       start_timestamp,
       end_timestamp,
       group,
+      user_id,
+      email,
       billing_source,
       logType: formLogType,
     } = getFormValues();
     const currentLogType = formLogType !== undefined ? formLogType : logType;
     let localStartTimestamp = Date.parse(start_timestamp) / 1000;
     let localEndTimestamp = Date.parse(end_timestamp) / 1000;
-    let url = `/api/provider/logs/stat?type=${currentLogType}&username=${username}&token_name=${token_name}&model_name=${model_name}&start_timestamp=${localStartTimestamp}&end_timestamp=${localEndTimestamp}&group=${group}&billing_source=${billing_source}`;
-    url = encodeURI(url);
+    // 统计与列表使用同一组筛选参数，保证 quota/rpm/tpm 与列表一致。
+    const url = withQuery('/api/provider/logs/stat', {
+      type: currentLogType,
+      username,
+      token_name,
+      model_name,
+      start_timestamp: localStartTimestamp,
+      end_timestamp: localEndTimestamp,
+      group,
+      user_id,
+      email,
+      billing_source,
+    });
     let res = await API.get(url);
     const { success, message, data } = res.data;
     if (success) {
@@ -366,14 +464,28 @@ export const useLogsData = ({ scope = 'default' } = {}) => {
       end_timestamp,
       channel,
       group,
+      user_id,
+      email,
       billing_source,
       logType: formLogType,
     } = getFormValues();
     const currentLogType = formLogType !== undefined ? formLogType : logType;
     let localStartTimestamp = Date.parse(start_timestamp) / 1000;
     let localEndTimestamp = Date.parse(end_timestamp) / 1000;
-    let url = `/api/log/stat?type=${currentLogType}&username=${username}&token_name=${token_name}&model_name=${model_name}&start_timestamp=${localStartTimestamp}&end_timestamp=${localEndTimestamp}&channel=${channel}&group=${group}&billing_source=${billing_source}`;
-    url = encodeURI(url);
+    // 统计与列表使用同一组筛选参数，保证 quota/rpm/tpm 与列表一致。
+    const url = withQuery('/api/log/stat', {
+      type: currentLogType,
+      username,
+      token_name,
+      model_name,
+      start_timestamp: localStartTimestamp,
+      end_timestamp: localEndTimestamp,
+      channel,
+      group,
+      user_id,
+      email,
+      billing_source,
+    });
     let res = await API.get(url);
     const { success, message, data } = res.data;
     if (success) {
@@ -392,11 +504,23 @@ export const useLogsData = ({ scope = 'default' } = {}) => {
       end_timestamp,
       channel,
       group,
+      user_id,
+      email,
     } = getFormValues();
     let localStartTimestamp = Date.parse(start_timestamp) / 1000;
     let localEndTimestamp = Date.parse(end_timestamp) / 1000;
-    let url = `/api/log/calls/stat?username=${username}&token_name=${token_name}&model_name=${model_name}&start_timestamp=${localStartTimestamp}&end_timestamp=${localEndTimestamp}&channel=${channel}&group=${group}`;
-    url = encodeURI(url);
+    // 统计与列表使用同一组筛选参数，保证 quota/rpm/tpm 与列表一致。
+    const url = withQuery('/api/log/calls/stat', {
+      username,
+      token_name,
+      model_name,
+      start_timestamp: localStartTimestamp,
+      end_timestamp: localEndTimestamp,
+      channel,
+      group,
+      user_id,
+      email,
+    });
     let res = await API.get(url);
     const { success, message, data } = res.data;
     if (success) {

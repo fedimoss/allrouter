@@ -22,8 +22,11 @@ func GetAllLogs(c *gin.Context) {
 	group := c.Query("group")
 	requestId := c.Query("request_id")
 	upstreamRequestId := c.Query("upstream_request_id")
+	// 高级筛选：用户 ID 精确匹配；邮箱由 model 层在主库解析为 user_id。仅主站管理员会提交。
+	userId, _ := strconv.Atoi(c.Query("user_id"))
+	email := c.Query("email")
 	billingSource := c.Query("billing_source")
-	logs, total, err := model.GetAllLogs(logType, startTimestamp, endTimestamp, modelName, username, tokenName, pageInfo.GetStartIdx(), pageInfo.GetPageSize(), channel, group, requestId, upstreamRequestId, billingSource)
+	logs, total, err := model.GetAllLogs(logType, startTimestamp, endTimestamp, modelName, username, tokenName, pageInfo.GetStartIdx(), pageInfo.GetPageSize(), channel, group, requestId, upstreamRequestId, userId, email, billingSource)
 	if err != nil {
 		common.ApiError(c, err)
 		return
@@ -45,7 +48,10 @@ func GetAdminCallLogs(c *gin.Context) {
 	group := c.Query("group")
 	requestId := c.Query("request_id")
 	upstreamRequestId := c.Query("upstream_request_id")
-	logs, total, err := model.GetAdminCallLogs(startTimestamp, endTimestamp, modelName, username, tokenName, pageInfo.GetStartIdx(), pageInfo.GetPageSize(), channel, group, requestId, upstreamRequestId)
+	// 高级筛选：用户 ID 精确匹配；邮箱由 model 层在主库解析为 user_id。仅主站管理员会提交。
+	userId, _ := strconv.Atoi(c.Query("user_id"))
+	email := c.Query("email")
+	logs, total, err := model.GetAdminCallLogs(startTimestamp, endTimestamp, modelName, username, tokenName, pageInfo.GetStartIdx(), pageInfo.GetPageSize(), channel, group, requestId, upstreamRequestId, userId, email)
 	if err != nil {
 		common.ApiError(c, err)
 		return
@@ -94,7 +100,10 @@ func GetProviderUserLogs(c *gin.Context) {
 	group := c.Query("group")
 	billingSource := c.Query("billing_source")
 	requestId := c.Query("request_id")
-	logs, total, err := model.GetProviderUserLogs(provider.Id, logType, startTimestamp, endTimestamp, modelName, username, tokenName, pageInfo.GetStartIdx(), pageInfo.GetPageSize(), group, requestId, billingSource)
+	// 高级筛选：用户 ID 精确匹配；邮箱由 model 层在主库解析为 user_id。仅主站管理员会提交。
+	userId, _ := strconv.Atoi(c.Query("user_id"))
+	email := c.Query("email")
+	logs, total, err := model.GetProviderUserLogs(provider.Id, logType, startTimestamp, endTimestamp, modelName, username, tokenName, pageInfo.GetStartIdx(), pageInfo.GetPageSize(), group, requestId, userId, email, billingSource)
 	if err != nil {
 		common.ApiError(c, err)
 		return
@@ -154,8 +163,11 @@ func GetLogsStat(c *gin.Context) {
 	modelName := c.Query("model_name")
 	channel, _ := strconv.Atoi(c.Query("channel"))
 	group := c.Query("group")
+	// 高级筛选：用户 ID 精确匹配；邮箱由 model 层在主库解析为 user_id。仅主站管理员会提交。
+	userId, _ := strconv.Atoi(c.Query("user_id"))
+	email := c.Query("email")
 	billingSource := c.Query("billing_source")
-	stat, err := model.SumUsedQuota(logType, startTimestamp, endTimestamp, modelName, username, tokenName, channel, group, billingSource)
+	stat, err := model.SumUsedQuota(logType, startTimestamp, endTimestamp, modelName, username, tokenName, channel, group, userId, email, billingSource)
 	if err != nil {
 		common.ApiError(c, err)
 		return
@@ -181,7 +193,10 @@ func GetAdminCallLogsStat(c *gin.Context) {
 	modelName := c.Query("model_name")
 	channel, _ := strconv.Atoi(c.Query("channel"))
 	group := c.Query("group")
-	stat, err := model.SumAdminCallUsedQuota(startTimestamp, endTimestamp, modelName, username, tokenName, channel, group)
+	// 高级筛选：用户 ID 精确匹配；邮箱由 model 层在主库解析为 user_id。仅主站管理员会提交。
+	userId, _ := strconv.Atoi(c.Query("user_id"))
+	email := c.Query("email")
+	stat, err := model.SumAdminCallUsedQuota(startTimestamp, endTimestamp, modelName, username, tokenName, channel, group, userId, email)
 	if err != nil {
 		common.ApiError(c, err)
 		return
@@ -237,8 +252,11 @@ func GetProviderUserLogsStat(c *gin.Context) {
 	username := c.Query("username")
 	modelName := c.Query("model_name")
 	group := c.Query("group")
+	// 高级筛选：用户 ID 精确匹配；邮箱由 model 层在主库解析为 user_id。仅主站管理员会提交。
+	userId, _ := strconv.Atoi(c.Query("user_id"))
+	email := c.Query("email")
 	billingSource := c.Query("billing_source")
-	stat, err := model.SumProviderUserUsedQuota(provider.Id, logType, startTimestamp, endTimestamp, modelName, username, tokenName, group, billingSource)
+	stat, err := model.SumProviderUserUsedQuota(provider.Id, logType, startTimestamp, endTimestamp, modelName, username, tokenName, group, userId, email, billingSource)
 	if err != nil {
 		common.ApiError(c, err)
 		return
