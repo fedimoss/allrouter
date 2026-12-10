@@ -369,6 +369,11 @@
 
 /* v9: 桌面端 Hero 内容下沿对齐，压缩与能力条之间的大片留白 */
 @media (width>=900px){
+.t3-app .hero{
+  /* Limit how far a tall viewport pushes the bottom-aligned content down. */
+  min-height:min(100vh, 920px);
+  min-height:min(100svh, 920px);
+}
 .t3-app .hero-content{align-items:end;padding-bottom:196px}
 }
 @media (max-height:720px) and (width>=900px){

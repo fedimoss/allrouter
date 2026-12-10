@@ -381,7 +381,7 @@ const Invitation = () => {
       width: 90,
       render: (_, record) => (
         <div
-          className='text-[color:var(--theme-primary-btn-color)] bg-[color:var(--theme-primary-20)] border border-[color:var(--theme-primary)] rounded-md text-center px-3 py-1 text-[14px] font-bold cursor-pointer'
+          className='text-[color:var(--theme-primary-btn-color)] bg-[color:var(--theme-primary-20)] border border-[color:var(--theme-primary)] rounded-md text-center px-3 py-1 text-[14px] font-bold cursor-pointer dark:text-cyan-300'
           onClick={() => {
             setSelectedInvite(record);
             setOpenInviteDetail(true);
@@ -398,7 +398,7 @@ const Invitation = () => {
       width: 90,
       render: (_, record) => (
         <div
-          className='text-[color:var(--theme-primary-btn-color)] bg-[color:var(--theme-primary-20)] border border-[color:var(--theme-primary)] rounded-md text-center px-3 py-1 text-[14px] font-bold cursor-pointer'
+          className='text-[color:var(--theme-primary-btn-color)] bg-[color:var(--theme-primary-20)] border border-[color:var(--theme-primary)] rounded-md text-center px-3 py-1 text-[14px] font-bold cursor-pointer dark:text-cyan-300'
           onClick={() => {
             setSelectedInvite(record);
             setOpenInviteBilling(true);
@@ -663,16 +663,20 @@ const Invitation = () => {
                 />
               }
             />
-            <div className='mt-4 flex justify-end'>
-              <Pagination
-                total={inviteTotal}
-                pageSize={invitePageSize}
-                currentPage={invitePage}
-                onPageChange={setInvitePage}
-                showSizeChanger={false}
-                size='small'
-              />
-            </div>
+            {
+              inviteList.length > 0 && (
+                <div className='mt-4 flex justify-end'>
+                  <Pagination
+                    total={inviteTotal}
+                    pageSize={invitePageSize}
+                    currentPage={invitePage}
+                    onPageChange={setInvitePage}
+                    showSizeChanger={false}
+                    size='small'
+                  />
+                </div>
+              )
+            }
           </div>
         </div>
 

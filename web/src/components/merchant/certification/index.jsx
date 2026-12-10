@@ -391,7 +391,7 @@ const CertificationList = () => {
             </div>
           </div>
 
-          <div className='mt-8 flex flex-col gap-3 bg-white rounded-2xl p-4'>
+          <div className='mt-8 flex flex-col dark:bg-slate-900 gap-3 rounded-2xl p-4'>
             <div className='flex flex-1 flex-col gap-3 md:flex-row'>
               <Input
                 prefix={<Search size={20} className='ml-2 mr-2' style={{ color: 'var(--semi-color-text-2)' }} />}
@@ -523,10 +523,13 @@ const CertificationList = () => {
                 </tbody>
               </table>
             </div>
-
-            <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'flex-end', borderTop: '1px solid var(--semi-color-border)', padding: '12px 16px' }}>
-              <Pagination total={total} onPageChange={(p) => setPage(p)} hideOnSinglePage={true} />
-            </div>
+            {
+              pagedRows.length > 0 && (
+                <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'flex-end', borderTop: '1px solid var(--semi-color-border)', padding: '12px 16px' }}>
+                  <Pagination total={total} onPageChange={(p) => setPage(p)} hideOnSinglePage={true} />
+                </div>
+              )
+            }
           </div>
         </div>
       </div>

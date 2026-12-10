@@ -1395,13 +1395,16 @@ function TokensPage() {
               )}
             </div>
           </div>
-
-          <div className='token-v2-footer'>
-            <Pagination
-              total={tokensData.tokenCount}
-              onPageChange={(page) => tokensData.handlePageChange(page)}
-            />
-          </div>
+          {
+            displayTokens.length > 0 && (
+              <div className='token-v2-footer'>
+                <Pagination
+                  total={tokensData.tokenCount}
+                  onPageChange={(page) => tokensData.handlePageChange(page)}
+                />
+              </div>
+            )
+          }
         </div>
       </div>
 

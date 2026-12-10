@@ -1353,7 +1353,7 @@ const RechargeCard = ({
               {topupPromotionCountdown.ended ? (
                 <div className='rounded-xl border border-white/15 bg-white/10 px-4 py-8 text-center'>
                   <p className='text-xl font-bold text-amber-200'>
-                    {t('活动已结束')}
+                    {t('充值赠送额度活动已结束')}
                   </p>
                 </div>
               ) : (
