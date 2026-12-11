@@ -1704,6 +1704,7 @@ CREATE TABLE provider_configs (
     qq_support_qrcode text DEFAULT ''::character varying,
     telegram_support text DEFAULT ''::character varying,
     import_price_ratio numeric(10,6) DEFAULT 1 NOT NULL,
+    import_price_ratio_by_group text,
     home_page_theme character varying(64) DEFAULT ''::character varying,
     model_pricing_sync_enabled boolean DEFAULT false,
     model_pricing_sync_last_at bigint DEFAULT 0,
@@ -7414,6 +7415,9 @@ COMMIT;
 
 ALTER TABLE provider_model_pricings
     ADD COLUMN IF NOT EXISTS import_price_ratio NUMERIC(10,6) NULL;
+
+ALTER TABLE provider_model_pricings
+    ADD COLUMN IF NOT EXISTS import_price_ratio_by_group TEXT NULL;
 
 
 -- =============================================================
