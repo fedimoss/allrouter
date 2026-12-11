@@ -17,7 +17,7 @@ along with this program. If not, see <https://www.gnu.org/licenses/>.
 For commercial licensing, please contact support@quantumnous.com
 */
 
-import React, { useMemo } from 'react';
+import React, { useMemo, useState } from 'react';
 import { Empty } from '@douyinfe/semi-ui';
 import CardTable from '../../common/ui/CardTable';
 import {
@@ -25,8 +25,10 @@ import {
   IllustrationNoResultDark,
 } from '@douyinfe/semi-illustrations';
 import { getChannelsColumns } from './ChannelsColumnDefs';
+import ChannelUpstreamMonitorModal from './modals/ChannelUpstreamMonitorModal';
 
 const ChannelsTable = (channelsData) => {
+  const [monitorChannel, setMonitorChannel] = useState(null);
   const {
     channels,
     loading,
@@ -89,6 +91,7 @@ const ChannelsTable = (channelsData) => {
       setCurrentMultiKeyChannel,
       openUpstreamUpdateModal,
       detectChannelUpstreamUpdates,
+      openUpstreamMonitor: setMonitorChannel,
     });
   }, [
     t,
@@ -131,40 +134,46 @@ const ChannelsTable = (channelsData) => {
   }, [compactMode, visibleColumnsList]);
 
   return (
-    <CardTable
-      columns={tableColumns}
-      dataSource={channels}
-      scroll={compactMode ? undefined : { x: 'max-content' }}
-      pagination={{
-        total: channelCount,
-        onPageChange: handlePageChange,
-      }}
-      hidePagination={true}
-      expandAllRows={false}
-      onRow={handleRow}
-      rowSelection={
-        enableBatchDelete
-          ? {
-              onChange: (selectedRowKeys, selectedRows) => {
-                setSelectedChannels(selectedRows);
-              },
+    <>
+      <CardTable
+        columns={tableColumns}
+        dataSource={channels}
+        scroll={compactMode ? undefined : { x: 'max-content' }}
+        pagination={{
+          total: channelCount,
+          onPageChange: handlePageChange,
+        }}
+        hidePagination={true}
+        expandAllRows={false}
+        onRow={handleRow}
+        rowSelection={
+          enableBatchDelete
+            ? {
+                onChange: (selectedRowKeys, selectedRows) => {
+                  setSelectedChannels(selectedRows);
+                },
+              }
+            : null
+        }
+        empty={
+          <Empty
+            image={<IllustrationNoResult style={{ width: 150, height: 150 }} />}
+            darkModeImage={
+              <IllustrationNoResultDark style={{ width: 150, height: 150 }} />
             }
-          : null
-      }
-      empty={
-        <Empty
-          image={<IllustrationNoResult style={{ width: 150, height: 150 }} />}
-          darkModeImage={
-            <IllustrationNoResultDark style={{ width: 150, height: 150 }} />
-          }
-          description={t('搜索无结果')}
-          style={{ padding: 30 }}
-        />
-      }
-      className='rounded-xl overflow-hidden'
-      size='middle'
-      loading={loading || searching}
-    />
+            description={t('搜索无结果')}
+            style={{ padding: 30 }}
+          />
+        }
+        className='rounded-xl overflow-hidden'
+        size='middle'
+        loading={loading || searching}
+      />
+      <ChannelUpstreamMonitorModal
+        channel={monitorChannel}
+        onCancel={() => setMonitorChannel(null)}
+      />
+    </>
   );
 };
 

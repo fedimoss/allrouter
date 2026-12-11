@@ -842,7 +842,7 @@ export const calculateModelPrice = ({
   let usedGroupRatio = groupRatio[selectedGroup];
 
   if (selectedGroup === 'all' || usedGroupRatio === undefined) {
-    // 在模型可用分组中选择倍率最小的分组，若无则使用 1
+    // 分站的模型价格也可能按分组不同，选择最终输入价最低的分组。
     let minRatio = Number.POSITIVE_INFINITY;
     if (
       Array.isArray(record.enable_groups) &&
@@ -850,8 +850,14 @@ export const calculateModelPrice = ({
     ) {
       record.enable_groups.forEach((g) => {
         const r = groupRatio[g];
-        if (r !== undefined && r < minRatio) {
-          minRatio = r;
+        const pricing = record.group_prices?.[g] || record;
+        const unitPrice =
+          record.quota_type === 1
+            ? Number(pricing.model_price)
+            : Number(pricing.model_ratio);
+        const comparableRatio = r * (unitPrice > 0 ? unitPrice : 1);
+        if (r !== undefined && comparableRatio < minRatio) {
+          minRatio = comparableRatio;
           usedGroup = g;
           usedGroupRatio = r;
         }
@@ -862,6 +868,10 @@ export const calculateModelPrice = ({
     if (usedGroupRatio === undefined) {
       usedGroupRatio = 1;
     }
+  }
+
+  if (record.group_prices?.[usedGroup]) {
+    record = { ...record, ...record.group_prices[usedGroup] };
   }
 
   // 2. 动态计费（tiered_expr）

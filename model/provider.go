@@ -1,7 +1,9 @@
 package model
 
 import (
+	"database/sql/driver"
 	"errors"
+	"fmt"
 	"strconv"
 	"strings"
 	"sync"
@@ -59,6 +61,8 @@ type ProviderConfig struct {
 	FooterText       string  `json:"footer_text" gorm:"type:text"`
 	SupportUrl       string  `json:"support_url" gorm:"type:text"`
 	ImportPriceRatio float64 `json:"import_price_ratio" gorm:"type:decimal(10,6);not null;default:1"`
+	// ImportPriceRatioByGroup stores provider cost discounts by billable user group.
+	ImportPriceRatioByGroup ProviderGroupDiscounts `json:"import_price_ratio_by_group,omitempty" gorm:"type:text"`
 	// 缓存成本折扣比例：0 表示缓存按主站原价计费（不跟随 import_price_ratio，默认）；
 	// 取值 (0,1]，例如 1 表示缓存部分（缓存读/缓存写）按主站原价计费，
 	// 即"输入输出打折、缓存不打折"。缓存价格不受服务商加价（比例/差价）影响
@@ -86,6 +90,8 @@ type ProviderModelPricing struct {
 	// ImportPriceRatio overrides the provider-wide default for this public model.
 	// Nil inherits ProviderConfig.ImportPriceRatio; cache pricing remains separate.
 	ImportPriceRatio *float64 `json:"import_price_ratio,omitempty" gorm:"type:decimal(10,6)"`
+	// ImportPriceRatioByGroup overrides the provider default for selected user groups.
+	ImportPriceRatioByGroup ProviderGroupDiscounts `json:"import_price_ratio_by_group,omitempty" gorm:"type:text"`
 	// 同步软禁用标记：true 表示该行是被自动同步逻辑（主站模型下架）禁用的；
 	// 服务商/管理员手动保存时会清为 false，避免后续同步误改服务商的手动状态
 	SyncDisabled             bool    `json:"sync_disabled" gorm:"default:false;index"`
@@ -108,6 +114,40 @@ type ProviderContext struct {
 	Name        string
 	Domain      string
 	Config      *ProviderConfig
+}
+
+// ProviderGroupDiscounts stores a JSON object in a portable TEXT column.
+type ProviderGroupDiscounts map[string]float64
+
+func (discounts ProviderGroupDiscounts) Value() (driver.Value, error) {
+	if len(discounts) == 0 {
+		return "{}", nil
+	}
+	data, err := common.Marshal(discounts)
+	if err != nil {
+		return nil, err
+	}
+	return string(data), nil
+}
+
+func (discounts *ProviderGroupDiscounts) Scan(value any) error {
+	*discounts = nil
+	if value == nil {
+		return nil
+	}
+	var data []byte
+	switch value := value.(type) {
+	case []byte:
+		data = value
+	case string:
+		data = []byte(value)
+	default:
+		return fmt.Errorf("cannot scan %T into ProviderGroupDiscounts", value)
+	}
+	if len(data) == 0 {
+		return nil
+	}
+	return common.Unmarshal(data, discounts)
 }
 
 type providerContextCacheEntry struct {
@@ -528,6 +568,25 @@ func GetProviderModelPricing(providerId int, publicModelName string) (*ProviderM
 func EffectiveProviderImportPriceRatio(modelRatio *float64, defaultRatio float64) float64 {
 	if modelRatio != nil && *modelRatio > 0 && *modelRatio <= 1 {
 		return *modelRatio
+	}
+	if defaultRatio > 0 && defaultRatio <= 1 {
+		return defaultRatio
+	}
+	return 1
+}
+
+// EffectiveProviderImportPriceRatioForGroup resolves the cost discount in order:
+// model group override, legacy model-wide override, provider group default, legacy
+// provider-wide default. Legacy scalar fields keep existing configurations working.
+func EffectiveProviderImportPriceRatioForGroup(modelRatios, defaultRatios map[string]float64, modelRatio *float64, defaultRatio float64, group string) float64 {
+	if ratio, ok := modelRatios[group]; ok && ratio > 0 && ratio <= 1 {
+		return ratio
+	}
+	if modelRatio != nil && *modelRatio > 0 && *modelRatio <= 1 {
+		return *modelRatio
+	}
+	if ratio, ok := defaultRatios[group]; ok && ratio > 0 && ratio <= 1 {
+		return ratio
 	}
 	if defaultRatio > 0 && defaultRatio <= 1 {
 		return defaultRatio

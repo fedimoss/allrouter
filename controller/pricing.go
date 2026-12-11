@@ -127,12 +127,9 @@ func loadProviderPricingView(providerId int, pricing []model.Pricing) ([]model.P
 	if err := model.DB.Where("provider_id = ? AND enabled = ?", providerId, true).Find(&rules).Error; err != nil {
 		return nil, nil, err
 	}
-	importPriceRatio := 1.0
-	cacheImportRatio := 0.0
 	var cfg model.ProviderConfig
-	if err := model.DB.Select("import_price_ratio, import_cache_price_ratio").Where("provider_id = ?", providerId).First(&cfg).Error; err == nil && cfg.ImportPriceRatio > 0 {
-		importPriceRatio = cfg.ImportPriceRatio
-		cacheImportRatio = cfg.ImportCachePriceRatio
+	if err := model.DB.Select("import_price_ratio, import_price_ratio_by_group, import_cache_price_ratio").Where("provider_id = ?", providerId).First(&cfg).Error; err != nil {
+		cfg.ImportPriceRatio = 1
 	}
 	result := make([]model.Pricing, 0, len(rules))
 	baseByPublic := make(map[string]string, len(rules))
@@ -142,8 +139,24 @@ func loadProviderPricingView(providerId int, pricing []model.Pricing) ([]model.P
 			// 兼容：主站模型被隐藏或未注册时，分站定价行必须一起失效。
 			continue
 		}
-		effectiveImportRatio := model.EffectiveProviderImportPriceRatio(rule.ImportPriceRatio, importPriceRatio)
-		result = append(result, applyProviderPricingRule(item, rule, effectiveImportRatio, cacheImportRatio))
+		effectiveImportRatio := model.EffectiveProviderImportPriceRatio(rule.ImportPriceRatio, cfg.ImportPriceRatio)
+		providerPricing := applyProviderPricingRule(item, rule, effectiveImportRatio, cfg.ImportCachePriceRatio)
+		if len(rule.ImportPriceRatioByGroup) > 0 || len(cfg.ImportPriceRatioByGroup) > 0 {
+			providerPricing.GroupPrices = make(map[string]model.ProviderGroupPricing)
+			for group := range ratio_setting.GetGroupRatioCopy() {
+				groupImportRatio := model.EffectiveProviderImportPriceRatioForGroup(rule.ImportPriceRatioByGroup, cfg.ImportPriceRatioByGroup, rule.ImportPriceRatio, cfg.ImportPriceRatio, group)
+				groupPricing := applyProviderPricingRule(item, rule, groupImportRatio, cfg.ImportCachePriceRatio)
+				providerPricing.GroupPrices[group] = model.ProviderGroupPricing{
+					ModelRatio:       groupPricing.ModelRatio,
+					ModelPrice:       groupPricing.ModelPrice,
+					CacheRatio:       groupPricing.CacheRatio,
+					CreateCacheRatio: groupPricing.CreateCacheRatio,
+					BillingExpr:      groupPricing.BillingExpr,
+					ResolutionPrices: groupPricing.ResolutionPrices,
+				}
+			}
+		}
+		result = append(result, providerPricing)
 		baseByPublic[rule.PublicModelName] = rule.BaseModelName
 	}
 	return result, baseByPublic, nil

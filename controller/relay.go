@@ -121,19 +121,44 @@ func applyProviderRelayModel(c *gin.Context, request dto.Request) *types.NewAPIE
 	common.SetContextKey(c, constant.ContextKeyProviderPricingRatio, rule.Ratio)
 	common.SetContextKey(c, constant.ContextKeyProviderDeltaRatio, rule.DeltaModelRatio)
 	common.SetContextKey(c, constant.ContextKeyProviderDeltaPrice, rule.DeltaModelPrice)
-	defaultImportPriceRatio := 1.0
 	var cfg model.ProviderConfig
-	if err := model.DB.Select("import_price_ratio, import_cache_price_ratio").Where("provider_id = ?", providerId).First(&cfg).Error; err == nil && cfg.ImportPriceRatio > 0 {
-		defaultImportPriceRatio = cfg.ImportPriceRatio
+	model.DB.Select("import_price_ratio, import_price_ratio_by_group, import_cache_price_ratio").Where("provider_id = ?", providerId).First(&cfg)
+	groupRatios := make(map[string]float64)
+	for group := range cfg.ImportPriceRatioByGroup {
+		groupRatios[group] = model.EffectiveProviderImportPriceRatioForGroup(rule.ImportPriceRatioByGroup, cfg.ImportPriceRatioByGroup, rule.ImportPriceRatio, cfg.ImportPriceRatio, group)
 	}
-	importPriceRatio := model.EffectiveProviderImportPriceRatio(rule.ImportPriceRatio, defaultImportPriceRatio)
-	common.SetContextKey(c, constant.ContextKeyProviderImportPriceRatio, importPriceRatio)
+	for group := range rule.ImportPriceRatioByGroup {
+		groupRatios[group] = model.EffectiveProviderImportPriceRatioForGroup(rule.ImportPriceRatioByGroup, cfg.ImportPriceRatioByGroup, rule.ImportPriceRatio, cfg.ImportPriceRatio, group)
+	}
+	groupRatios[""] = model.EffectiveProviderImportPriceRatio(rule.ImportPriceRatio, cfg.ImportPriceRatio)
+	c.Set("provider_import_price_ratios_by_group", groupRatios)
+	updateProviderImportPriceRatioForGroup(c)
 	common.SetContextKey(c, constant.ContextKeyProviderImportCachePriceRatio, cfg.ImportCachePriceRatio)
 	common.SetContextKey(c, constant.ContextKeyOriginalModel, rule.BaseModelName)
 	if request != nil {
 		request.SetModelName(rule.BaseModelName)
 	}
 	return nil
+}
+
+func updateProviderImportPriceRatioForGroup(c *gin.Context) {
+	value, exists := c.Get("provider_import_price_ratios_by_group")
+	if !exists {
+		return
+	}
+	ratios, ok := value.(map[string]float64)
+	if !ok {
+		return
+	}
+	group := common.GetContextKeyString(c, constant.ContextKeyUsingGroup)
+	if group == "auto" {
+		group = common.GetContextKeyString(c, constant.ContextKeyAutoGroup)
+	}
+	ratio, ok := ratios[group]
+	if !ok {
+		ratio = ratios[""]
+	}
+	common.SetContextKey(c, constant.ContextKeyProviderImportPriceRatio, ratio)
 }
 
 func providerImportPriceRatio(c *gin.Context) float64 {
@@ -463,6 +488,7 @@ func getChannel(c *gin.Context, info *relaycommon.RelayInfo, retryParam *service
 	channel, selectGroup, err := service.CacheGetRandomSatisfiedChannel(retryParam)
 
 	info.PriceData.GroupRatioInfo = helper.HandleGroupRatio(c, info)
+	updateProviderImportPriceRatioForGroup(c)
 
 	if err != nil {
 		return nil, types.NewError(fmt.Errorf("获取分组 %s 下模型 %s 的可用渠道失败（retry）: %s", selectGroup, info.OriginModelName, err.Error()), types.ErrorCodeGetChannelFailed, types.ErrOptionWithSkipRetry())

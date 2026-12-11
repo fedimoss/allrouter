@@ -52,3 +52,4 @@ docs/modelcontent/*
 *.txt
 *.ps1
 !docs/registration-human-verification.md
+!docs/channel/upstream-monitor.md

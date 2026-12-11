@@ -325,6 +325,7 @@ export const getChannelsColumns = ({
   checkOllamaVersion,
   setShowMultiKeyManageModal,
   setCurrentMultiKeyChannel,
+  openUpstreamMonitor,
   openUpstreamUpdateModal,
   detectChannelUpstreamUpdates,
 }) => {
@@ -695,6 +696,11 @@ export const getChannelsColumns = ({
         if (record.children === undefined) {
           const upstreamUpdateMeta = getUpstreamUpdateMeta(record);
           const moreMenuItems = [
+            {
+              node: 'item',
+              name: t('Upstream monitoring', { ns: 'upstreamMonitor' }),
+              onClick: () => openUpstreamMonitor(record),
+            },
             {
               node: 'item',
               name: t('删除'),

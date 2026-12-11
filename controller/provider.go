@@ -31,10 +31,11 @@ type providerAdminResponse struct {
 }
 
 type providerAdminRequest struct {
-	OwnerUserId      int      `json:"owner_user_id"`
-	Name             string   `json:"name"`
-	Status           int      `json:"status"`
-	ImportPriceRatio *float64 `json:"import_price_ratio"`
+	OwnerUserId             int                `json:"owner_user_id"`
+	Name                    string             `json:"name"`
+	Status                  int                `json:"status"`
+	ImportPriceRatio        *float64           `json:"import_price_ratio"`
+	ImportPriceRatioByGroup map[string]float64 `json:"import_price_ratio_by_group"`
 	// ImportCachePriceRatio 缓存成本折扣：nil 或 0 表示缓存按主站原价（不跟随 import_price_ratio）；
 	// 取值 (0,1]，1 表示缓存按主站原价（输入输出打折、缓存不打折）
 	ImportCachePriceRatio *float64 `json:"import_cache_price_ratio"`
@@ -117,39 +118,6 @@ type providerOwnerCandidatePage struct {
 	Total int64                    `json:"total"`
 	Page  int                      `json:"page"`
 	Size  int                      `json:"size"`
-}
-
-type providerBaseModelChannelPrice struct {
-	ModelName        string  `json:"model_name"`
-	ChannelId        int     `json:"channel_id"`
-	ChannelName      string  `json:"channel_name"`
-	ChannelType      int     `json:"channel_type"`
-	Group            string  `json:"group"`
-	QuotaType        int     `json:"quota_type"`
-	ModelRatio       float64 `json:"model_ratio"`
-	ModelPrice       float64 `json:"model_price"`
-	CompletionRatio  float64 `json:"completion_ratio"`
-	GroupRatio       float64 `json:"group_ratio"`
-	ImportPriceRatio float64 `json:"import_price_ratio"`
-	// ImportCachePriceRatio 缓存部分实际使用的成本折扣（未单独配置时按主站原价 1）
-	ImportCachePriceRatio float64            `json:"import_cache_price_ratio"`
-	OriginalPrice         float64            `json:"original_price"`
-	CompletionPrice       float64            `json:"completion_price"`
-	CachePrice            *float64           `json:"cache_price,omitempty"`
-	CostPrice             float64            `json:"cost_price"`
-	CostCompletion        float64            `json:"cost_completion_price"`
-	CostCache             *float64           `json:"cost_cache_price,omitempty"`
-	BillingMode           string             `json:"billing_mode,omitempty"`
-	BillingExpr           string             `json:"billing_expr,omitempty"`
-	DefaultResolution     string             `json:"default_resolution,omitempty"`
-	ResolutionPrices      map[string]float64 `json:"resolution_prices,omitempty"`
-	CostResolutionPrices  map[string]float64 `json:"cost_resolution_prices,omitempty"`
-}
-
-type providerBaseModelPriceAbility struct {
-	model.Ability
-	ChannelName string `json:"channel_name"`
-	ChannelType int    `json:"channel_type"`
 }
 
 const (
@@ -250,12 +218,35 @@ func validateProviderImportPriceRatio(ratio float64) bool {
 
 func providerImportPriceRatioOrDefault(ratio *float64) (float64, bool) {
 	if ratio == nil {
-		return 1, true
+		return 0.7, true
 	}
 	if !validateProviderImportPriceRatio(*ratio) {
 		return 0, false
 	}
 	return *ratio, true
+}
+
+func normalizeProviderImportPriceRatiosByGroup(ratios map[string]float64) (model.ProviderGroupDiscounts, bool) {
+	if ratios == nil {
+		return nil, true
+	}
+	normalized := make(model.ProviderGroupDiscounts, len(ratios))
+	for group, ratio := range ratios {
+		group = strings.TrimSpace(group)
+		if group == "" || !validateProviderImportPriceRatio(ratio) {
+			return nil, false
+		}
+		normalized[group] = ratio
+	}
+	return normalized, true
+}
+
+func defaultProviderImportPriceRatiosByGroup(defaultRatio float64) model.ProviderGroupDiscounts {
+	ratios := make(model.ProviderGroupDiscounts)
+	for group := range ratio_setting.GetGroupRatioCopy() {
+		ratios[group] = defaultRatio
+	}
+	return ratios
 }
 
 // providerImportCachePriceRatioOrDefault 校验缓存成本折扣：
@@ -271,33 +262,50 @@ func providerImportCachePriceRatioOrDefault(ratio *float64) (float64, bool) {
 }
 
 // upsertProviderImportPriceRatio 写入服务商成本折扣；cacheRatio 为 nil 时保持缓存折扣原值不变
-func upsertProviderImportPriceRatio(providerId int, ratio float64, cacheRatio *float64) error {
-	var cfg model.ProviderConfig
-	err := model.DB.Where("provider_id = ?", providerId).First(&cfg).Error
-	now := common.GetTimestamp()
-	if errors.Is(err, gorm.ErrRecordNotFound) {
-		cfg = model.ProviderConfig{
-			ProviderId:       providerId,
-			ImportPriceRatio: ratio,
-			CreatedAt:        now,
-			UpdatedAt:        now,
+func upsertProviderImportPriceRatio(providerId int, ratio float64, cacheRatio *float64, groupRatios model.ProviderGroupDiscounts) error {
+	return model.DB.Transaction(func(tx *gorm.DB) error {
+		var cfg model.ProviderConfig
+		err := tx.Where("provider_id = ?", providerId).First(&cfg).Error
+		now := common.GetTimestamp()
+		if errors.Is(err, gorm.ErrRecordNotFound) {
+			cfg = model.ProviderConfig{
+				ProviderId:       providerId,
+				ImportPriceRatio: ratio,
+				CreatedAt:        now,
+				UpdatedAt:        now,
+			}
+			if groupRatios != nil {
+				cfg.ImportPriceRatioByGroup = groupRatios
+			}
+			if cacheRatio != nil {
+				cfg.ImportCachePriceRatio = *cacheRatio
+			}
+			return tx.Create(&cfg).Error
+		}
+		if err != nil {
+			return err
+		}
+		updates := map[string]interface{}{
+			"import_price_ratio": ratio,
+			"updated_at":         now,
 		}
 		if cacheRatio != nil {
-			cfg.ImportCachePriceRatio = *cacheRatio
+			updates["import_cache_price_ratio"] = *cacheRatio
 		}
-		return model.DB.Create(&cfg).Error
-	}
-	if err != nil {
-		return err
-	}
-	updates := map[string]interface{}{
-		"import_price_ratio": ratio,
-		"updated_at":         now,
-	}
-	if cacheRatio != nil {
-		updates["import_cache_price_ratio"] = *cacheRatio
-	}
-	return model.DB.Model(&cfg).Updates(updates).Error
+		if err := tx.Model(&cfg).Updates(updates).Error; err != nil {
+			return err
+		}
+		if groupRatios != nil {
+			data, err := common.Marshal(groupRatios)
+			if err != nil {
+				return err
+			}
+			if err := tx.Model(&cfg).Update("import_price_ratio_by_group", string(data)).Error; err != nil {
+				return err
+			}
+		}
+		return nil
+	})
 }
 
 func createDefaultProviderModelPricing(tx *gorm.DB, providerId int, models []string) error {
@@ -423,6 +431,10 @@ func providerSelfResponse(response providerAdminResponse, isOwner bool) interfac
 	if isOwner {
 		for i := range response.ModelPricing {
 			response.ModelPricing[i].ImportPriceRatio = nil
+			response.ModelPricing[i].ImportPriceRatioByGroup = nil
+		}
+		if response.Config != nil {
+			response.Config.ImportPriceRatioByGroup = nil
 		}
 		return response
 	}
@@ -625,6 +637,20 @@ func AdminCreateProvider(c *gin.Context) {
 		common.ApiErrorMsg(c, "import price ratio must be greater than 0 and less than or equal to 1")
 		return
 	}
+	groupRatios, ok := normalizeProviderImportPriceRatiosByGroup(req.ImportPriceRatioByGroup)
+	if !ok {
+		common.ApiErrorMsg(c, "group import price ratios must be greater than 0 and less than or equal to 1")
+		return
+	}
+	if groupRatios == nil {
+		groupRatios = defaultProviderImportPriceRatiosByGroup(importPriceRatio)
+	} else {
+		for group := range ratio_setting.GetGroupRatioCopy() {
+			if _, exists := groupRatios[group]; !exists {
+				groupRatios[group] = importPriceRatio
+			}
+		}
+	}
 	importCachePriceRatio, ok := providerImportCachePriceRatioOrDefault(req.ImportCachePriceRatio)
 	if !ok {
 		common.ApiErrorMsg(c, "import cache price ratio must be 0 (follow) or greater than 0 and less than or equal to 1")
@@ -643,11 +669,12 @@ func AdminCreateProvider(c *gin.Context) {
 			return err
 		}
 		cfg := model.ProviderConfig{
-			ProviderId:            provider.Id,
-			ImportPriceRatio:      importPriceRatio,
-			ImportCachePriceRatio: importCachePriceRatio,
-			CreatedAt:             now,
-			UpdatedAt:             now,
+			ProviderId:              provider.Id,
+			ImportPriceRatio:        importPriceRatio,
+			ImportPriceRatioByGroup: groupRatios,
+			ImportCachePriceRatio:   importCachePriceRatio,
+			CreatedAt:               now,
+			UpdatedAt:               now,
 		}
 		if err := tx.Create(&cfg).Error; err != nil {
 			return err
@@ -690,6 +717,24 @@ func AdminUpdateProvider(c *gin.Context) {
 		common.ApiErrorMsg(c, "import price ratio must be greater than 0 and less than or equal to 1")
 		return
 	}
+	groupRatios, ok := normalizeProviderImportPriceRatiosByGroup(req.ImportPriceRatioByGroup)
+	if !ok {
+		common.ApiErrorMsg(c, "group import price ratios must be greater than 0 and less than or equal to 1")
+		return
+	}
+	if req.ImportPriceRatio == nil {
+		var cfg model.ProviderConfig
+		if err := model.DB.Select("import_price_ratio").Where("provider_id = ?", id).First(&cfg).Error; err == nil {
+			importPriceRatio = cfg.ImportPriceRatio
+		}
+	}
+	if groupRatios != nil {
+		for group := range ratio_setting.GetGroupRatioCopy() {
+			if _, exists := groupRatios[group]; !exists {
+				groupRatios[group] = importPriceRatio
+			}
+		}
+	}
 	if _, ok := providerImportCachePriceRatioOrDefault(req.ImportCachePriceRatio); !ok {
 		common.ApiErrorMsg(c, "import cache price ratio must be 0 (follow) or greater than 0 and less than or equal to 1")
 		return
@@ -710,7 +755,7 @@ func AdminUpdateProvider(c *gin.Context) {
 		}
 	}
 	// 缓存折扣未传（nil）时保持原值，避免老客户端更新时意外重置
-	if err := upsertProviderImportPriceRatio(id, importPriceRatio, req.ImportCachePriceRatio); err != nil {
+	if err := upsertProviderImportPriceRatio(id, importPriceRatio, req.ImportCachePriceRatio, groupRatios); err != nil {
 		common.ApiError(c, err)
 		return
 	}
@@ -1433,36 +1478,13 @@ func listProviderModelPricing(c *gin.Context, providerId int, exposeImportPriceR
 		rows[i].ConsumeRebateRatioLevel2 = 0
 		if !exposeImportPriceRatio {
 			rows[i].ImportPriceRatio = nil
+			rows[i].ImportPriceRatioByGroup = nil
 		}
 		if basePricing, ok := pricingMap[rows[i].BaseModelName]; ok {
 			rows[i].BaseBillingMode = basePricing.BillingMode
 		}
 	}
 	common.ApiSuccess(c, rows)
-}
-
-func getProviderImportPriceRatio(providerId int) float64 {
-	if providerId <= 0 {
-		return 1
-	}
-	var cfg model.ProviderConfig
-	if err := model.DB.Select("import_price_ratio").Where("provider_id = ?", providerId).First(&cfg).Error; err == nil && cfg.ImportPriceRatio > 0 {
-		return cfg.ImportPriceRatio
-	}
-	return 1
-}
-
-// getProviderImportCachePriceRatio 返回缓存部分实际使用的成本折扣：
-// 未单独配置（<=0）时按主站原价（1）计费，不跟随 import price ratio
-func getProviderImportCachePriceRatio(providerId int) float64 {
-	if providerId <= 0 {
-		return 1
-	}
-	var cfg model.ProviderConfig
-	if err := model.DB.Select("import_cache_price_ratio").Where("provider_id = ?", providerId).First(&cfg).Error; err == nil && cfg.ImportCachePriceRatio > 0 {
-		return cfg.ImportCachePriceRatio
-	}
-	return 1
 }
 
 func getPricingByModelName() map[string]model.Pricing {
@@ -1528,116 +1550,6 @@ func getMarketplaceVisibleModelNames(c *gin.Context) []string {
 	return models
 }
 
-func buildProviderBaseModelChannelPrices(providerId int, publicModelName string) ([]providerBaseModelChannelPrice, error) {
-	defaultImportPriceRatio := getProviderImportPriceRatio(providerId)
-	importPriceRatio := defaultImportPriceRatio
-	if providerId > 0 && strings.TrimSpace(publicModelName) != "" {
-		var rule model.ProviderModelPricing
-		if err := model.DB.Select("import_price_ratio").Where("provider_id = ? AND public_model_name = ?", providerId, strings.TrimSpace(publicModelName)).First(&rule).Error; err == nil {
-			importPriceRatio = model.EffectiveProviderImportPriceRatio(rule.ImportPriceRatio, defaultImportPriceRatio)
-		}
-	}
-	cacheImportRatio := getProviderImportCachePriceRatio(providerId)
-	pricingMap := getPricingByModelName()
-	var abilities []providerBaseModelPriceAbility
-	if err := model.DB.Table("abilities").
-		Select("abilities.*, channels.name AS channel_name, channels.type AS channel_type").
-		Joins("LEFT JOIN channels ON channels.id = abilities.channel_id").
-		Where("abilities.enabled = ? AND channels.status = ?", true, common.ChannelStatusEnabled).
-		Order("abilities.model ASC, abilities.channel_id ASC").
-		Scan(&abilities).Error; err != nil {
-		return nil, err
-	}
-	result := make([]providerBaseModelChannelPrice, 0, len(abilities))
-	for _, ability := range abilities {
-		modelName := strings.TrimSpace(ability.Model)
-		if modelName == "" {
-			continue
-		}
-		groupRatio := ratio_setting.GetGroupRatio(ability.Group)
-		if groupRatio <= 0 {
-			groupRatio = 1
-		}
-		quotaType := 0
-		modelRatio := 0.0
-		modelPrice := 0.0
-		completionRatio := 0.0
-		billingMode := ""
-		billingExpr := ""
-		defaultResolution := ""
-		var resolutionPrices map[string]float64
-		if pricing, ok := pricingMap[modelName]; ok {
-			quotaType = pricing.QuotaType
-			modelRatio = pricing.ModelRatio
-			modelPrice = pricing.ModelPrice
-			completionRatio = pricing.CompletionRatio
-			billingMode = pricing.BillingMode
-			billingExpr = pricing.BillingExpr
-			defaultResolution = pricing.DefaultResolution
-			if len(pricing.ResolutionPrices) > 0 {
-				resolutionPrices = make(map[string]float64, len(pricing.ResolutionPrices))
-				for resolution, price := range pricing.ResolutionPrices {
-					resolutionPrices[resolution] = price * groupRatio
-				}
-			}
-		} else if price, ok := ratio_setting.GetModelPrice(modelName, false); ok {
-			quotaType = 1
-			modelPrice = price
-		} else {
-			modelRatio, _, _ = ratio_setting.GetModelRatio(modelName)
-			completionRatio = ratio_setting.GetCompletionRatio(modelName)
-		}
-		originalPrice := modelPrice * groupRatio
-		completionPrice := 0.0
-		var cachePrice *float64
-		var costCache *float64
-		if quotaType == 0 {
-			originalPrice = modelRatio * 2 * groupRatio
-			completionPrice = originalPrice * completionRatio
-			if cacheRatio, ok := ratio_setting.GetCacheRatio(modelName); ok {
-				price := originalPrice * cacheRatio
-				// 缓存成本价使用缓存折扣（未单独配置时等于 import price ratio）
-				cost := price * cacheImportRatio
-				cachePrice = &price
-				costCache = &cost
-			}
-		}
-		var costResolutionPrices map[string]float64
-		if len(resolutionPrices) > 0 {
-			costResolutionPrices = make(map[string]float64, len(resolutionPrices))
-			for resolution, price := range resolutionPrices {
-				costResolutionPrices[resolution] = price * importPriceRatio
-			}
-		}
-		result = append(result, providerBaseModelChannelPrice{
-			ModelName: modelName,
-			ChannelId: ability.ChannelId,
-			//ChannelName:           ability.ChannelName,
-			ChannelType:           ability.ChannelType,
-			Group:                 ability.Group,
-			QuotaType:             quotaType,
-			ModelRatio:            modelRatio,
-			ModelPrice:            modelPrice,
-			CompletionRatio:       completionRatio,
-			GroupRatio:            groupRatio,
-			ImportPriceRatio:      importPriceRatio,
-			ImportCachePriceRatio: cacheImportRatio,
-			OriginalPrice:         originalPrice,
-			CompletionPrice:       completionPrice,
-			CachePrice:            cachePrice,
-			CostPrice:             originalPrice * importPriceRatio,
-			CostCompletion:        completionPrice * importPriceRatio,
-			CostCache:             costCache,
-			BillingMode:           billingMode,
-			BillingExpr:           billingExpr,
-			DefaultResolution:     defaultResolution,
-			ResolutionPrices:      resolutionPrices,
-			CostResolutionPrices:  costResolutionPrices,
-		})
-	}
-	return result, nil
-}
-
 // getProviderMarketplaceVisibleModelNames 取“该服务商主账号”在主站可见的模型集合。
 // 自动同步、手动新增/编辑定价都以服务商主账号分组为准，保证前后口径一致；
 // 取不到服务商或主账号分组时退回当前请求上下文的可见集合
@@ -1656,28 +1568,7 @@ func getProviderMarketplaceVisibleModelNames(c *gin.Context, providerId int) []s
 
 func listProviderBaseModels(c *gin.Context, providerId int) {
 	models := getProviderMarketplaceVisibleModelNames(c, providerId)
-	if c.Query("with_price") == "true" || c.Query("with_price") == "1" {
-		items, err := buildProviderBaseModelChannelPrices(providerId, c.Query("public_model_name"))
-		if err != nil {
-			common.ApiError(c, err)
-			return
-		}
-		visible := make(map[string]struct{}, len(models))
-		for _, modelName := range models {
-			visible[modelName] = struct{}{}
-		}
-		filteredItems := make([]providerBaseModelChannelPrice, 0, len(items))
-		for _, item := range items {
-			if _, ok := visible[item.ModelName]; ok {
-				filteredItems = append(filteredItems, item)
-			}
-		}
-		common.ApiSuccess(c, gin.H{
-			"models": models,
-			"items":  filteredItems,
-		})
-		return
-	}
+
 	common.ApiSuccess(c, models)
 }
 
@@ -1690,6 +1581,7 @@ func upsertProviderModelPricing(c *gin.Context, providerId int, allowImportPrice
 	req.ProviderId = providerId
 	if !allowImportPriceRatio {
 		req.ImportPriceRatio = nil
+		req.ImportPriceRatioByGroup = nil
 	}
 	req.PublicModelName = strings.TrimSpace(req.PublicModelName)
 	req.BaseModelName = strings.TrimSpace(req.BaseModelName)
@@ -1707,6 +1599,12 @@ func upsertProviderModelPricing(c *gin.Context, providerId int, allowImportPrice
 		common.ApiErrorMsg(c, "model import price ratio must be greater than 0 and less than or equal to 1")
 		return
 	}
+	groupRatios, ok := normalizeProviderImportPriceRatiosByGroup(req.ImportPriceRatioByGroup)
+	if !ok {
+		common.ApiErrorMsg(c, "model group import price ratios must be greater than 0 and less than or equal to 1")
+		return
+	}
+	req.ImportPriceRatioByGroup = groupRatios
 	req.ConsumeRebateRatioLevel2 = 0
 	// 手动保存视为服务商主动操作，清除同步软禁用标记，避免后续同步误改服务商的手动状态
 	req.SyncDisabled = false
@@ -1742,6 +1640,14 @@ func upsertProviderModelPricing(c *gin.Context, providerId int, allowImportPrice
 	}
 	if allowImportPriceRatio {
 		updates["import_price_ratio"] = req.ImportPriceRatio
+		if req.ImportPriceRatioByGroup != nil {
+			data, err := common.Marshal(req.ImportPriceRatioByGroup)
+			if err != nil {
+				common.ApiError(c, err)
+				return
+			}
+			updates["import_price_ratio_by_group"] = string(data)
+		}
 	}
 	if err := model.DB.Model(&model.ProviderModelPricing{}).
 		Where("id = ? AND provider_id = ?", req.Id, providerId).

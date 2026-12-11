@@ -28,6 +28,7 @@ import {
   Button,
   Form,
   Input,
+  InputNumber,
   Modal,
   Popconfirm,
   Select,
@@ -69,7 +70,6 @@ import {
 } from '../../helpers';
 import ProviderRewardModal from './ProviderRewardModal';
 import WechatOfficialSetting from '../../components/settings/WechatOfficialSetting';
-import DynamicPricingBreakdown from '../../components/table/model-pricing/modal/components/DynamicPricingBreakdown';
 import { useNavigate } from 'react-router-dom';
 
 const { Text } = Typography;
@@ -115,7 +115,7 @@ const emptyProvider = {
   owner_user_id: undefined,
   name: '',
   status: 1,
-  import_price_ratio: 10,
+  import_price_ratio: 7,
   // 缓存成本折扣：空或 10 = 缓存按主站原价；1-10（缓存也可享受折扣）
   import_cache_price_ratio: '',
 };
@@ -221,7 +221,6 @@ const emptyPricing = {
   public_model_name: '',
   base_model_name: '',
   enabled: true,
-  model_import_price_discount: '',
   pricing_type: 'ratio',
   ratio: 1,
   markup_percent: 0,
@@ -363,14 +362,6 @@ const getProviderDomainRoleLabel = (index, t) => {
   return t('备用地址 {{index}}', { index });
 };
 
-const formatPriceNumber = (value) => {
-  const numberValue = Number(value);
-  if (!Number.isFinite(numberValue)) {
-    return '-';
-  }
-  return Number(numberValue.toFixed(6)).toString();
-};
-
 const getColorInputValue = (value, fallback = '#000000') => {
   if (typeof value !== 'string') {
     return fallback;
@@ -402,9 +393,9 @@ const getConfigFormValues = (config) => {
 const getProviderFormValues = (provider) => ({
   ...emptyProvider,
   ...(provider || {}),
-  import_price_ratio: ratioToDiscount(
-    provider?.config?.import_price_ratio || 1,
-  ),
+  import_price_ratio: provider
+    ? ratioToDiscount(provider.config?.import_price_ratio || 1)
+    : 7,
   import_cache_price_ratio:
     provider?.config?.import_cache_price_ratio > 0
       ? ratioToDiscount(provider.config.import_cache_price_ratio)
@@ -415,14 +406,37 @@ const getPricingFormValues = (pricing) => {
   const values = pricing || emptyPricing;
   return {
     ...values,
-    model_import_price_discount:
-      values.import_price_ratio === undefined ||
-      values.import_price_ratio === null
-        ? ''
-        : ratioToDiscount(values.import_price_ratio),
     markup_percent: ratioToMarkupPercent(values.ratio),
   };
 };
+
+const getGroupDiscountValues = (groups, ratios, fallback) =>
+  Object.fromEntries(
+    [...new Set([...groups, ...Object.keys(ratios || {})])]
+      .sort((a, b) => a.localeCompare(b))
+      .map((group) => [
+        group,
+        ratios?.[group] != null ? ratioToDiscount(ratios[group]) : fallback,
+      ]),
+  );
+
+const groupDiscountsToRatios = (discounts) =>
+  Object.fromEntries(
+    Object.entries(discounts)
+      .filter(([, value]) => value !== '' && value != null)
+      .map(([group, value]) => [group, discountToRatio(Number(value))]),
+  );
+
+const validGroupDiscounts = (discounts, optional = false) =>
+  Object.values(discounts).every((value) =>
+    optional && (value === '' || value == null)
+      ? true
+      : value !== '' &&
+        value != null &&
+        Number.isFinite(Number(value)) &&
+        Number(value) >= 1 &&
+        Number(value) <= 10,
+  );
 
 const getOwnerLabel = (user) => {
   if (!user) return '';
@@ -491,6 +505,10 @@ const ProviderPage = () => {
   const pageTitle = adminMode ? t('服务商管理') : t('服务商设置');
 
   const [providers, setProviders] = useState([]);
+  const [billingGroups, setBillingGroups] = useState([]);
+  const [billingGroupsLoaded, setBillingGroupsLoaded] = useState(false);
+  const [providerGroupDiscounts, setProviderGroupDiscounts] = useState({});
+  const [pricingGroupDiscounts, setPricingGroupDiscounts] = useState({});
   const [providerPage, setProviderPage] = useState(1);
   const [loading, setLoading] = useState(false);
   const [currentProvider, setCurrentProvider] = useState(null);
@@ -517,10 +535,7 @@ const ProviderPage = () => {
   const [smtpFormKey, setSmtpFormKey] = useState(0);
   const [logoUploading, setLogoUploading] = useState(false);
   const [baseModels, setBaseModels] = useState([]);
-  const [baseModelPrices, setBaseModelPrices] = useState([]);
-  const [baseModelPriceProviderId, setBaseModelPriceProviderId] =
-    useState(null);
-  const [baseModelPricePublicName, setBaseModelPricePublicName] = useState('');
+  const [baseModelProviderId, setBaseModelProviderId] = useState(null);
   const [selectedBaseModel, setSelectedBaseModel] = useState('');
   const [baseModelsLoading, setBaseModelsLoading] = useState(false);
   const [pricingType, setPricingType] = useState(emptyPricing.pricing_type);
@@ -564,7 +579,9 @@ const ProviderPage = () => {
     if (!keyword) return pricingRows;
     return pricingRows.filter((row) =>
       [row.public_model_name, row.base_model_name].some((name) =>
-        String(name || '').toLowerCase().includes(keyword),
+        String(name || '')
+          .toLowerCase()
+          .includes(keyword),
       ),
     );
   }, [pricingRows, pricingKeyword]);
@@ -595,6 +612,22 @@ const ProviderPage = () => {
       showError(error);
     }
     setLoading(false);
+  };
+
+  const fetchBillingGroups = async () => {
+    if (!adminMode) return;
+    setBillingGroupsLoaded(false);
+    try {
+      const res = await API.get('/api/group/');
+      if (res.data.success) {
+        setBillingGroups(res.data.data || []);
+        setBillingGroupsLoaded(true);
+      } else {
+        showError(res.data.message);
+      }
+    } catch (error) {
+      showError(error);
+    }
   };
 
   const fetchOwnerCandidates = async ({
@@ -740,16 +773,11 @@ const ProviderPage = () => {
     }
   };
 
-  const fetchBaseModels = async (
-    provider = currentProvider,
-    publicModelName = editingPricing?.public_model_name || '',
-  ) => {
+  const fetchBaseModels = async (provider = currentProvider) => {
     const providerId = provider?.id || 0;
     if (
       baseModelsLoading ||
-      (baseModels.length > 0 &&
-        baseModelPriceProviderId === providerId &&
-        baseModelPricePublicName === publicModelName)
+      (baseModels.length > 0 && baseModelProviderId === providerId)
     )
       return;
     setBaseModelsLoading(true);
@@ -758,23 +786,11 @@ const ProviderPage = () => {
         ? '/api/provider/admin/base_models'
         : '/api/provider/base_models';
       const res = await API.get(url, {
-        params: {
-          with_price: true,
-          provider_id: adminMode ? providerId : undefined,
-          public_model_name: publicModelName || undefined,
-        },
+        params: { provider_id: adminMode ? providerId : undefined },
       });
       if (res.data.success) {
-        const data = res.data.data || [];
-        if (Array.isArray(data)) {
-          setBaseModels(data);
-          setBaseModelPrices([]);
-        } else {
-          setBaseModels(data.models || []);
-          setBaseModelPrices(data.items || []);
-        }
-        setBaseModelPriceProviderId(providerId);
-        setBaseModelPricePublicName(publicModelName);
+        setBaseModels(res.data.data || []);
+        setBaseModelProviderId(providerId);
       } else {
         showError(res.data.message);
       }
@@ -784,9 +800,134 @@ const ProviderPage = () => {
     setBaseModelsLoading(false);
   };
 
+  const renderGroupDiscountInputs = (
+    discounts,
+    setDiscounts,
+    optional = false,
+  ) => (
+    <Spin spinning={!billingGroupsLoaded}>
+      <Space vertical align='start' style={{ width: '100%', margin: '12px 0' }}>
+        {Object.entries(discounts).map(([group, value]) => (
+          <div
+            key={group}
+            style={{
+              display: 'flex',
+              alignItems: 'center',
+              gap: 12,
+              width: '100%',
+            }}
+          >
+            <Text style={{ flex: 1, overflowWrap: 'anywhere' }}>{group}</Text>
+            <InputNumber
+              aria-label={`${group} ${t('折扣')}`}
+              value={value}
+              min={1}
+              max={10}
+              step={0.1}
+              precision={1}
+              suffix={t('折')}
+              allowEmpty
+              placeholder={optional ? t('Inherit provider default') : undefined}
+              onChange={(nextValue) =>
+                setDiscounts((previous) => ({
+                  ...previous,
+                  [group]: nextValue,
+                }))
+              }
+              style={{ width: optional ? 220 : 140 }}
+            />
+          </div>
+        ))}
+      </Space>
+    </Spin>
+  );
+
+  const renderProviderGroupDiscounts = (config) => {
+    const groups = [
+      ...new Set([
+        ...billingGroups,
+        ...Object.keys(config?.import_price_ratio_by_group || {}),
+      ]),
+    ].sort((a, b) => a.localeCompare(b));
+    return (
+      <Space vertical align='start' spacing={2}>
+        {groups.map((group) => (
+          <Text key={group}>
+            {group}：
+            {formatProviderDiscount(
+              config?.import_price_ratio_by_group?.[group] ??
+                config?.import_price_ratio ??
+                1,
+              t,
+            )}
+          </Text>
+        ))}
+        {config?.import_cache_price_ratio > 0 ? (
+          <Text type='tertiary' size='small'>
+            {t('缓存')}
+            {formatProviderDiscount(config.import_cache_price_ratio, t)}
+          </Text>
+        ) : null}
+      </Space>
+    );
+  };
+
+  const renderModelGroupDiscounts = (pricing) => {
+    const groups = [
+      ...new Set([
+        ...billingGroups,
+        ...Object.keys(pricing.import_price_ratio_by_group || {}),
+      ]),
+    ].sort((a, b) => a.localeCompare(b));
+    return (
+      <Space vertical align='start' spacing={2}>
+        {groups.map((group) => {
+          const ratio =
+            pricing.import_price_ratio_by_group?.[group] ??
+            pricing.import_price_ratio;
+          return (
+            <Text key={group}>
+              {group}：
+              {ratio == null
+                ? t('Inherit provider default')
+                : formatProviderDiscount(ratio, t)}
+            </Text>
+          );
+        })}
+      </Space>
+    );
+  };
+
   useEffect(() => {
     fetchProviders();
+    fetchBillingGroups();
   }, []);
+
+  useEffect(() => {
+    if (!providerModalVisible) return;
+    setProviderGroupDiscounts(
+      getGroupDiscountValues(
+        billingGroups,
+        editingProvider?.config?.import_price_ratio_by_group,
+        editingProvider
+          ? ratioToDiscount(editingProvider.config?.import_price_ratio || 1)
+          : 7,
+      ),
+    );
+  }, [providerModalVisible, editingProvider, billingGroups]);
+
+  useEffect(() => {
+    if (!pricingModalVisible) return;
+    setPricingGroupDiscounts(
+      getGroupDiscountValues(
+        billingGroups,
+        editingPricing?.import_price_ratio_by_group,
+        editingPricing?.import_price_ratio != null
+          ? ratioToDiscount(editingPricing.import_price_ratio)
+          : '',
+      ),
+    );
+  }, [pricingModalVisible, editingPricing, billingGroups]);
 
   useEffect(() => {
     if (providers.length === 0) return;
@@ -840,7 +981,7 @@ const ProviderPage = () => {
     pricingFormRef.current.setValues(getPricingFormValues(editingPricing));
     setSelectedBaseModel(editingPricing?.base_model_name || '');
     setPricingType(editingPricing?.pricing_type || emptyPricing.pricing_type);
-    fetchBaseModels(currentProvider, editingPricing?.public_model_name || '');
+    fetchBaseModels(currentProvider);
   }, [pricingModalVisible, editingPricing]);
 
   const openProviderModal = (provider = null) => {
@@ -987,7 +1128,7 @@ const ProviderPage = () => {
     setSelectedBaseModel(pricing?.base_model_name || '');
     setPricingType(pricing?.pricing_type || emptyPricing.pricing_type);
     setPricingModalVisible(true);
-    fetchBaseModels(currentProvider, pricing?.public_model_name || '');
+    fetchBaseModels(currentProvider);
   };
 
   const openOwnerModal = () => {
@@ -1026,8 +1167,7 @@ const ProviderPage = () => {
 
   // 仅在“当前服务商的主站模型列表已加载完成”时才判定下架，避免列表未到位时的误判
   const baseModelsLoadedForCurrentProvider =
-    baseModelPriceProviderId === (currentProvider?.id || 0) &&
-    !baseModelsLoading;
+    baseModelProviderId === (currentProvider?.id || 0) && !baseModelsLoading;
 
   // 当前选中的实际模型是否已被主站下架（不可启用）
   const selectedBaseModelUnavailable = Boolean(
@@ -1060,26 +1200,6 @@ const ProviderPage = () => {
     t,
   ]);
 
-  const selectedBaseModelPrices = useMemo(
-    () =>
-      (baseModelPrices || []).filter(
-        (item) => item.model_name === selectedBaseModel,
-      ),
-    [baseModelPrices, selectedBaseModel],
-  );
-
-  const selectedDynamicBaseModelPrices = useMemo(
-    () =>
-      selectedBaseModelPrices.filter(
-        (item) => item.billing_mode === 'tiered_expr' && item.billing_expr,
-      ),
-    [selectedBaseModelPrices],
-  );
-
-  const selectedBaseModelUsesDynamicPricing =
-    selectedDynamicBaseModelPrices.length > 0;
-
-  // 若当前实际模型已被主站下架，强制把“启用”置为 false，避免提交一个无法启用的配置
   useEffect(() => {
     if (selectedBaseModelUnavailable) {
       pricingFormRef.current?.setValue?.('enabled', false);
@@ -1355,17 +1475,11 @@ const ProviderPage = () => {
       showError(t('请选择主账号'));
       return;
     }
-    const discountValue =
-      values.import_price_ratio === undefined ||
-      values.import_price_ratio === null ||
-      values.import_price_ratio === ''
-        ? 10
-        : Number(values.import_price_ratio);
     if (
       adminMode &&
-      (Number.isNaN(discountValue) || discountValue < 1 || discountValue > 10)
+      (!billingGroupsLoaded || !validGroupDiscounts(providerGroupDiscounts))
     ) {
-      showError(t('折扣必须在 1 到 10 之间'));
+      showError(t('Group discounts must be between 1 and 10'));
       return;
     }
     // 缓存折扣：空 = 0（缓存按主站原价，不跟随成本折扣）；1-10（10 = 缓存原价）
@@ -1391,7 +1505,11 @@ const ProviderPage = () => {
           ...values,
           owner_user_id: Number(values.owner_user_id),
           status: Number(values.status),
-          import_price_ratio: discountToRatio(discountValue),
+          import_price_ratio:
+            editingProvider?.config?.import_price_ratio || 0.7,
+          import_price_ratio_by_group: groupDiscountsToRatios(
+            providerGroupDiscounts,
+          ),
           import_cache_price_ratio:
             cacheDiscountValue === 0 ? 0 : discountToRatio(cacheDiscountValue),
         }
@@ -1625,7 +1743,6 @@ const ProviderPage = () => {
       values.pricing_type || pricingType || emptyPricing.pricing_type;
     const submitValues = { ...values };
     delete submitValues.markup_percent;
-    delete submitValues.model_import_price_discount;
     const markupPercent = values.markup_percent;
     const payload = {
       ...submitValues,
@@ -1634,12 +1751,14 @@ const ProviderPage = () => {
       pricing_type: nextPricingType,
       ratio:
         nextPricingType === 'ratio' ? markupPercentToRatio(markupPercent) : 1,
-      import_price_ratio:
-        values.model_import_price_discount === undefined ||
-        values.model_import_price_discount === null ||
-        values.model_import_price_discount === ''
-          ? null
-          : discountToRatio(Number(values.model_import_price_discount)),
+      ...(adminMode
+        ? {
+            import_price_ratio: null,
+            import_price_ratio_by_group: groupDiscountsToRatios(
+              pricingGroupDiscounts,
+            ),
+          }
+        : {}),
       delta_model_ratio:
         nextPricingType === 'delta' ? Number(values.delta_model_ratio || 0) : 0,
       delta_model_price:
@@ -1649,16 +1768,12 @@ const ProviderPage = () => {
       ),
       consume_rebate_ratio_level2: 0,
     };
-    const modelImportDiscount = values.model_import_price_discount;
     if (
-      modelImportDiscount !== undefined &&
-      modelImportDiscount !== null &&
-      modelImportDiscount !== '' &&
-      (!Number.isFinite(Number(modelImportDiscount)) ||
-        Number(modelImportDiscount) < 1 ||
-        Number(modelImportDiscount) > 10)
+      adminMode &&
+      (!billingGroupsLoaded ||
+        !validGroupDiscounts(pricingGroupDiscounts, true))
     ) {
-      showError(t('Model discount must be between 1 and 10'));
+      showError(t('Group discounts must be between 1 and 10'));
       return;
     }
     // 前端拦截：已下架的主站模型不允许启用（后端亦有同样校验，这里先给即时提示）
@@ -1829,25 +1944,11 @@ const ProviderPage = () => {
         {
           title: t('折扣'),
           dataIndex: 'config',
-          width: 120,
-          render: (config) => {
-            const mainDiscount = formatProviderDiscount(
-              config?.import_price_ratio,
-              t,
-            );
-            if (config?.import_cache_price_ratio > 0) {
-              return (
-                <Space vertical align='start' spacing={1}>
-                  <Text>{mainDiscount}</Text>
-                  <Text type='tertiary' size='small'>
-                    {t('缓存')}
-                    {formatProviderDiscount(config.import_cache_price_ratio, t)}
-                  </Text>
-                </Space>
-              );
-            }
-            return mainDiscount;
-          },
+          width: adminMode ? 200 : 120,
+          render: (config) =>
+            adminMode
+              ? renderProviderGroupDiscounts(config)
+              : formatProviderDiscount(config?.import_price_ratio, t),
         },
         {
           title: t('域名'),
@@ -2014,6 +2115,7 @@ const ProviderPage = () => {
       canManageProviderIdentity,
       canManageProviderSmtp,
       agentPartnerSwitchingIds,
+      billingGroups,
       t,
     ],
   );
@@ -2026,11 +2128,7 @@ const ProviderPage = () => {
       ? [
           {
             title: t('Main-site import discount'),
-            dataIndex: 'import_price_ratio',
-            render: (ratio) =>
-              ratio === undefined || ratio === null
-                ? t('Inherit provider default')
-                : formatProviderDiscount(ratio, t),
+            render: (_, record) => renderModelGroupDiscounts(record),
           },
         ]
       : []),
@@ -2150,109 +2248,6 @@ const ProviderPage = () => {
     },
   };
 
-  const baseModelPriceColumns = [
-    {
-      title: t('渠道'),
-      dataIndex: 'channel_name',
-      render: (name, record, index) => name || `渠道${index}`,
-    },
-    {
-      title: t('分组'),
-      dataIndex: 'group',
-      render: (group) => group || '-',
-    },
-    {
-      title: t('计费类型'),
-      dataIndex: 'quota_type',
-      render: (quotaType, record) =>
-        record.billing_mode === 'tiered_expr'
-          ? t('动态计费')
-          : record.billing_mode === 'per_second'
-            ? t('按秒计费')
-            : quotaType === 1
-              ? t('按次价格')
-              : t('Token 倍率'),
-    },
-    {
-      title: t('输入价格'),
-      dataIndex: 'original_price',
-      render: (value, record) =>
-        record.billing_mode === 'tiered_expr' ? (
-          <Text type='tertiary' size='small'>
-            {t('见上方动态计费详情')}
-          </Text>
-        ) : record.billing_mode === 'per_second' ? (
-          <Space vertical align='start' spacing={2}>
-            {Object.entries(record.resolution_prices || {}).map(
-              ([resolution, price]) => (
-                <Text key={resolution}>
-                  {resolution}: {t('原价')} {formatPriceNumber(price)}/s ·{' '}
-                  {t('服务商成本价')}{' '}
-                  {formatPriceNumber(
-                    record.cost_resolution_prices?.[resolution],
-                  )}
-                  /s
-                </Text>
-              ),
-            )}
-          </Space>
-        ) : (
-          <Space vertical align='start' spacing={1}>
-            <Text>
-              {t('原价')}：{formatPriceNumber(value)}
-            </Text>
-            <Text>
-              {t('服务商成本价')}：{formatPriceNumber(record.cost_price)}
-            </Text>
-          </Space>
-        ),
-    },
-    {
-      title: t('补全价格'),
-      dataIndex: 'completion_price',
-      render: (value, record) =>
-        record.billing_mode === 'tiered_expr' ? (
-          '-'
-        ) : record.quota_type === 0 ? (
-          <Space vertical align='start' spacing={1}>
-            <Text>
-              {t('原价')}：{formatPriceNumber(value)}
-            </Text>
-            <Text>
-              {t('服务商成本价')}：
-              {formatPriceNumber(record.cost_completion_price)}
-            </Text>
-          </Space>
-        ) : (
-          '-'
-        ),
-    },
-    {
-      title: t('缓存读取价格'),
-      dataIndex: 'cache_price',
-      render: (value, record) =>
-        record.billing_mode === 'tiered_expr' ? (
-          '-'
-        ) : record.quota_type === 0 && value !== undefined && value !== null ? (
-          <Space vertical align='start' spacing={1}>
-            <Text>
-              {t('原价')}：{formatPriceNumber(value)}
-            </Text>
-            <Text>
-              {t('服务商成本价')}：{formatPriceNumber(record.cost_cache_price)}
-            </Text>
-          </Space>
-        ) : (
-          '-'
-        ),
-    },
-    {
-      title: t('Provider default import discount'),
-      dataIndex: 'import_price_ratio',
-      render: (value) => formatProviderDiscount(value, t),
-    },
-  ];
-
   if (!adminMode && !ownerMode) {
     return (
       <div className='px-2'>
@@ -2285,7 +2280,13 @@ const ProviderPage = () => {
           </Text>
         </div>
         <Space>
-          <Button icon={<IconRefresh />} onClick={fetchProviders}>
+          <Button
+            icon={<IconRefresh />}
+            onClick={() => {
+              fetchProviders();
+              fetchBillingGroups();
+            }}
+          >
             {t('刷新')}
           </Button>
           {adminMode ? (
@@ -2371,23 +2372,16 @@ const ProviderPage = () => {
                   label: t(option.label),
                 }))}
               />
-              <Form.InputNumber
-                field='import_price_ratio'
-                label={t('Provider default import discount')}
-                min={1}
-                max={10}
-                step={0.1}
-                precision={1}
-                suffix={t('折')}
-              />
-              <Text type='tertiary' size='small'>
-                {t(
-                  '填 1 表示 1 折优惠，填 10 表示原价不优惠；折扣只能填写 1 到 10。服务商用户售价会在折扣价基础上继续按服务商模型定价加价；加价仅作用于输入和输出，缓存按主站设定的价格计费。',
-                )}
+              <Text strong>
+                {t('Provider default import discount by group')}
               </Text>
+              {renderGroupDiscountInputs(
+                providerGroupDiscounts,
+                setProviderGroupDiscounts,
+              )}
               <Text type='tertiary' size='small'>
                 {t(
-                  'Provider default discount is used only when a model has no individual discount. An individual model discount replaces this default.',
+                  'Billing groups are the groups users choose when creating tokens. New providers start at 7 tenths for every group. Model discounts override the default for the same group.',
                 )}
               </Text>
               <Form.InputNumber
@@ -3055,96 +3049,6 @@ const ProviderPage = () => {
                 </Text>
               </div>
             ) : null}
-            {selectedBaseModel ? (
-              selectedBaseModelPrices.length > 0 ? (
-                <>
-                  <Text type='secondary' size='small'>
-                    {t(
-                      '下面是这个模型在主站不同渠道里的原价和你的成本价。同一个模型如果有多个渠道，会分别计算；例如主站原价 100，服务商折扣 3 折，那么服务商成本价就是 30。你设置的加价，会在这个成本价基础上继续计算。',
-                    )}
-                  </Text>
-                  {selectedBaseModelUsesDynamicPricing ? (
-                    <div style={{ marginTop: 12 }}>
-                      {selectedDynamicBaseModelPrices.map((record, index) => (
-                        <div
-                          key={`${record.model_name}-${record.channel_id}-${record.group}-dynamic`}
-                          style={{
-                            marginBottom: 12,
-                            padding: 12,
-                            border: '1px solid var(--semi-color-border)',
-                            borderRadius: 8,
-                          }}
-                        >
-                          <Space style={{ marginBottom: 12 }} wrap>
-                            <Text strong>
-                              {record.channel_name || `渠道${index}`}
-                            </Text>
-                            <Tag color='blue'>{record.group || '-'}</Tag>
-                            <Tag color='amber'>{t('动态计费')}</Tag>
-                          </Space>
-                          <div
-                            style={{
-                              display: 'grid',
-                              gridTemplateColumns:
-                                'repeat(auto-fit, minmax(320px, 1fr))',
-                              gap: 16,
-                            }}
-                          >
-                            <div>
-                              <DynamicPricingBreakdown
-                                billingExpr={record.billing_expr}
-                                title={t('主站原价')}
-                                description={false}
-                                priceMultiplier={Number(
-                                  record.group_ratio || 1,
-                                )}
-                                t={t}
-                              />
-                            </div>
-                            <div>
-                              <DynamicPricingBreakdown
-                                billingExpr={record.billing_expr}
-                                title={t('服务商成本价')}
-                                description={false}
-                                priceMultiplier={
-                                  Number(record.group_ratio || 1) *
-                                  Number(record.import_price_ratio || 1)
-                                }
-                                cachePriceMultiplier={
-                                  Number(record.group_ratio || 1) *
-                                  Number(record.import_cache_price_ratio || 1)
-                                }
-                                t={t}
-                              />
-                            </div>
-                          </div>
-                        </div>
-                      ))}
-                    </div>
-                  ) : null}
-                  <Table
-                    size='small'
-                    style={{ marginTop: 8 }}
-                    rowKey={(record) =>
-                      `${record.model_name}-${record.channel_id}-${record.group}`
-                    }
-                    columns={baseModelPriceColumns}
-                    dataSource={selectedBaseModelPrices}
-                    pagination={false}
-                  />
-                </>
-              ) : (
-                <Text type='tertiary' size='small'>
-                  {t(
-                    '暂时没有读到这个模型的渠道价格，请确认主站渠道已启用，并且模型价格配置已保存。',
-                  )}
-                </Text>
-              )
-            ) : (
-              <Text type='tertiary' size='small'>
-                {t('先选择一个实际调用的主站模型，这里会显示服务商成本价。')}
-              </Text>
-            )}
           </div>
           {/* 主站已下架的模型禁止启用，避免启用后实际无法调用 */}
           <Form.Switch
@@ -3154,20 +3058,17 @@ const ProviderPage = () => {
           />
           {adminMode ? (
             <>
-              <Form.InputNumber
-                field='model_import_price_discount'
-                label={t('Model import discount (optional)')}
-                min={1}
-                max={10}
-                step={0.1}
-                precision={1}
-                suffix={t('tenths')}
-                allowEmpty
-                placeholder={t('Blank inherits the provider default discount')}
-              />
+              <Text strong>
+                {t('Model import discount by group (optional)')}
+              </Text>
+              {renderGroupDiscountInputs(
+                pricingGroupDiscounts,
+                setPricingGroupDiscounts,
+                true,
+              )}
               <Text type='tertiary' size='small'>
                 {t(
-                  'A model discount replaces the provider default. It is not multiplied by it. Markup and the global cache discount remain unchanged.',
+                  'Leave a model group discount blank to inherit the provider default for that group. A model discount replaces the default; cache pricing stays independent.',
                 )}
               </Text>
             </>

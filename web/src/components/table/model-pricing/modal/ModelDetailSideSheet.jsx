@@ -91,7 +91,8 @@ const ModelDetailSideSheet = ({
               t={t}
             />
             {modelData.billing_mode === 'tiered_expr' &&
-              modelData.billing_expr && (
+              modelData.billing_expr &&
+              !modelData.group_prices && (
                 <>
                   <Divider margin={12} />
                   <DynamicPricingBreakdown

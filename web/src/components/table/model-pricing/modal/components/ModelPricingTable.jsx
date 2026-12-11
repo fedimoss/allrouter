@@ -25,6 +25,7 @@ import {
   getModelPriceItems,
   parseTierTimeWindows,
 } from '../../../../../helpers';
+import DynamicPricingBreakdown from './DynamicPricingBreakdown';
 
 const { Text } = Typography;
 
@@ -176,12 +177,16 @@ const ModelPricingTable = ({
             ? t('动态计费')
             : modelData?.billing_mode === 'per_second'
               ? t('按秒计费')
-            : modelData?.quota_type === 0
-            ? t('按量计费')
-            : modelData?.quota_type === 1
-              ? t('按次计费')
-              : '-',
+              : modelData?.quota_type === 0
+                ? t('按量计费')
+                : modelData?.quota_type === 1
+                  ? t('按次计费')
+                  : '-',
         priceItems: getModelPriceItems(priceData, t, siteDisplayType),
+        dynamicPrice:
+          modelData?.group_prices && priceData.isDynamicPricing
+            ? priceData
+            : null,
       };
     });
 
@@ -276,7 +281,19 @@ const ModelPricingTable = ({
     columns.push({
       title: siteDisplayType === 'TOKENS' ? t('计费摘要') : t('价格摘要'),
       dataIndex: 'priceItems',
-      render: (items) => {
+      render: (items, record) => {
+        if (record.dynamicPrice) {
+          return (
+            <DynamicPricingBreakdown
+              billingExpr={record.dynamicPrice.billingExpr}
+              priceMultiplier={record.dynamicPrice.usedGroupRatio}
+              providerPricingType={modelData.provider_pricing_type}
+              providerDeltaModelRatio={modelData.provider_delta_model_ratio}
+              description={false}
+              t={t}
+            />
+          );
+        }
         if (items.length === 1 && items[0].isDynamic) {
           return (
             <Text type='tertiary' size='small'>
