@@ -621,6 +621,29 @@ func usageSemanticFromUsage(relayInfo *relaycommon.RelayInfo, usage *dto.Usage) 
 	return "openai"
 }
 
+// usageForTextBilling preserves xAI's cache counters for response details and
+// channel-affinity observations while excluding them from quota calculation.
+// xAI reports cached_tokens as usage information, and this gateway does not
+// apply a separate xAI cache price.
+func usageForTextBilling(relayInfo *relaycommon.RelayInfo, usage *dto.Usage) *dto.Usage {
+	if usage == nil || relayInfo == nil || relayInfo.ChannelType != constant.ChannelTypeXai {
+		return usage
+	}
+	billingUsage := *usage
+	billingUsage.PromptCacheHitTokens = 0
+	billingUsage.PromptTokensDetails.CachedTokens = 0
+	billingUsage.PromptTokensDetails.CachedCreationTokens = 0
+	billingUsage.PromptTokensDetails.CacheWriteTokens = nil
+	if billingUsage.InputTokensDetails != nil {
+		inputDetails := *billingUsage.InputTokensDetails
+		inputDetails.CachedTokens = 0
+		inputDetails.CachedCreationTokens = 0
+		inputDetails.CacheWriteTokens = nil
+		billingUsage.InputTokensDetails = &inputDetails
+	}
+	return &billingUsage
+}
+
 // 文本模型扣除费用
 func PostTextConsumeQuota(ctx *gin.Context, relayInfo *relaycommon.RelayInfo, usage *dto.Usage, extraContent []string) {
 	originUsage := usage
@@ -632,10 +655,11 @@ func PostTextConsumeQuota(ctx *gin.Context, relayInfo *relaycommon.RelayInfo, us
 	}
 
 	adminRejectReason := common.GetContextKeyString(ctx, constant.ContextKeyAdminRejectReason)
-	summary := calculateTextQuotaSummary(ctx, relayInfo, usage)
+	billingUsage := usageForTextBilling(relayInfo, usage)
+	summary := calculateTextQuotaSummary(ctx, relayInfo, billingUsage)
 	var tieredResult *billingexpr.TieredResult
 	var tieredBillingApplied bool
-	summary, tieredResult, tieredBillingApplied = applyTieredTextBilling(relayInfo, originUsage, summary)
+	summary, tieredResult, tieredBillingApplied = applyTieredTextBilling(relayInfo, billingUsage, summary)
 	baseQuota := summary.Quota
 	providerId := common.GetContextKeyInt(ctx, constant.ContextKeyProviderId)
 	providerOwnerUserId := common.GetContextKeyInt(ctx, constant.ContextKeyProviderOwnerUserId)

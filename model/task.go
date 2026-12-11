@@ -89,7 +89,7 @@ type Properties struct {
 }
 
 func (m *Properties) Scan(val interface{}) error {
-	bytesValue, _ := val.([]byte)
+	bytesValue := jsonScanBytes(val)
 	if len(bytesValue) == 0 {
 		*m = Properties{}
 		return nil
@@ -225,7 +225,7 @@ func GenerateTaskID() string {
 }
 
 func (p *TaskPrivateData) Scan(val interface{}) error {
-	bytesValue, _ := val.([]byte)
+	bytesValue := jsonScanBytes(val)
 	if len(bytesValue) == 0 {
 		return nil
 	}
@@ -375,7 +375,8 @@ func TaskGetAllTasks(startIdx int, num int, queryParams SyncTaskQueryParams) []*
 func GetTimedOutUnfinishedTasks(cutoffUnix int64, limit int) []*Task {
 	var tasks []*Task
 	err := DB.Where("progress != ?", "100%").
-		Where("status NOT IN ?", []string{TaskStatusFailure, TaskStatusSuccess}).
+		Where("(status < ? OR (status > ? AND status < ?) OR status > ?)",
+			TaskStatusFailure, TaskStatusFailure, TaskStatusSuccess, TaskStatusSuccess).
 		Where("(action IS NULL OR action != ? OR status NOT IN ?)",
 			constant.TaskActionMiniMaxH3Generate,
 			[]TaskStatus{TaskStatusNotStart, TaskStatusDispatching}).
@@ -394,8 +395,8 @@ func GetAllUnFinishSyncTasks(limit int) []*Task {
 	var err error
 	// get all tasks progress is not 100%
 	err = DB.Where("progress != ?", "100%").
-		Where("(status NOT IN ? OR (action = ? AND status = ?))",
-			[]TaskStatus{TaskStatusFailure, TaskStatusSuccess},
+		Where("((status < ? OR (status > ? AND status < ?) OR status > ?) OR (action = ? AND status = ?))",
+			TaskStatusFailure, TaskStatusFailure, TaskStatusSuccess, TaskStatusSuccess,
 			constant.TaskActionMiniMaxH3Upscale,
 			TaskStatusSuccess).
 		Where("(action IS NULL OR action != ? OR status NOT IN ?)",

@@ -210,6 +210,12 @@ var BatchUpdateInterval int
 var RelayTimeout int // unit is second
 
 var RelayIdleConnTimeout int // unit is second
+
+// RelayHTTP2PingIdleTimeout enables opt-in HTTP/2 upstream health probes.
+// Zero preserves the existing transport behavior.
+var RelayHTTP2PingIdleTimeout int
+var RelayHTTP2PingTimeout int
+
 var RelayMaxIdleConns int
 var RelayMaxIdleConnsPerHost int
 

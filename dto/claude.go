@@ -221,6 +221,7 @@ type ClaudeRequest struct {
 	Stream            *bool           `json:"stream,omitempty"`
 	Tools             any             `json:"tools,omitempty"`
 	ContextManagement json.RawMessage `json:"context_management,omitempty"`
+	Safeguards        json.RawMessage `json:"safeguards,omitempty"`
 	OutputConfig      json.RawMessage `json:"output_config,omitempty"`
 	OutputFormat      json.RawMessage `json:"output_format,omitempty"`
 	Container         json.RawMessage `json:"container,omitempty"`
@@ -452,7 +453,8 @@ type Thinking struct {
 	// Used with adaptive thinking on Claude Opus 4.7+: "summarized" restores
 	// the visible summary that was default on Opus 4.6; "omitted" (default on
 	// 4.7) suppresses it. Pass-through field from upstream Anthropic API.
-	Display string `json:"display,omitempty"`
+	Display      string          `json:"display,omitempty"`
+	BlockBinding json.RawMessage `json:"block_binding,omitempty"`
 }
 
 func (c *Thinking) GetBudgetTokens() int {

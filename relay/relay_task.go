@@ -239,7 +239,8 @@ func submitQueuedAutoDLMiniMaxH3Task(ctx context.Context, task *model.Task, ch *
 	if key == "" {
 		key = ch.Key
 	}
-	upstreamTaskID, err := taskautodl.SubmitQueuedTask(ctx, baseURL, key, ch.GetSetting().Proxy, &queued)
+	channelSetting := ch.GetSetting()
+	upstreamTaskID, err := taskautodl.SubmitQueuedTaskWithSettings(ctx, baseURL, key, channelSetting, &queued)
 	if err != nil {
 		return nil, err
 	}
@@ -304,7 +305,8 @@ func submitQueuedSoraMiniMaxH3Task(ctx context.Context, task *model.Task, ch *mo
 	req.Header.Set("Authorization", "Bearer "+key)
 	req.Header.Set("Content-Type", contentType)
 
-	client, err := service.GetHttpClientWithProxy(ch.GetSetting().Proxy)
+	channelSetting := ch.GetSetting()
+	client, err := service.GetHttpClientWithProxySettings(channelSetting.Proxy, channelSetting)
 	if err != nil {
 		return nil, fmt.Errorf("build MiniMax-H3 HTTP client: %w", err)
 	}

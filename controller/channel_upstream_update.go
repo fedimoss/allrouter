@@ -1,6 +1,7 @@
 package controller
 
 import (
+	"errors"
 	"fmt"
 	"html/template"
 	"net/http"
@@ -283,7 +284,7 @@ func fetchChannelUpstreamModelIDs(channel *model.Channel) ([]string, error) {
 			return nil, fmt.Errorf("获取渠道密钥失败: %w", apiErr)
 		}
 		key = strings.TrimSpace(key)
-		models, err := gemini.FetchGeminiModels(baseURL, key, channel.GetSetting().Proxy)
+		models, err := gemini.FetchGeminiModelsWithSettings(baseURL, key, channel.GetSetting())
 		if err != nil {
 			return nil, err
 		}
@@ -328,6 +329,12 @@ func fetchChannelUpstreamModelIDs(channel *model.Channel) ([]string, error) {
 	}
 
 	body, err := GetResponseBody(http.MethodGet, url, channel, headers)
+	var statusErr *channelHTTPStatusError
+	_, specialBase := constant.ChannelSpecialBases[baseURL]
+	if channel.Type == constant.ChannelTypeVolcEngine && !specialBase &&
+		errors.As(err, &statusErr) && statusErr.statusCode == http.StatusNotFound {
+		body, err = GetResponseBody(http.MethodGet, strings.TrimRight(baseURL, "/")+"/api/v3/models", channel, headers)
+	}
 	if err != nil {
 		return nil, err
 	}

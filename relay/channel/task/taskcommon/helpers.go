@@ -5,6 +5,7 @@ import (
 	"fmt"
 
 	"github.com/QuantumNous/new-api/common"
+	"github.com/QuantumNous/new-api/dto"
 	"github.com/QuantumNous/new-api/model"
 	relaycommon "github.com/QuantumNous/new-api/relay/common"
 	"github.com/QuantumNous/new-api/setting/system_setting"
@@ -79,7 +80,19 @@ const (
 // Adaptors that do not need custom billing can embed this struct directly.
 // ---------------------------------------------------------------------------
 
-type BaseBilling struct{}
+type BaseBilling struct {
+	channelSettings dto.ChannelSettings
+}
+
+func (b *BaseBilling) SetChannelSettings(settings dto.ChannelSettings) {
+	b.channelSettings = settings
+}
+
+func (b *BaseBilling) HTTPSettings(proxyURL string) dto.ChannelSettings {
+	settings := b.channelSettings
+	settings.Proxy = proxyURL
+	return settings
+}
 
 // EstimateBilling returns nil (no extra ratios; use base model price).
 func (BaseBilling) EstimateBilling(_ *gin.Context, _ *relaycommon.RelayInfo) map[string]float64 {

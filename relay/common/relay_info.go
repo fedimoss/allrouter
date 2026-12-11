@@ -269,6 +269,11 @@ func (info *RelayInfo) InitChannelMeta(c *gin.Context) {
 	if streamSupportedChannels[channelMeta.ChannelType] {
 		channelMeta.SupportStreamOptions = true
 	}
+	if channelMeta.ChannelType == constant.ChannelTypeTencent {
+		// The Tencent channel uses OpenAI-compatible stream options only when
+		// its single-key TokenHub adaptor is selected. TC3 keeps its old behavior.
+		channelMeta.SupportStreamOptions = channelMeta.ApiKey != "" && !strings.Contains(channelMeta.ApiKey, "|")
+	}
 
 	info.ChannelMeta = channelMeta
 
@@ -374,6 +379,7 @@ var streamSupportedChannels = map[int]bool{
 	constant.ChannelTypeMoonshot:    true,
 	constant.ChannelTypeMiniMax:     true,
 	constant.ChannelTypeSiliconFlow: true,
+	constant.ChannelTypeTencent:     true,
 }
 
 func GenRelayInfoWs(c *gin.Context, ws *websocket.Conn) *RelayInfo {

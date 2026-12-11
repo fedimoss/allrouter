@@ -2,6 +2,7 @@ package relay
 
 import (
 	"bytes"
+	"encoding/json"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -20,6 +21,68 @@ import (
 	"github.com/stretchr/testify/require"
 	"gorm.io/gorm"
 )
+
+func TestOpus48ClaudeMessagesForwarding(t *testing.T) {
+	service.InitHttpClient()
+	for _, tt := range []struct {
+		model        string
+		wantModel    string
+		wantThinking string
+		wantEffort   string
+	}{
+		{"claude-opus-4-8-high", "claude-opus-4-8", `{"type":"adaptive","display":"summarized","block_binding":{"prefix_mismatch_behavior":"drop_block"}}`, `{"effort":"high"}`},
+		{"claude-opus-4-8", "claude-opus-4-8", `{"type":"adaptive","block_binding":{"prefix_mismatch_behavior":"drop_block"}}`, ""},
+	} {
+		t.Run(tt.model, func(t *testing.T) {
+			type capturedRequest struct {
+				body map[string]json.RawMessage
+				beta string
+				err  error
+			}
+			captured := make(chan capturedRequest, 1)
+			upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				var payload map[string]json.RawMessage
+				err := common.DecodeJson(r.Body, &payload)
+				captured <- capturedRequest{payload, r.Header.Get("anthropic-beta"), err}
+				w.Header().Set("Content-Type", "application/json")
+				w.WriteHeader(http.StatusBadRequest)
+				_, _ = io.WriteString(w, `{"type":"error","error":{"type":"invalid_request_error","message":"test response"}}`)
+			}))
+			t.Cleanup(upstream.Close)
+			body := `{"model":"` + tt.model + `","max_tokens":128,"temperature":0,"messages":[{"role":"user","content":"hello"}],"safeguards":{"type":"enabled"},"thinking":{"type":"adaptive","block_binding":{"prefix_mismatch_behavior":"drop_block"}}}`
+			var request dto.ClaudeRequest
+			require.NoError(t, common.UnmarshalJsonStr(body, &request))
+			c, _ := gin.CreateTestContext(httptest.NewRecorder())
+			c.Request = httptest.NewRequest(http.MethodPost, "/v1/messages", bytes.NewBufferString(body))
+			c.Request.Header.Set("Content-Type", "application/json")
+			c.Request.Header.Add("anthropic-beta", "first-beta")
+			c.Request.Header.Add("anthropic-beta", "second-beta")
+			common.SetContextKey(c, constant.ContextKeyChannelType, constant.ChannelTypeAnthropic)
+			common.SetContextKey(c, constant.ContextKeyChannelBaseUrl, upstream.URL)
+			common.SetContextKey(c, constant.ContextKeyChannelKey, "test-key")
+			common.SetContextKey(c, constant.ContextKeyOriginalModel, tt.model)
+			info := relaycommon.GenRelayInfoClaude(c, &request)
+			err := ClaudeHelper(c, info)
+			require.NotNil(t, err)
+			require.Equal(t, http.StatusBadRequest, err.StatusCode)
+			require.Len(t, captured, 1)
+			sent := <-captured
+			require.NoError(t, sent.err)
+			require.Equal(t, "first-beta,second-beta", sent.beta)
+			require.JSONEq(t, "\""+tt.wantModel+"\"", string(sent.body["model"]))
+			require.JSONEq(t, tt.wantThinking, string(sent.body["thinking"]))
+			require.NotContains(t, sent.body, "safeguards")
+			if tt.wantEffort == "" {
+				require.NotContains(t, sent.body, "output_config")
+				require.JSONEq(t, "0", string(sent.body["temperature"]))
+			} else {
+				require.JSONEq(t, tt.wantEffort, string(sent.body["output_config"]))
+				require.NotContains(t, sent.body, "temperature")
+			}
+			require.JSONEq(t, `{"type":"enabled"}`, string(request.Safeguards))
+		})
+	}
+}
 
 // TestClaudeHelperResponsesChatDeepSeekThinking 走真实的渠道选择和 HTTP 转发，避免只测普通 OpenAI 渠道而漏掉渠道 98。
 func TestClaudeHelperResponsesChatDeepSeekThinking(t *testing.T) {

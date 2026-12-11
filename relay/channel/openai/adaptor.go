@@ -278,7 +278,8 @@ func (a *Adaptor) ConvertOpenAIRequest(c *gin.Context, info *relaycommon.RelayIn
 	if request == nil {
 		return nil, errors.New("request is nil")
 	}
-	if info.ChannelType != constant.ChannelTypeOpenAI && info.ChannelType != constant.ChannelTypeAzure {
+	if info.ChannelType != constant.ChannelTypeOpenAI && info.ChannelType != constant.ChannelTypeAzure &&
+		!(info.ChannelType == constant.ChannelTypeTencent && info.ApiKey != "" && !strings.Contains(info.ApiKey, "|")) {
 		// responses→chat 兼容渠道：流式时强制注入 stream_options.include_usage，
 		// 否则 OpenAI 兼容上游默认不在 SSE 末尾返回 usage，导致 token/成本/缓存全部漏记。
 		// 对齐 cc-switch inject_openai_stream_include_usage；其他渠道仍清空 StreamOptions。
@@ -518,7 +519,7 @@ func (a *Adaptor) ConvertImageRequest(c *gin.Context, info *relaycommon.RelayInf
 	switch info.RelayMode {
 	case relayconstant.RelayModeImagesEdits:
 		if isJSONRequest(c) {
-			return request, nil
+			return convertJSONImageRequest(request)
 		}
 
 		var requestBody bytes.Buffer
@@ -605,31 +606,35 @@ func (a *Adaptor) ConvertImageRequest(c *gin.Context, info *relaycommon.RelayInf
 				_ = file.Close()
 			}
 
-			// Handle mask file if present
-			if maskFiles, exists := mf.File["mask"]; exists && len(maskFiles) > 0 {
-				maskFile, err := maskFiles[0].Open()
-				if err != nil {
-					return nil, errors.New("failed to open mask file")
+			fileFields := []string{"mask"}
+			if request.Model == "gpt-image-2.6" {
+				fileFields = append(fileFields, "markup")
+			}
+			for _, name := range fileFields {
+				files := mf.File[name]
+				if len(files) == 0 {
+					continue
 				}
-				// 复制完立即关闭，避免在循环内使用 defer 占用资源
+				file, err := files[0].Open()
+				if err != nil {
+					return nil, fmt.Errorf("failed to open %s file", name)
+				}
 
-				// Determine MIME type for mask file
-				mimeType := detectImageMimeType(maskFiles[0].Filename)
-
-				// Create a form file with the appropriate content type
 				h := make(textproto.MIMEHeader)
-				h.Set("Content-Disposition", fmt.Sprintf(`form-data; name="mask"; filename="%s"`, maskFiles[0].Filename))
-				h.Set("Content-Type", mimeType)
+				h.Set("Content-Disposition", fmt.Sprintf(`form-data; name="%s"; filename="%s"`, name, files[0].Filename))
+				h.Set("Content-Type", detectImageMimeType(files[0].Filename))
 
-				maskPart, err := writer.CreatePart(h)
+				part, err := writer.CreatePart(h)
 				if err != nil {
-					return nil, errors.New("create form file failed for mask")
+					_ = file.Close()
+					return nil, fmt.Errorf("create form file failed for %s", name)
 				}
 
-				if _, err := io.Copy(maskPart, maskFile); err != nil {
-					return nil, errors.New("copy mask file failed")
+				_, err = io.Copy(part, file)
+				_ = file.Close()
+				if err != nil {
+					return nil, fmt.Errorf("copy %s file failed", name)
 				}
-				_ = maskFile.Close()
 			}
 		} else {
 			return nil, errors.New("no multipart form data found")
@@ -641,8 +646,43 @@ func (a *Adaptor) ConvertImageRequest(c *gin.Context, info *relaycommon.RelayInf
 		return &requestBody, nil
 
 	default:
+		return convertJSONImageRequest(request)
+	}
+}
+
+func convertJSONImageRequest(request dto.ImageRequest) (any, error) {
+	fields := map[string]json.RawMessage{
+		"complexity":        request.Complexity,
+		"markup":            request.Markup,
+		"svg":               request.Svg,
+		"frame_count":       request.FrameCount,
+		"frame_duration_ms": request.FrameDurationMs,
+	}
+	hasNewFields := false
+	for _, value := range fields {
+		if len(value) != 0 {
+			hasNewFields = true
+			break
+		}
+	}
+	if !hasNewFields {
 		return request, nil
 	}
+	body, err := common.Marshal(request)
+	if err != nil {
+		return nil, err
+	}
+	var payload map[string]json.RawMessage
+	if err := common.Unmarshal(body, &payload); err != nil {
+		return nil, err
+	}
+	if request.Model != "gpt-image-2.6" {
+		for name := range fields {
+			delete(payload, name)
+		}
+		return payload, nil
+	}
+	return payload, nil
 }
 
 func isJSONRequest(c *gin.Context) bool {

@@ -1,6 +1,8 @@
 package common
 
 import (
+	"bytes"
+	"encoding/json"
 	"fmt"
 
 	"github.com/jinzhu/copier"
@@ -11,7 +13,17 @@ func DeepCopy[T any](src *T) (*T, error) {
 		return nil, fmt.Errorf("copy source cannot be nil")
 	}
 	var dst T
-	err := copier.CopyWithOption(&dst, src, copier.Option{DeepCopy: true, IgnoreEmpty: true})
+	err := copier.CopyWithOption(&dst, src, copier.Option{
+		DeepCopy: true, IgnoreEmpty: true,
+		Converters: []copier.TypeConverter{{
+			SrcType: json.RawMessage{},
+			DstType: json.RawMessage{},
+			Fn: func(src any) (any, error) {
+				// Keep raw JSON independent across request mutations and retries.
+				return json.RawMessage(bytes.Clone(src.(json.RawMessage))), nil
+			},
+		}},
+	})
 	if err != nil {
 		return nil, err
 	}

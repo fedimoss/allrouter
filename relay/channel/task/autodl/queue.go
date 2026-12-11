@@ -9,6 +9,7 @@ import (
 	"strings"
 
 	"github.com/QuantumNous/new-api/common"
+	"github.com/QuantumNous/new-api/dto"
 	"github.com/QuantumNous/new-api/service"
 )
 
@@ -35,6 +36,10 @@ func BuildQueuedRequest(taskType, size string, body map[string]any) (*AutoDLQueu
 // SubmitQueuedTask 将排队的 MiniMax-H3 任务提交到 AutoDL ComfyUI 工作流接口，
 // 返回上游任务 ID。由本地并发队列派发（relay.SubmitQueuedMiniMaxH3Task）调用。
 func SubmitQueuedTask(ctx context.Context, baseURL, key, proxy string, queued *AutoDLQueuedRequest) (string, error) {
+	return SubmitQueuedTaskWithSettings(ctx, baseURL, key, dto.ChannelSettings{Proxy: proxy}, queued)
+}
+
+func SubmitQueuedTaskWithSettings(ctx context.Context, baseURL, key string, settings dto.ChannelSettings, queued *AutoDLQueuedRequest) (string, error) {
 	if queued == nil || strings.TrimSpace(queued.Workflow) == "" {
 		return "", fmt.Errorf("AutoDL queued request is missing workflow")
 	}
@@ -52,7 +57,7 @@ func SubmitQueuedTask(ctx context.Context, baseURL, key, proxy string, queued *A
 	req.Header.Set("Content-Type", "application/json")
 	req.Header.Set("Accept", "application/json")
 
-	client, err := service.GetHttpClientWithProxy(proxy)
+	client, err := service.GetHttpClientWithProxySettings(settings.Proxy, settings)
 	if err != nil {
 		return "", fmt.Errorf("build AutoDL HTTP client: %w", err)
 	}

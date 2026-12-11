@@ -32,6 +32,12 @@ type TaskPollingAdaptor interface {
 	AdjustBillingOnComplete(task *model.Task, taskResult *relaycommon.TaskInfo) int
 }
 
+func setTaskAdaptorChannelSettings(adaptor TaskPollingAdaptor, settings dto.ChannelSettings) {
+	if setter, ok := adaptor.(interface{ SetChannelSettings(dto.ChannelSettings) }); ok {
+		setter.SetChannelSettings(settings)
+	}
+}
+
 // GetTaskAdaptorFunc 由 main 包注入，用于获取指定平台的任务适配器。
 // 打破 service -> relay -> relay/channel -> service 的循环依赖。
 var GetTaskAdaptorFunc func(platform constant.TaskPlatform) TaskPollingAdaptor
@@ -269,7 +275,9 @@ func updateSunoTasks(ctx context.Context, channelId int, taskIds []string, taskM
 	if adaptor == nil {
 		return errors.New("adaptor not found")
 	}
-	proxy := ch.GetSetting().Proxy
+	channelSettings := ch.GetSetting()
+	setTaskAdaptorChannelSettings(adaptor, channelSettings)
+	proxy := channelSettings.Proxy
 	resp, err := adaptor.FetchTask(*ch.BaseURL, ch.Key, map[string]any{
 		"ids": taskIds,
 	}, proxy)
@@ -437,7 +445,9 @@ func updateVideoTasks(ctx context.Context, platform constant.TaskPlatform, chann
 		ChannelBaseUrl: cacheGetChannel.GetBaseURL(),
 	}
 	info.ApiKey = cacheGetChannel.Key
+	info.ChannelSetting = cacheGetChannel.GetSetting()
 	adaptor.Init(info)
+	setTaskAdaptorChannelSettings(adaptor, info.ChannelSetting)
 	for _, taskMapKey := range taskMapKeys {
 		if err := updateVideoSingleTask(ctx, adaptor, cacheGetChannel, taskMapKey, taskM); err != nil {
 			taskID := taskMapKey
@@ -457,7 +467,8 @@ func updateVideoSingleTask(ctx context.Context, adaptor TaskPollingAdaptor, ch *
 	if ch.GetBaseURL() != "" {
 		baseURL = ch.GetBaseURL()
 	}
-	proxy := ch.GetSetting().Proxy
+	channelSettings := ch.GetSetting()
+	proxy := channelSettings.Proxy
 
 	task := taskM[taskMapKey]
 	if task == nil {
@@ -473,6 +484,7 @@ func updateVideoSingleTask(ctx context.Context, adaptor TaskPollingAdaptor, ch *
 		logger.LogWarn(ctx, fmt.Sprintf("refuse to poll MiniMax-H3 task %s without a real upstream task id", task.TaskID))
 		return nil
 	}
+	setTaskAdaptorChannelSettings(adaptor, channelSettings)
 	resp, err := adaptor.FetchTask(baseURL, key, map[string]any{
 		"task_id":         upstreamID,
 		"upscale_task_id": task.PrivateData.MiniMaxH3UpscaleTaskID,

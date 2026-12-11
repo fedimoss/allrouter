@@ -244,7 +244,7 @@ func (a *TaskAdaptor) FetchTask(baseUrl, key string, body map[string]any, proxy 
 	req.Header.Set("Authorization", "Bearer "+token)
 	req.Header.Set("User-Agent", "kling-sdk/1.0")
 
-	client, err := service.GetHttpClientWithProxy(proxy)
+	client, err := service.GetHttpClientWithProxySettings(proxy, a.HTTPSettings(proxy))
 	if err != nil {
 		return nil, fmt.Errorf("new proxy http client failed: %w", err)
 	}
@@ -269,7 +269,7 @@ func (a *TaskAdaptor) convertToRequestPayload(req *relaycommon.TaskSubmitReq, in
 		Image:          req.Image,
 		Mode:           taskcommon.DefaultString(req.Mode, "std"),
 		Duration:       fmt.Sprintf("%d", taskcommon.DefaultInt(req.Duration, 5)),
-		AspectRatio:    a.getAspectRatio(req.Size),
+		AspectRatio:    a.getAspectRatio(req.Size, info.UpstreamModelName),
 		ModelName:      info.UpstreamModelName,
 		Model:          info.UpstreamModelName,
 		CfgScale:       0.5,
@@ -289,7 +289,16 @@ func (a *TaskAdaptor) convertToRequestPayload(req *relaycommon.TaskSubmitReq, in
 	return &r, nil
 }
 
-func (a *TaskAdaptor) getAspectRatio(size string) string {
+func (a *TaskAdaptor) getAspectRatio(size, model string) string {
+	if strings.EqualFold(model, "kling-4.0") {
+		switch size {
+		case "1440x1080":
+			return "4:3"
+		case "1080x1440":
+			return "3:4"
+		}
+	}
+
 	switch size {
 	case "1024x1024", "512x512":
 		return "1:1"

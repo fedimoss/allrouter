@@ -4,6 +4,7 @@ type ChannelSettings struct {
 	ForceFormat            bool   `json:"force_format,omitempty"`
 	ThinkingToContent      bool   `json:"thinking_to_content,omitempty"`
 	Proxy                  string `json:"proxy"`
+	TLSInsecureSkipVerify  bool   `json:"tls_insecure_skip_verify,omitempty"`
 	PassThroughBodyEnabled bool   `json:"pass_through_body_enabled,omitempty"`
 	SystemPrompt           string `json:"system_prompt,omitempty"`
 	SystemPromptOverride   bool   `json:"system_prompt_override,omitempty"`
@@ -26,6 +27,8 @@ const (
 type ChannelOtherSettings struct {
 	AzureResponsesVersion                 string        `json:"azure_responses_version,omitempty"`
 	VertexKeyType                         VertexKeyType `json:"vertex_key_type,omitempty"` // "json" or "api_key"
+	VertexProjectID                       string        `json:"vertex_project_id,omitempty"`
+	VertexAPIVersion                      string        `json:"vertex_api_version,omitempty"`
 	OpenRouterEnterprise                  *bool         `json:"openrouter_enterprise,omitempty"`
 	ClaudeBetaQuery                       bool          `json:"claude_beta_query,omitempty"`         // Claude 渠道是否强制追加 ?beta=true
 	MoonshotMessagesCompat                bool          `json:"moonshot_messages_compat,omitempty"`  // Moonshot 兼容网关使用 /v1/messages，默认保留官方 /anthropic/v1/messages
