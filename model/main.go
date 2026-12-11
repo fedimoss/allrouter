@@ -26,6 +26,18 @@ var logKeyCol string
 var logGroupCol string
 var logTypeCol string
 
+// JSON columns can arrive as either bytes or strings depending on the driver.
+func jsonScanBytes(value interface{}) []byte {
+	switch value := value.(type) {
+	case []byte:
+		return value
+	case string:
+		return []byte(value)
+	default:
+		return nil
+	}
+}
+
 func initCol() {
 	// init common column names
 	if common.UsingPostgreSQL {

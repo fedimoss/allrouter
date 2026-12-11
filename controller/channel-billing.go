@@ -136,6 +136,14 @@ func GetClaudeAuthHeader(token string) http.Header {
 	return h
 }
 
+type channelHTTPStatusError struct {
+	statusCode int
+}
+
+func (e *channelHTTPStatusError) Error() string {
+	return fmt.Sprintf("status code: %d", e.statusCode)
+}
+
 func GetResponseBody(method, url string, channel *model.Channel, headers http.Header) ([]byte, error) {
 	req, err := http.NewRequest(method, url, nil)
 	if err != nil {
@@ -144,7 +152,8 @@ func GetResponseBody(method, url string, channel *model.Channel, headers http.He
 	for k := range headers {
 		req.Header.Add(k, headers.Get(k))
 	}
-	client, err := service.NewProxyHttpClient(channel.GetSetting().Proxy)
+	channelSetting := channel.GetSetting()
+	client, err := service.GetHttpClientWithProxySettings(channelSetting.Proxy, channelSetting)
 	if err != nil {
 		return nil, err
 	}
@@ -154,7 +163,7 @@ func GetResponseBody(method, url string, channel *model.Channel, headers http.He
 	}
 	defer service.CloseResponseBodyGracefully(res)
 	if res.StatusCode != http.StatusOK {
-		return nil, fmt.Errorf("status code: %d", res.StatusCode)
+		return nil, &channelHTTPStatusError{statusCode: res.StatusCode}
 	}
 	body, err := io.ReadAll(res.Body)
 	if err != nil {

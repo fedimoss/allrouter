@@ -247,14 +247,14 @@ func StreamScannerHandler(c *gin.Context, resp *http.Response, info *relaycommon
 			data := scanner.Text()
 			logger.LogDebug(c, "stream scanner data: %s", data)
 
-			if len(data) < 6 {
-				continue
+			if payload, ok := strings.CutPrefix(data, "data:"); ok {
+				data = strings.TrimSpace(payload)
+			} else {
+				data = strings.TrimSpace(data)
+				if data != "[DONE]" {
+					continue
+				}
 			}
-			if data[:5] != "data:" && data[:6] != "[DONE]" {
-				continue
-			}
-			data = data[5:]
-			data = strings.TrimSpace(data)
 			if data == "" {
 				continue
 			}

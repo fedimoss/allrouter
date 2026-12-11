@@ -504,7 +504,12 @@ export const getChannelsColumns = ({
             <div>
               <Tooltip
                 content={
-                  t('原因：') + reason + t('，时间：') + timestamp2string(time)
+                  <div style={{ overflowWrap: 'anywhere' }}>
+                    {t('原因：') +
+                      reason +
+                      t('，时间：') +
+                      timestamp2string(time)}
+                  </div>
                 }
               >
                 {renderStatus(text, record.channel_info, t)}

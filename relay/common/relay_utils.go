@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"net/http"
+	"net/url"
 	"strconv"
 	"strings"
 
@@ -21,6 +22,72 @@ type HasPrompt interface {
 
 type HasImage interface {
 	HasImage() bool
+}
+
+func SanitizeURLForLog(rawURL string) string {
+	if rawURL == "" {
+		return rawURL
+	}
+	parsedURL, err := url.Parse(rawURL)
+	if err != nil || parsedURL.RawQuery == "" {
+		return rawURL
+	}
+	sanitizedQuery, changed := sanitizeURLQuery(parsedURL.RawQuery)
+	if !changed {
+		return rawURL
+	}
+	parsedURL.RawQuery = sanitizedQuery
+	parsedURL.ForceQuery = sanitizedQuery == ""
+	return parsedURL.String()
+}
+
+func sanitizeURLQuery(rawQuery string) (string, bool) {
+	values := make(url.Values)
+	changed := false
+	for _, part := range strings.Split(rawQuery, "&") {
+		key, value, hasValue := strings.Cut(part, "=")
+		decodedKey, err := url.QueryUnescape(key)
+		if err != nil {
+			changed = true
+			continue
+		}
+		if !hasValue {
+			value = ""
+		}
+		decodedValue, err := url.QueryUnescape(value)
+		if err != nil {
+			changed = true
+			continue
+		}
+		if isSensitiveURLQueryKey(decodedKey) {
+			changed = true
+			if _, alreadyMasked := values[decodedKey]; !alreadyMasked {
+				values.Add(decodedKey, "***masked***")
+			}
+			continue
+		}
+		values.Add(decodedKey, decodedValue)
+	}
+	if !changed {
+		return rawQuery, false
+	}
+	return values.Encode(), true
+}
+
+func isSensitiveURLQueryKey(key string) bool {
+	normalized := strings.ToLower(strings.TrimSpace(key))
+	switch normalized {
+	case "key", "api_key", "api-key", "apikey", "x-api-key",
+		"access_token", "refresh_token", "id_token", "token",
+		"authorization", "auth", "client_secret", "secret",
+		"password", "passwd", "signature", "sig",
+		"awsaccesskeyid", "x-amz-credential", "x-amz-security-token",
+		"x-amz-signature":
+		return true
+	}
+	return strings.Contains(normalized, "token") ||
+		strings.Contains(normalized, "secret") ||
+		strings.Contains(normalized, "signature")
 }
 
 func GetFullRequestURL(baseURL string, requestURL string, channelType int) string {

@@ -131,6 +131,47 @@ func clampThinkingBudgetByEffort(modelName string, effort string) int {
 	return clampThinkingBudget(modelName, maxBudget)
 }
 
+func gemini4ThinkingLevel(modelName, effort string) string {
+	modelName = strings.ToLower(modelName)
+	effort = strings.ToLower(effort)
+	if !strings.HasPrefix(modelName, "gemini-4-") {
+		return effort
+	}
+	if effort == "none" || effort == "minimal" {
+		return "low"
+	}
+	if effort == "max" || effort == "xhigh" {
+		if strings.HasPrefix(modelName, "gemini-4-neon") || strings.HasPrefix(modelName, "gemini-4-hydrogen") {
+			return "xhigh"
+		}
+		return "high"
+	}
+	return effort
+}
+
+func gemini4ThinkingLevelFromBudget(modelName string, budget int) string {
+	effort := "high"
+	switch {
+	case budget <= 1024:
+		effort = "low"
+	case budget <= 8192:
+		effort = "medium"
+	}
+	return gemini4ThinkingLevel(modelName, effort)
+}
+
+func gemini4DefaultThinkingLevel(modelName string) string {
+	modelName = strings.ToLower(modelName)
+	switch {
+	case strings.HasPrefix(modelName, "gemini-4-argon-cyber-permissive"):
+		return "high"
+	case strings.HasPrefix(modelName, "gemini-4-argon"):
+		return "medium"
+	default:
+		return ""
+	}
+}
+
 func ThinkingAdaptor(geminiRequest *dto.GeminiChatRequest, info *relaycommon.RelayInfo, oaiRequest ...dto.GeneralOpenAIRequest) {
 	if model_setting.GetGeminiSettings().ThinkingAdapterEnabled {
 		modelName := info.UpstreamModelName
@@ -142,6 +183,15 @@ func ThinkingAdaptor(geminiRequest *dto.GeminiChatRequest, info *relaycommon.Rel
 			parts := strings.SplitN(modelName, "-thinking-", 2)
 			if len(parts) == 2 && parts[1] != "" {
 				if budgetTokens, err := strconv.Atoi(parts[1]); err == nil {
+					if strings.HasPrefix(modelName, "gemini-4-") {
+						level := gemini4ThinkingLevelFromBudget(modelName, budgetTokens)
+						geminiRequest.GenerationConfig.ThinkingConfig = &dto.GeminiThinkingConfig{
+							ThinkingLevel:   level,
+							IncludeThoughts: true,
+						}
+						info.ReasoningEffort = level
+						return
+					}
 					clampedBudget := clampThinkingBudget(modelName, budgetTokens)
 					geminiRequest.GenerationConfig.ThinkingConfig = &dto.GeminiThinkingConfig{
 						ThinkingBudget:  common.GetPointer(clampedBudget),
@@ -170,6 +220,14 @@ func ThinkingAdaptor(geminiRequest *dto.GeminiChatRequest, info *relaycommon.Rel
 				geminiRequest.GenerationConfig.ThinkingConfig = &dto.GeminiThinkingConfig{
 					IncludeThoughts: true,
 				}
+				if strings.HasPrefix(strings.TrimSuffix(modelName, "-thinking"), "gemini-4-") {
+					geminiRequest.GenerationConfig.ThinkingConfig.ThinkingLevel = gemini4DefaultThinkingLevel(modelName)
+					if len(oaiRequest) > 0 && oaiRequest[0].ReasoningEffort != "" {
+						geminiRequest.GenerationConfig.ThinkingConfig.ThinkingLevel = gemini4ThinkingLevel(modelName, oaiRequest[0].ReasoningEffort)
+					}
+					info.ReasoningEffort = geminiRequest.GenerationConfig.ThinkingConfig.ThinkingLevel
+					return
+				}
 				if geminiRequest.GenerationConfig.MaxOutputTokens != nil && *geminiRequest.GenerationConfig.MaxOutputTokens > 0 {
 					budgetTokens := model_setting.GetGeminiSettings().ThinkingAdapterBudgetTokensPercentage * float64(*geminiRequest.GenerationConfig.MaxOutputTokens)
 					clampedBudget := clampThinkingBudget(modelName, int(budgetTokens))
@@ -182,12 +240,18 @@ func ThinkingAdaptor(geminiRequest *dto.GeminiChatRequest, info *relaycommon.Rel
 				}
 			}
 		} else if strings.HasSuffix(modelName, "-nothinking") {
-			if !isNew25Pro {
+			if strings.HasPrefix(modelName, "gemini-4-") {
+				geminiRequest.GenerationConfig.ThinkingConfig = &dto.GeminiThinkingConfig{
+					ThinkingLevel: gemini4ThinkingLevel(modelName, "minimal"),
+				}
+				info.ReasoningEffort = geminiRequest.GenerationConfig.ThinkingConfig.ThinkingLevel
+			} else if !isNew25Pro {
 				geminiRequest.GenerationConfig.ThinkingConfig = &dto.GeminiThinkingConfig{
 					ThinkingBudget: common.GetPointer(0),
 				}
 			}
 		} else if _, level, ok := reasoning.TrimEffortSuffix(info.UpstreamModelName); ok && level != "" {
+			level = gemini4ThinkingLevel(info.UpstreamModelName, level)
 			geminiRequest.GenerationConfig.ThinkingConfig = &dto.GeminiThinkingConfig{
 				IncludeThoughts: true,
 				ThinkingLevel:   level,
@@ -1638,7 +1702,11 @@ type GeminiModelsResponse struct {
 }
 
 func FetchGeminiModels(baseURL, apiKey, proxyURL string) ([]string, error) {
-	client, err := service.GetHttpClientWithProxy(proxyURL)
+	return FetchGeminiModelsWithSettings(baseURL, apiKey, dto.ChannelSettings{Proxy: proxyURL})
+}
+
+func FetchGeminiModelsWithSettings(baseURL, apiKey string, settings dto.ChannelSettings) ([]string, error) {
+	client, err := service.GetHttpClientWithProxySettings(settings.Proxy, settings)
 	if err != nil {
 		return nil, fmt.Errorf("创建HTTP客户端失败: %v", err)
 	}

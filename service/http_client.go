@@ -11,19 +11,34 @@ import (
 	"time"
 
 	"github.com/QuantumNous/new-api/common"
+	"github.com/QuantumNous/new-api/dto"
 	"github.com/QuantumNous/new-api/setting/system_setting"
 
 	"golang.org/x/net/proxy"
 )
 
 var (
-	httpClient       *http.Client
-	proxyClientLock  sync.Mutex
-	proxyClients     = make(map[string]*list.Element)
-	proxyClientOrder = list.New()
+	httpClient                *http.Client
+	channelInsecureHTTPClient *http.Client
+	proxyClientLock           sync.Mutex
+	proxyClients              = make(map[string]*list.Element)
+	proxyClientOrder          = list.New()
 )
 
 const maxProxyClientCacheSize = 128
+
+func configureRelayHTTP2HealthCheck(transport *http.Transport) {
+	if transport == nil || common.RelayHTTP2PingIdleTimeout <= 0 {
+		return
+	}
+	if transport.HTTP2 == nil {
+		transport.HTTP2 = &http.HTTP2Config{}
+	}
+	transport.HTTP2.SendPingTimeout = time.Duration(common.RelayHTTP2PingIdleTimeout) * time.Second
+	if common.RelayHTTP2PingTimeout > 0 {
+		transport.HTTP2.PingTimeout = time.Duration(common.RelayHTTP2PingTimeout) * time.Second
+	}
+}
 
 type proxyClientCacheEntry struct {
 	proxyURL string
@@ -50,9 +65,21 @@ func InitHttpClient() {
 		ForceAttemptHTTP2:   true,
 		Proxy:               http.ProxyFromEnvironment, // Support HTTP_PROXY, HTTPS_PROXY, NO_PROXY env vars
 	}
+	configureRelayHTTP2HealthCheck(transport)
 	if common.TLSInsecureSkipVerify {
-		transport.TLSClientConfig = common.InsecureTLSConfig
+		transport.TLSClientConfig = common.InsecureTLSConfig.Clone()
 	}
+	insecureTransport := &http.Transport{
+		MaxIdleConns:        common.RelayMaxIdleConns,
+		MaxIdleConnsPerHost: common.RelayMaxIdleConnsPerHost,
+		IdleConnTimeout:     time.Duration(common.RelayIdleConnTimeout) * time.Second,
+		ForceAttemptHTTP2:   true,
+		Proxy:               http.ProxyFromEnvironment,
+		TLSClientConfig:     common.InsecureTLSConfig.Clone(),
+	}
+	configureRelayHTTP2HealthCheck(insecureTransport)
+	channelInsecureHTTPClient = &http.Client{Transport: insecureTransport, CheckRedirect: checkRedirect}
+	channelInsecureHTTPClient.Timeout = time.Duration(common.RelayTimeout) * time.Second
 
 	if common.RelayTimeout == 0 {
 		httpClient = &http.Client{
@@ -78,6 +105,23 @@ func GetHttpClientWithProxy(proxyURL string) (*http.Client, error) {
 		return GetHttpClient(), nil
 	}
 	return NewProxyHttpClient(proxyURL)
+}
+
+// GetHttpClientWithProxySettings applies channel-specific transport settings
+// without changing the shared default client or other channels' proxy clients.
+func GetHttpClientWithProxySettings(proxyURL string, settings dto.ChannelSettings) (*http.Client, error) {
+	if !settings.TLSInsecureSkipVerify {
+		return GetHttpClientWithProxy(proxyURL)
+	}
+	if proxyURL == "" {
+		if common.TLSInsecureSkipVerify {
+			return GetHttpClient(), nil
+		}
+		if channelInsecureHTTPClient != nil {
+			return channelInsecureHTTPClient, nil
+		}
+	}
+	return newProxyHttpClient(proxyURL, true)
 }
 
 func closeHttpClientIdleConnections(client *http.Client) {
@@ -146,14 +190,25 @@ func ResetProxyClientCache() {
 
 // NewProxyHttpClient 创建支持代理的 HTTP 客户端
 func NewProxyHttpClient(proxyURL string) (*http.Client, error) {
+	return newProxyHttpClient(proxyURL, false)
+}
+
+func newProxyHttpClient(proxyURL string, insecureSkipVerify bool) (*http.Client, error) {
 	if proxyURL == "" {
+		if insecureSkipVerify {
+			return channelInsecureHTTPClient, nil
+		}
 		if client := GetHttpClient(); client != nil {
 			return client, nil
 		}
 		return http.DefaultClient, nil
 	}
 
-	if client, ok := getCachedProxyClient(proxyURL); ok {
+	cacheKey := proxyURL
+	if insecureSkipVerify {
+		cacheKey += "\x00tls-insecure"
+	}
+	if client, ok := getCachedProxyClient(cacheKey); ok {
 		return client, nil
 	}
 
@@ -171,15 +226,18 @@ func NewProxyHttpClient(proxyURL string) (*http.Client, error) {
 			ForceAttemptHTTP2:   true,
 			Proxy:               http.ProxyURL(parsedURL),
 		}
-		if common.TLSInsecureSkipVerify {
-			transport.TLSClientConfig = common.InsecureTLSConfig
+		configureRelayHTTP2HealthCheck(transport)
+		if insecureSkipVerify {
+			transport.TLSClientConfig = common.InsecureTLSConfig.Clone()
+		} else if common.TLSInsecureSkipVerify {
+			transport.TLSClientConfig = common.InsecureTLSConfig.Clone()
 		}
 		client := &http.Client{
 			Transport:     transport,
 			CheckRedirect: checkRedirect,
 		}
 		client.Timeout = time.Duration(common.RelayTimeout) * time.Second
-		return cacheProxyClient(proxyURL, client), nil
+		return cacheProxyClient(cacheKey, client), nil
 
 	case "socks5", "socks5h":
 		// 获取认证信息
@@ -210,13 +268,16 @@ func NewProxyHttpClient(proxyURL string) (*http.Client, error) {
 				return dialer.Dial(network, addr)
 			},
 		}
-		if common.TLSInsecureSkipVerify {
-			transport.TLSClientConfig = common.InsecureTLSConfig
+		configureRelayHTTP2HealthCheck(transport)
+		if insecureSkipVerify {
+			transport.TLSClientConfig = common.InsecureTLSConfig.Clone()
+		} else if common.TLSInsecureSkipVerify {
+			transport.TLSClientConfig = common.InsecureTLSConfig.Clone()
 		}
 
 		client := &http.Client{Transport: transport, CheckRedirect: checkRedirect}
 		client.Timeout = time.Duration(common.RelayTimeout) * time.Second
-		return cacheProxyClient(proxyURL, client), nil
+		return cacheProxyClient(cacheKey, client), nil
 
 	default:
 		return nil, fmt.Errorf("unsupported proxy scheme: %s, must be http, https, socks5 or socks5h", parsedURL.Scheme)

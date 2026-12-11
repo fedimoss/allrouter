@@ -5,6 +5,7 @@ import (
 	"embed"
 	"fmt"
 	"log"
+	"net"
 	"net/http"
 	"os"
 	"strconv"
@@ -168,8 +169,12 @@ func main() {
 	}
 
 	if os.Getenv("ENABLE_PPROF") == "true" {
+		pprofHost := os.Getenv("HOST")
+		if pprofHost == "" {
+			pprofHost = "0.0.0.0"
+		}
 		gopool.Go(func() {
-			log.Println(http.ListenAndServe("0.0.0.0:8005", nil))
+			log.Println(http.ListenAndServe(net.JoinHostPort(pprofHost, "8005"), nil))
 		})
 		go common.Monitor()
 		common.StartMemoryWatcher()
@@ -201,7 +206,7 @@ func main() {
 	if strings.TrimSpace(trustedProxies) == "" {
 		common.SysLog("TRUSTED_PROXIES is not set; X-Forwarded-For is ignored, while " + realIPHeader + " is accepted only from private/loopback/link-local proxy peers")
 	}
-	server.Use(gin.CustomRecovery(func(c *gin.Context, err any) {
+	server.Use(gin.CustomRecoveryWithWriter(common.ErrorLogWriter, func(c *gin.Context, err any) {
 		common.SysLog(fmt.Sprintf("panic detected: %v", err))
 		c.JSON(http.StatusInternalServerError, gin.H{
 			"error": gin.H{
@@ -229,9 +234,10 @@ func main() {
 	}
 
 	// Log startup success message
-	common.LogStartupSuccess(startTime, port)
+	host := os.Getenv("HOST")
+	common.LogStartupSuccess(startTime, host, port)
 
-	err = server.Run(":" + port)
+	err = server.Run(net.JoinHostPort(host, port))
 	if err != nil {
 		common.FatalLog("failed to start HTTP server: " + err.Error())
 	}

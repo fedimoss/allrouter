@@ -154,6 +154,18 @@ func TestStreamScannerHandler_OrderPreserved(t *testing.T) {
 	}
 }
 
+func TestStreamScannerHandler_BareDoneMarker(t *testing.T) {
+	body := "data: first\n[DONE]extra\n  [DONE]  \ndata: ignored\n"
+	c, resp, info := setupStreamTest(t, strings.NewReader(body))
+	var chunks []string
+	StreamScannerHandler(c, resp, info, func(data string, sr *StreamResult) {
+		chunks = append(chunks, data)
+	})
+	require.Equal(t, []string{"first"}, chunks)
+	require.Equal(t, 1, info.ReceivedResponseCount)
+	require.Equal(t, relaycommon.StreamEndReasonDone, info.StreamStatus.EndReason)
+}
+
 func TestStreamScannerHandler_DoneStopsScanner(t *testing.T) {
 	t.Parallel()
 

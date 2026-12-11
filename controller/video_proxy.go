@@ -75,12 +75,14 @@ func VideoProxy(c *gin.Context) {
 	}
 
 	var videoURL string
-	proxy := channel.GetSetting().Proxy
+	channelSetting := channel.GetSetting()
+	proxy := channelSetting.Proxy
 	trustedUpscaleURL := strings.TrimSpace(task.PrivateData.MiniMaxH3UpscaleURL) != ""
 	if trustedUpscaleURL {
 		proxy = ""
+		channelSetting.TLSInsecureSkipVerify = false
 	}
-	client, err := service.GetHttpClientWithProxy(proxy)
+	client, err := service.GetHttpClientWithProxySettings(proxy, channelSetting)
 	if err != nil {
 		logger.LogError(c.Request.Context(), fmt.Sprintf("Failed to create proxy client for task %s: %s", taskID, err.Error()))
 		videoProxyError(c, http.StatusInternalServerError, "server_error", "Failed to create proxy client")

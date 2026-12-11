@@ -11,12 +11,16 @@ import (
 
 	"github.com/QuantumNous/new-api/common"
 	"github.com/QuantumNous/new-api/types"
+	"github.com/samber/hot"
 	"github.com/samber/lo"
 	"github.com/tidwall/gjson"
 	"github.com/tidwall/sjson"
 )
 
 var negativeIndexRegexp = regexp.MustCompile(`\.(-\d+)`)
+
+// Bound retained patterns while sharing compiled expressions across requests.
+var paramOverrideRegexCache = hot.NewHotCache[string, *regexp.Regexp](hot.LRU, 256).Build()
 
 const (
 	paramOverrideContextRequestHeaders = "request_headers"
@@ -1737,9 +1741,14 @@ func regexReplaceStringValue(jsonStr, path, pattern, replacement string) (string
 	if pattern == "" {
 		return jsonStr, fmt.Errorf("regex pattern is required")
 	}
-	re, err := regexp.Compile(pattern)
-	if err != nil {
-		return jsonStr, err
+	re, found := paramOverrideRegexCache.MustGet(pattern)
+	if !found {
+		var err error
+		re, err = regexp.Compile(pattern)
+		if err != nil {
+			return jsonStr, err
+		}
+		paramOverrideRegexCache.Set(pattern, re)
 	}
 	return sjson.Set(jsonStr, path, re.ReplaceAllString(current.String(), replacement))
 }

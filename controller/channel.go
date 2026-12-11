@@ -1001,9 +1001,10 @@ func UpdateChannel(c *gin.Context) {
 
 func FetchModels(c *gin.Context) {
 	var req struct {
-		BaseURL string `json:"base_url"`
-		Type    int    `json:"type"`
-		Key     string `json:"key"`
+		BaseURL string              `json:"base_url"`
+		Type    int                 `json:"type"`
+		Key     string              `json:"key"`
+		Setting dto.ChannelSettings `json:"setting"`
 	}
 
 	if err := c.ShouldBindJSON(&req); err != nil {
@@ -1024,7 +1025,7 @@ func FetchModels(c *gin.Context) {
 	key = strings.Split(key, "\n")[0]
 
 	if req.Type == constant.ChannelTypeOllama {
-		models, err := ollama.FetchOllamaModels(baseURL, key)
+		models, err := ollama.FetchOllamaModelsWithSettings(baseURL, key, req.Setting)
 		if err != nil {
 			c.JSON(http.StatusOK, gin.H{
 				"success": false,
@@ -1046,7 +1047,7 @@ func FetchModels(c *gin.Context) {
 	}
 
 	if req.Type == constant.ChannelTypeGemini {
-		models, err := gemini.FetchGeminiModels(baseURL, key, "")
+		models, err := gemini.FetchGeminiModelsWithSettings(baseURL, key, req.Setting)
 		if err != nil {
 			c.JSON(http.StatusOK, gin.H{
 				"success": false,
@@ -1062,7 +1063,11 @@ func FetchModels(c *gin.Context) {
 		return
 	}
 
-	client := &http.Client{}
+	client, err := service.GetHttpClientWithProxySettings(req.Setting.Proxy, req.Setting)
+	if err != nil {
+		c.JSON(http.StatusInternalServerError, gin.H{"success": false, "message": err.Error()})
+		return
+	}
 	url := fmt.Sprintf("%s/v1/models", baseURL)
 
 	request, err := http.NewRequest("GET", url, nil)
@@ -1077,6 +1082,18 @@ func FetchModels(c *gin.Context) {
 	request.Header.Set("Authorization", "Bearer "+key)
 
 	response, err := client.Do(request)
+	_, specialBase := constant.ChannelSpecialBases[baseURL]
+	if err == nil && response.StatusCode == http.StatusNotFound &&
+		req.Type == constant.ChannelTypeVolcEngine && !specialBase {
+		service.CloseResponseBodyGracefully(response)
+		fallbackRequest, requestErr := http.NewRequest(http.MethodGet, strings.TrimRight(baseURL, "/")+"/api/v3/models", nil)
+		if requestErr != nil {
+			c.JSON(http.StatusInternalServerError, gin.H{"success": false, "message": requestErr.Error()})
+			return
+		}
+		fallbackRequest.Header = request.Header.Clone()
+		response, err = client.Do(fallbackRequest)
+	}
 	if err != nil {
 		c.JSON(http.StatusInternalServerError, gin.H{
 			"success": false,

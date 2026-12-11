@@ -192,12 +192,17 @@ const EditChannelModal = (props) => {
     force_format: false,
     thinking_to_content: false,
     proxy: '',
+    tls_insecure_skip_verify: false,
     pass_through_body_enabled: false,
     system_prompt: '',
     system_prompt_override: false,
     settings: '',
     // 仅 Vertex: 密钥格式（存入 settings.vertex_key_type）
     vertex_key_type: 'json',
+    // 仅 Vertex API Key 模式：可选的项目 ID
+    vertex_project_id: '',
+    // Vertex Google 模型请求路径版本，缺省使用 v1
+    vertex_api_version: 'v1',
     // 仅 AWS: 密钥格式和区域（存入 settings.aws_key_type 和 settings.aws_region）
     aws_key_type: 'ak_sk',
     // 企业账户设置
@@ -852,6 +857,7 @@ const EditChannelModal = (props) => {
           data.thinking_to_content =
             parsedSettings.thinking_to_content || false;
           data.proxy = parsedSettings.proxy || '';
+          data.tls_insecure_skip_verify = parsedSettings.tls_insecure_skip_verify === true;
           data.pass_through_body_enabled =
             parsedSettings.pass_through_body_enabled || false;
           data.system_prompt = parsedSettings.system_prompt || '';
@@ -862,6 +868,7 @@ const EditChannelModal = (props) => {
           data.force_format = false;
           data.thinking_to_content = false;
           data.proxy = '';
+          data.tls_insecure_skip_verify = false;
           data.pass_through_body_enabled = false;
           data.system_prompt = '';
           data.system_prompt_override = false;
@@ -870,6 +877,7 @@ const EditChannelModal = (props) => {
         data.force_format = false;
         data.thinking_to_content = false;
         data.proxy = '';
+        data.tls_insecure_skip_verify = false;
         data.pass_through_body_enabled = false;
         data.system_prompt = '';
         data.system_prompt_override = false;
@@ -882,6 +890,9 @@ const EditChannelModal = (props) => {
             parsedSettings.azure_responses_version || '';
           // 读取 Vertex 密钥格式
           data.vertex_key_type = parsedSettings.vertex_key_type || 'json';
+          data.vertex_project_id = parsedSettings.vertex_project_id || '';
+          data.vertex_api_version =
+            parsedSettings.vertex_api_version === 'v1beta1' ? 'v1beta1' : 'v1';
           // 读取 AWS 密钥格式和区域
           data.aws_key_type = parsedSettings.aws_key_type || 'ak_sk';
           // 读取企业账户设置
@@ -921,6 +932,8 @@ const EditChannelModal = (props) => {
           data.azure_responses_version = '';
           data.region = '';
           data.vertex_key_type = 'json';
+          data.vertex_project_id = '';
+          data.vertex_api_version = 'v1';
           data.aws_key_type = 'ak_sk';
           data.is_enterprise_account = false;
           data.allow_service_tier = false;
@@ -940,6 +953,8 @@ const EditChannelModal = (props) => {
       } else {
         // 兼容历史数据：老渠道没有 settings 时，默认按 json 展示
         data.vertex_key_type = 'json';
+        data.vertex_project_id = '';
+        data.vertex_api_version = 'v1';
         data.aws_key_type = 'ak_sk';
         data.is_enterprise_account = false;
         data.allow_service_tier = false;
@@ -983,6 +998,7 @@ const EditChannelModal = (props) => {
         force_format: data.force_format,
         thinking_to_content: data.thinking_to_content,
         proxy: data.proxy,
+        tls_insecure_skip_verify: data.tls_insecure_skip_verify === true,
         pass_through_body_enabled: data.pass_through_body_enabled,
         system_prompt: data.system_prompt,
         system_prompt_override: data.system_prompt_override || false,
@@ -1072,6 +1088,7 @@ const EditChannelModal = (props) => {
               base_url: inputs['base_url'],
               type: inputs['type'],
               key: inputs['key'],
+              setting: channelSettings,
             },
             { skipErrorHandler: true },
           );
@@ -1745,6 +1762,7 @@ const EditChannelModal = (props) => {
       force_format: localInputs.force_format || false,
       thinking_to_content: localInputs.thinking_to_content || false,
       proxy: localInputs.proxy || '',
+      tls_insecure_skip_verify: localInputs.tls_insecure_skip_verify === true,
       pass_through_body_enabled: localInputs.pass_through_body_enabled || false,
       system_prompt: localInputs.system_prompt || '',
       system_prompt_override: localInputs.system_prompt_override || false,
@@ -1775,8 +1793,24 @@ const EditChannelModal = (props) => {
     // type === 41 (Vertex): 始终保存 vertex_key_type 到 settings，避免编辑时被重置
     if (localInputs.type === 41) {
       settings.vertex_key_type = localInputs.vertex_key_type || 'json';
-    } else if ('vertex_key_type' in settings) {
+      const vertexProjectID = String(localInputs.vertex_project_id || '').trim();
+      if (localInputs.vertex_key_type === 'api_key' && vertexProjectID) {
+        settings.vertex_project_id = vertexProjectID;
+      } else {
+        delete settings.vertex_project_id;
+      }
+      if (localInputs.vertex_api_version === 'v1beta1') {
+        settings.vertex_api_version = 'v1beta1';
+      } else {
+        delete settings.vertex_api_version;
+      }
+    } else if (
+      'vertex_key_type' in settings ||
+      'vertex_api_version' in settings
+    ) {
       delete settings.vertex_key_type;
+      delete settings.vertex_project_id;
+      delete settings.vertex_api_version;
     }
 
     if (localInputs.type === 25) {
@@ -1834,12 +1868,15 @@ const EditChannelModal = (props) => {
     delete localInputs.force_format;
     delete localInputs.thinking_to_content;
     delete localInputs.proxy;
+    delete localInputs.tls_insecure_skip_verify;
     delete localInputs.pass_through_body_enabled;
     delete localInputs.system_prompt;
     delete localInputs.system_prompt_override;
     delete localInputs.is_enterprise_account;
     // 顶层的 vertex_key_type 不应发送给后端
     delete localInputs.vertex_key_type;
+    delete localInputs.vertex_project_id;
+    delete localInputs.vertex_api_version;
     // 顶层的 aws_key_type 不应发送给后端
     delete localInputs.aws_key_type;
     // 清理字段透传控制的临时字段
@@ -2550,6 +2587,17 @@ const EditChannelModal = (props) => {
                   <Form.Switch field='pass_through_body_enabled' label={t('透传请求体')} checkedText={t('开')} uncheckedText={t('关')} onChange={(value) => handleChannelSettingsChange('pass_through_body_enabled', value)} extraText={t('启用请求体透传功能')} />
 
                   <Form.Input field='proxy' label={t('代理地址')} placeholder={t('例如: socks5://user:pass@host:port')} onChange={(value) => handleChannelSettingsChange('proxy', value)} showClear extraText={t('用于配置网络代理，支持 socks5 协议')} />
+                  <Form.Switch
+                    field='tls_insecure_skip_verify'
+                    label={t('跳过上游 TLS 证书验证')}
+                    checkedText={t('开')}
+                    uncheckedText={t('关')}
+                    checked={inputs.tls_insecure_skip_verify === true}
+                    onChange={(value) =>
+                      handleChannelSettingsChange('tls_insecure_skip_verify', value)
+                    }
+                    extraText={t('仅对该渠道的上游请求生效，默认关闭')}
+                  />
 
                   <Form.TextArea field='system_prompt' label={t('系统提示词')} placeholder={t('输入系统提示词，用户的系统提示词将优先于此设置')} onChange={(value) => handleChannelSettingsChange('system_prompt', value)} autosize showClear extraText={t('用户优先：如果用户在请求中指定了系统提示词，将优先使用用户的设置')} />
                   <Form.Switch field='system_prompt_override' label={t('系统提示词拼接')} checkedText={t('开')} uncheckedText={t('关')} onChange={(value) => handleChannelSettingsChange('system_prompt_override', value)} extraText={t('如果用户请求中包含系统提示词，则使用此设置拼接到用户的系统提示词前面')} />
@@ -2750,6 +2798,43 @@ const EditChannelModal = (props) => {
                               ? t('API Key 模式下不支持批量创建')
                               : t('JSON 模式支持手动输入或上传服务账号 JSON')
                           }
+                        />
+                      )}
+                      {inputs.type === 41 &&
+                        inputs.vertex_key_type === 'api_key' && (
+                          <Form.Input
+                            field='vertex_project_id'
+                            label={t('Vertex Project ID (optional)')}
+                            placeholder={t('Leave blank for express-mode API keys')}
+                            style={{ width: '100%' }}
+                            value={inputs.vertex_project_id || ''}
+                            onChange={(value) =>
+                              handleChannelOtherSettingsChange(
+                                'vertex_project_id',
+                                value,
+                              )
+                            }
+                          />
+                        )}
+                      {inputs.type === 41 && (
+                        <Form.Select
+                          field='vertex_api_version'
+                          label={t('Vertex API version')}
+                          optionList={[
+                            { label: 'v1', value: 'v1' },
+                            { label: 'v1beta1', value: 'v1beta1' },
+                          ]}
+                          style={{ width: '100%' }}
+                          value={inputs.vertex_api_version || 'v1'}
+                          onChange={(value) =>
+                            handleChannelOtherSettingsChange(
+                              'vertex_api_version',
+                              value,
+                            )
+                          }
+                          extraText={t(
+                            'v1beta1 enables preview features for Gemini and Imagen models',
+                          )}
                         />
                       )}
                       {batch ? (
