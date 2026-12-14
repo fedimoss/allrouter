@@ -184,6 +184,8 @@ const PricingPage = () => {
         vendorsMap={pricingData.vendorsMap}
         endpointMap={pricingData.endpointMap}
         autoGroups={pricingData.autoGroups}
+        subscriptionOffers={pricingData.subscriptionOffers}
+        selectedGroup={pricingData.selectedGroup}
         t={pricingData.t}
       />
     </div>

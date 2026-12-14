@@ -129,6 +129,7 @@ const PricingCardView = ({
   tokenUnit,
   displayPrice,
   showRatio,
+  subscriptionOffers = [],
   t,
   selectedRowKeys = [],
   setSelectedRowKeys,
@@ -236,6 +237,7 @@ const PricingCardView = ({
             displayPrice,
             currency,
             quotaDisplayType: siteDisplayType,
+            subscriptionOffers,
           });
           const priceItems = buildPrimaryPriceItems(priceData, t, siteDisplayType);
           const priceBoardItems = [...priceItems, { key: 'detail', label: t('详情'), isAction: true }];

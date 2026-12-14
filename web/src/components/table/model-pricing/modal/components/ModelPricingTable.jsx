@@ -24,10 +24,90 @@ import {
   calculateModelPrice,
   getModelPriceItems,
   parseTierTimeWindows,
+  parseTiersFromExpr,
 } from '../../../../../helpers';
 import DynamicPricingBreakdown from './DynamicPricingBreakdown';
 
 const { Text } = Typography;
+
+const renderSubscriptionPriceSummary = (line, t) => {
+  if (!line) return '-';
+  if (line.unlimited) return t('不限量');
+  if (line.kind === 'token') {
+    const suffix = ` / 1${line.unitLabel || 'M'} Tokens`;
+    return (
+      <div className='space-y-1'>
+        <div>
+          <div className='font-semibold text-orange-600'>
+            {t('输入价格')} {line.inputPrice}
+          </div>
+          <div className='text-xs text-gray-500'>{suffix}</div>
+        </div>
+        {line.completionPrice ? (
+          <div>
+            <div className='font-semibold text-orange-600'>
+              {t('补全价格')} {line.completionPrice}
+            </div>
+            <div className='text-xs text-gray-500'>{suffix}</div>
+          </div>
+        ) : null}
+      </div>
+    );
+  }
+  if (line.kind === 'call') {
+    return (
+      <div>
+        <div className='font-semibold text-orange-600'>
+          {t('模型价格')} {line.callPrice}
+        </div>
+        <div className='text-xs text-gray-500'> / {t('次')}</div>
+      </div>
+    );
+  }
+  if (line.kind === 'second') {
+    return (
+      <div className='space-y-1'>
+        {(line.resolutionPrices || []).map((item) => (
+          <div key={item.resolution}>
+            <div className='font-semibold text-orange-600'>
+              {item.resolution} {item.price}
+            </div>
+            <div className='text-xs text-gray-500'> / {t('秒')}</div>
+          </div>
+        ))}
+      </div>
+    );
+  }
+  if (line.kind === 'dynamic') {
+    // 阶梯模型没有单一的「输入 $/1M」。系数来自后端 SubscriptionPlanPriceFactor。
+    // 这里不重算系数，只把每个档位的展示价再乘这个系数，画成分档价格表。
+    const tiers = parseTiersFromExpr(line.billingExpr || '');
+    // 表达式解析不出档位时，退回显示系数，避免编一个假的单价。
+    if (!tiers.length) {
+      const factor = Number(line.factor);
+      const text = Number.isFinite(factor)
+        ? factor.toFixed(Math.abs(factor) >= 1 ? 2 : 4).replace(/\.?0+$/, '')
+        : '-';
+      return t('约 ×{{factor}}', { factor: text });
+    }
+    // usedGroupRatio 是这一行分组（含升级分组）的倍率，billingExpr 里的进货折扣和加价已经由展示逻辑处理。
+    // 月卡价 = 档位展示价 × 分组倍率 × 套餐系数。不限量的行不会进到这里。
+    const ratio = Number(line.usedGroupRatio);
+    const factor = Number(line.factor);
+    return (
+      <DynamicPricingBreakdown
+        billingExpr={line.billingExpr}
+        priceMultiplier={
+          (Number.isFinite(ratio) ? ratio : 1) *
+          (Number.isFinite(factor) ? factor : 1)
+        }
+        tiersOnly
+        t={t}
+      />
+    );
+  }
+  return '-';
+};
 
 const WEEKDAY_NAME_KEYS = [
   '周日',
@@ -136,6 +216,8 @@ const ModelPricingTable = ({
   showRatio,
   usableGroup,
   autoGroups = [],
+  subscriptionOffers = [],
+  selectedGroup = 'all',
   t,
 }) => {
   const modelEnableGroups = Array.isArray(modelData?.enable_groups)
@@ -328,7 +410,51 @@ const ModelPricingTable = ({
     );
   };
 
+  const subscriptionPrices = (
+    modelData
+      ? calculateModelPrice({
+          record: modelData,
+          selectedGroup,
+          groupRatio,
+          tokenUnit,
+          displayPrice,
+          currency,
+          quotaDisplayType: siteDisplayType,
+          subscriptionOffers,
+        }).subscriptionPrices
+      : []
+  ) || [];
+
+  // 套餐固定在左侧且不换行。价格摘要占剩余宽度，里面的分档表超出时只在这一列横向滚动。
+  // 升级分组不再单独成列：有 upgrade_group 的套餐，价格本身就按该分组重算过了。
+  const subscriptionColumns = [
+    {
+      title: <span style={{ whiteSpace: 'nowrap' }}>{t('套餐')}</span>,
+      dataIndex: 'title',
+      width: 160,
+      // 套餐名在行高较高（阶梯模型有多行档位）时纵向居中，和右侧价格块对齐。
+      onCell: () => ({ style: { whiteSpace: 'nowrap', verticalAlign: 'middle' } }),
+      render: (text) => (
+        <Tag color='white' size='small' shape='circle'>
+          {text}
+        </Tag>
+      ),
+    },
+    {
+      title: <span style={{ whiteSpace: 'nowrap' }}>{t('价格摘要')}</span>,
+      // maxWidth: 0 让这一列吃掉剩余宽度，而不是被里面的分档表撑开到表格外面。
+      onCell: () => ({ style: { verticalAlign: 'top', width: '100%', maxWidth: 0 } }),
+      render: (_, line) => (
+        // 宽度锁在这一列里。分档表自己带 scroll.x，超出时只出现这一列的横向滚动条。
+        <div style={{ width: '100%', maxWidth: '100%' }}>
+          {renderSubscriptionPriceSummary(line, t)}
+        </div>
+      ),
+    },
+  ];
+
   return (
+    <>
     <Card className='!rounded-2xl shadow-sm border-0'>
       <div className='flex items-center mb-4'>
         <Avatar size='small' color='orange' className='mr-2 shadow-md'>
@@ -358,6 +484,33 @@ const ModelPricingTable = ({
       )}
       {renderGroupPriceTable()}
     </Card>
+    {subscriptionPrices.length > 0 && (
+      <Card className='!rounded-2xl shadow-sm border-0 !mt-4'>
+        <div className='flex items-center mb-4'>
+          <Avatar size='small' color='teal' className='mr-2 shadow-md'>
+            <IconCoinMoneyStroked size={16} />
+          </Avatar>
+          <div>
+            <Text className='text-lg font-medium'>{t('月卡价格')}</Text>
+            <div className='text-xs text-gray-600'>
+              {t('购买订阅后，按可消耗额度折算的价格')}
+            </div>
+          </div>
+        </div>
+        <Table
+          dataSource={subscriptionPrices.map((line) => ({
+            ...line,
+            key: line.id ?? line.title,
+          }))}
+          columns={subscriptionColumns}
+          pagination={false}
+          size='small'
+          bordered={false}
+          className='!rounded-lg subscription-month-table'
+        />
+      </Card>
+    )}
+    </>
   );
 };
 

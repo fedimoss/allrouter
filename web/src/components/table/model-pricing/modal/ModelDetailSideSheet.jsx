@@ -44,6 +44,8 @@ const ModelDetailSideSheet = ({
   vendorsMap,
   endpointMap,
   autoGroups,
+  subscriptionOffers = [],
+  selectedGroup = 'all',
   t,
 }) => {
   const isMobile = useIsMobile();
@@ -116,6 +118,8 @@ const ModelDetailSideSheet = ({
               showRatio={showRatio}
               usableGroup={usableGroup}
               autoGroups={autoGroups}
+              subscriptionOffers={subscriptionOffers}
+              selectedGroup={selectedGroup}
               t={t}
             />
           </>
