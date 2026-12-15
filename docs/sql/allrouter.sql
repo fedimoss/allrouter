@@ -2980,6 +2980,8 @@ CREATE TABLE subscription_plans (
     id bigint NOT NULL,
     title character varying(128) NOT NULL,
     subtitle character varying(255) DEFAULT ''::character varying,
+    chip_bg_color character varying(32) DEFAULT ''::character varying NOT NULL,
+    chip_text_color character varying(32) DEFAULT ''::character varying NOT NULL,
     price_amount numeric(12,6) DEFAULT 0.000000 NOT NULL,
     currency character varying(8) DEFAULT 'USD'::character varying NOT NULL,
     duration_unit character varying(16) DEFAULT 'month'::character varying NOT NULL,

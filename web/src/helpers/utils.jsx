@@ -857,6 +857,21 @@ function formatSubscriptionTokenPrice(priceUSD, { tokenUnit, displayPrice, curre
   };
 }
 
+// 月卡胶囊上的折扣：系数 = 套餐售价 / 有效期可消耗额度美元面值（后端 SubscriptionPlanPriceFactor 算好）。
+// 折数 = 系数 × 10：0.8 -> 8折，0.3332 -> 3.3折。不限量没有单价，显示「不限量」。
+// 免费套餐显示「免费」；系数 >= 1（没有折扣）显示「无折扣」。
+export function formatSubscriptionDiscount(line, t) {
+  if (!line) return '';
+  if (line.unlimited) return t('不限量');
+  const factor = Number(line.factor);
+  if (!Number.isFinite(factor)) return '';
+  if (factor <= 0) return t('免费');
+  if (factor >= 1) return t('无折扣');
+  const discount = Number((factor * 10).toFixed(1));
+  if (!Number.isFinite(discount) || discount >= 10) return t('无折扣');
+  return t('{{discount}}折', { discount: String(discount) });
+}
+
 // 把后端算好的套餐系数套到「这一行已经算完的展示价」上。
 // 系数公式在 model/subscription_price.go 的 SubscriptionPlanPriceFactor，前端不重算窗口。
 // 月卡价 = 展示价 × factor。分组倍率、分站加价都在 priced 里，这里只乘系数。
@@ -866,6 +881,9 @@ function buildSubscriptionPriceLine(offer, priced, groupLabel, formatCtx) {
   const line = {
     id: offer.id,
     title: offer.title || '',
+    subtitle: offer.subtitle || '',
+    chipBgColor: offer.chip_bg_color || '',
+    chipTextColor: offer.chip_text_color || '',
     unlimited,
     groupLabel: groupLabel || '',
     factor: Number.isFinite(factor) ? factor : null,

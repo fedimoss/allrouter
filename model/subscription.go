@@ -471,6 +471,10 @@ type SubscriptionPlan struct {
 	Title    string `json:"title" gorm:"type:varchar(128);not null"`
 	Subtitle string `json:"subtitle" gorm:"type:varchar(255);default:''"`
 
+	// 广场月卡胶囊的底色和字体颜色。空字符串表示沿用默认样式。
+	ChipBgColor   string `json:"chip_bg_color" gorm:"type:varchar(32);not null;default:''"`
+	ChipTextColor string `json:"chip_text_color" gorm:"type:varchar(32);not null;default:''"`
+
 	// Display money amount (follow existing code style: float64 for money)
 	PriceAmount float64 `json:"price_amount" gorm:"type:decimal(12,6);not null;default:0"`
 	Currency    string  `json:"currency" gorm:"type:varchar(8);not null;default:'USD'"`

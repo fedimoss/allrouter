@@ -39,6 +39,7 @@ import {
   calculateModelPrice,
   formatPriceInfo,
   formatDynamicPriceCompactSummary,
+  formatSubscriptionDiscount,
   getLobeHubIcon,
 } from '../../../../../helpers';
 import PricingCardSkeleton from './PricingCardSkeleton';
@@ -328,6 +329,54 @@ const PricingCardView = ({
                     {getModelIcon(model)}
                     <div className='pricing-market-desktop-card-title-wrap'>
                       <h3>{model.model_name}</h3>
+                      {/* 每个适用订阅套餐一个胶囊：套餐名 + 折扣（系数 × 10 折）。 */}
+                      {Array.isArray(priceData.subscriptionPrices) && priceData.subscriptionPrices.length > 0 && (
+                        <div className='pricing-market-route-chips'>
+                          {priceData.subscriptionPrices.map((line) => {
+                            const discount = formatSubscriptionDiscount(line, t);
+                            const chipStyle = {};
+                            // 配置了底色/字体颜色时覆盖默认渐变，套餐名、圆点、折扣共用字体颜色。
+                            if (line.chipBgColor) {
+                              chipStyle.background = line.chipBgColor;
+                              chipStyle['--chip-bg-color'] = line.chipBgColor;
+                            }
+                            if (line.chipTextColor) {
+                              chipStyle.color = line.chipTextColor;
+                            }
+                            const chip = (
+                              <button
+                                type='button'
+                                className={`pricing-market-route-chip${line.chipBgColor ? ' has-custom-bg' : ''}${line.chipTextColor ? ' has-custom-text' : ''}`}
+                                style={chipStyle}
+                                onClick={(e) => {
+                                  e.stopPropagation();
+                                  handleOpenModelDetail(model);
+                                }}
+                              >
+                                <span className='pricing-market-route-chip-supplier'>{line.title}</span>
+                                <span className='pricing-market-route-chip-dot'>.</span>
+                                <span className='pricing-market-route-chip-suffix'>{discount}</span>
+                              </button>
+                            );
+                            // 悬停展示套餐副标题（多行）。副标题为空时不包 Tooltip，避免空提示。
+                            return line.subtitle ? (
+                              <Tooltip
+                                key={line.id ?? line.title}
+                                position='top'
+                                content={
+                                  <div style={{ whiteSpace: 'pre-line', maxWidth: 280 }}>
+                                    {line.subtitle}
+                                  </div>
+                                }
+                              >
+                                {chip}
+                              </Tooltip>
+                            ) : (
+                              <React.Fragment key={line.id ?? line.title}>{chip}</React.Fragment>
+                            );
+                          })}
+                        </div>
+                      )}
                       <div className='pricing-market-desktop-card-meta'>
                         {/* <span>Context: {estimateContext(model.model_name)}</span> */}
                         <span>{estimateChannelCount(model, usableGroup)} {t('个渠道')}</span>

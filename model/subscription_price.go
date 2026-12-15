@@ -13,6 +13,9 @@ import (
 type SubscriptionPriceOffer struct {
 	ID                int      `json:"id"`
 	Title             string   `json:"title"`
+	Subtitle          string   `json:"subtitle"` // 套餐副标题，广场胶囊悬停时展示
+	ChipBgColor       string   `json:"chip_bg_color"`
+	ChipTextColor     string   `json:"chip_text_color"`
 	SortOrder         int      `json:"sort_order"`
 	Factor            float64  `json:"factor"`                        // 无量纲系数，见 SubscriptionPlanPriceFactor
 	Unlimited         bool     `json:"unlimited"`                     // true 时没有单价，前端写「不限量」
@@ -227,13 +230,16 @@ func BuildSubscriptionPriceOffers(plans []SubscriptionPlan) []SubscriptionPriceO
 			limits = []string{}
 		}
 		offers = append(offers, SubscriptionPriceOffer{
-			ID:           plan.Id,
-			Title:        plan.Title,
-			SortOrder:    plan.SortOrder,
-			Factor:       factor,
-			Unlimited:    unlimited,
-			ModelLimits:  limits,
-			UpgradeGroup: strings.TrimSpace(plan.UpgradeGroup),
+			ID:            plan.Id,
+			Title:         plan.Title,
+			Subtitle:      plan.Subtitle,
+			ChipBgColor:   strings.TrimSpace(plan.ChipBgColor),
+			ChipTextColor: strings.TrimSpace(plan.ChipTextColor),
+			SortOrder:     plan.SortOrder,
+			Factor:        factor,
+			Unlimited:     unlimited,
+			ModelLimits:   limits,
+			UpgradeGroup:  strings.TrimSpace(plan.UpgradeGroup),
 		})
 	}
 	return offers

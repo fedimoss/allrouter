@@ -19,6 +19,8 @@ type subscriptionPlanSchema struct {
 	ProviderId              int     `gorm:"type:int;not null;default:0;index;index:idx_subscription_plan_purchase_group,priority:1"`
 	Title                   string  `gorm:"type:varchar(128);not null"`
 	Subtitle                string  `gorm:"type:varchar(255);default:''"`
+	ChipBgColor             string  `gorm:"type:varchar(32);not null;default:''"`
+	ChipTextColor           string  `gorm:"type:varchar(32);not null;default:''"`
 	PriceAmount             float64 `gorm:"type:decimal(10,6);not null;default:0"`
 	Currency                string  `gorm:"type:varchar(8);not null;default:'USD'"`
 	DurationUnit            string  `gorm:"type:varchar(16);not null;default:'month'"`

@@ -142,6 +142,23 @@ const isPositiveInteger = (value) =>
 const isNonNegativeInteger = (value) =>
   Number.isFinite(value) && Number.isSafeInteger(value) && value >= 0;
 
+// 月卡胶囊颜色：允许手动输入 #RGB / #RRGGBB / #RRGGBBAA；空字符串表示默认样式。
+const CHIP_COLOR_PATTERN = /^#(?:[0-9a-fA-F]{3}|[0-9a-fA-F]{6}|[0-9a-fA-F]{8})$/;
+
+// 原生颜色选择器只接受 #RRGGBB，手动输入不合法时回退到默认颜色。
+const getChipColorPickerValue = (value, fallback) => {
+  const color = String(value || '').trim();
+  if (/^#[0-9a-fA-F]{6}$/.test(color)) return color;
+  if (/^#[0-9a-fA-F]{3}$/.test(color)) {
+    return `#${color
+      .slice(1)
+      .split('')
+      .map((char) => char + char)
+      .join('')}`;
+  }
+  return fallback;
+};
+
 const genericQuotaWindowModes = new Set([
   'generic',
   '5h',
@@ -586,6 +603,8 @@ const AddEditSubscriptionModal = ({
   const getInitValues = () => ({
     title: '',
     subtitle: '',
+    chip_bg_color: '',
+    chip_text_color: '',
     price_amount: 0,
     currency: 'USD',
     duration_unit: 'month',
@@ -621,6 +640,8 @@ const AddEditSubscriptionModal = ({
       ...base,
       title: p.title || '',
       subtitle: p.subtitle || '',
+      chip_bg_color: p.chip_bg_color || '',
+      chip_text_color: p.chip_text_color || '',
       price_amount: Number(p.price_amount || 0),
       currency: 'USD',
       duration_unit: p.duration_unit || 'month',
@@ -749,6 +770,13 @@ const AddEditSubscriptionModal = ({
       showError(t('套餐标题不能为空'));
       return;
     }
+    for (const field of ['chip_bg_color', 'chip_text_color']) {
+      const color = String(values[field] || '').trim();
+      if (color && !CHIP_COLOR_PATTERN.test(color)) {
+        showError(t('胶囊颜色仅支持 #RGB、#RRGGBB 或 #RRGGBBAA'));
+        return;
+      }
+    }
 
     let normalizedQuotaWindows = [];
     if (values.quota_window_mode === 'generic') {
@@ -843,6 +871,8 @@ const AddEditSubscriptionModal = ({
           ...values,
           price_amount: Number(values.price_amount || 0),
           currency: 'USD',
+          chip_bg_color: String(values.chip_bg_color || '').trim(),
+          chip_text_color: String(values.chip_text_color || '').trim(),
           // Keep the duration value canonical even for custom plans.  The
           // backend validates explicit zero values instead of silently
           // defaulting them, while custom duration is carried by
@@ -1036,6 +1066,78 @@ const AddEditSubscriptionModal = ({
                         placeholder={t('例如：适合轻度使用')}
                         showClear
                       />
+                    </Col>
+
+                    <Col span={12}>
+                      <div className='flex items-end gap-2'>
+                        <input
+                          aria-label={t('选择胶囊底色')}
+                          type='color'
+                          value={getChipColorPickerValue(
+                            values.chip_bg_color,
+                            '#ecfccb',
+                          )}
+                          onChange={(event) =>
+                            formApiRef.current?.setValue(
+                              'chip_bg_color',
+                              event.target.value,
+                            )
+                          }
+                          style={{
+                            width: 30,
+                            height: 32,
+                            padding: 0,
+                            border: 0,
+                            background: 'transparent',
+                            cursor: 'pointer',
+                            marginBottom: 12,
+                          }}
+                        />
+                        <div className='flex-1'>
+                          <Form.Input
+                            field='chip_bg_color'
+                            label={t('胶囊底色')}
+                            placeholder={t('例如：#ecfccb，留空使用默认')}
+                            showClear
+                          />
+                        </div>
+                      </div>
+                    </Col>
+
+                    <Col span={12}>
+                      <div className='flex items-end gap-2'>
+                        <input
+                          aria-label={t('选择胶囊字体颜色')}
+                          type='color'
+                          value={getChipColorPickerValue(
+                            values.chip_text_color,
+                            '#4d7c0f',
+                          )}
+                          onChange={(event) =>
+                            formApiRef.current?.setValue(
+                              'chip_text_color',
+                              event.target.value,
+                            )
+                          }
+                          style={{
+                            width: 30,
+                            height: 32,
+                            padding: 0,
+                            border: 0,
+                            background: 'transparent',
+                            cursor: 'pointer',
+                            marginBottom: 12,
+                          }}
+                        />
+                        <div className='flex-1'>
+                          <Form.Input
+                            field='chip_text_color'
+                            label={t('胶囊字体颜色')}
+                            placeholder={t('例如：#4d7c0f，留空使用默认')}
+                            showClear
+                          />
+                        </div>
+                      </div>
                     </Col>
 
                     <Col span={12}>

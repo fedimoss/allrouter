@@ -822,6 +822,94 @@
   font-size: 13px;
 }
 
+/* 模型卡片上的月卡套餐胶囊：套餐名 + 折扣，样式取自参考站点。
+   多套餐换行显示；套餐名过长省略号，折扣不收缩。 */
+.pricing-market-route-chips {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  margin-top: 8px;
+  min-width: 0;
+}
+
+.pricing-market-route-chip {
+  height: 23px;
+  max-width: 168px;
+  min-width: 0;
+  border: none;
+  border-radius: 999px;
+  padding: 0 9px;
+  display: inline-flex;
+  align-items: center;
+  gap: 0.25rem;
+  overflow: hidden;
+  background: linear-gradient(135deg, #ecfccb, #e0f2fe);
+  color: #4d7c0f;
+  font-family: inherit;
+  font-size: 12px;
+  font-weight: 800;
+  line-height: 23px;
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.pricing-market-route-chip:hover {
+  background: linear-gradient(135deg, #d9f99d, #bae6fd);
+}
+
+.pricing-market-route-chip-supplier,
+.pricing-market-route-chip-suffix {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.pricing-market-route-chip-supplier {
+  color: #4d7c0f;
+}
+
+.pricing-market-route-chip-dot {
+  flex-shrink: 0;
+  color: var(--semi-color-text-3);
+}
+
+.pricing-market-route-chip-suffix {
+  flex-shrink: 0;
+  color: #0369a1;
+}
+
+html.dark .pricing-market-route-chip:hover {
+  background: linear-gradient(
+    135deg,
+    rgba(132, 204, 22, 0.22),
+    rgba(14, 165, 233, 0.2)
+  );
+}
+
+html.dark
+  .pricing-market-route-chip:hover
+  .pricing-market-route-chip-supplier {
+  color: #d9f99d;
+}
+
+html.dark .pricing-market-route-chip:hover .pricing-market-route-chip-suffix {
+  color: #bae6fd;
+}
+
+/* 套餐配置了颜色时，保留内联背景/字体色，避免悬停样式覆盖。 */
+.pricing-market-route-chip.has-custom-bg:hover {
+  background: var(--chip-bg-color, linear-gradient(135deg, #ecfccb, #e0f2fe));
+}
+
+.pricing-market-route-chip.has-custom-text .pricing-market-route-chip-supplier,
+.pricing-market-route-chip.has-custom-text .pricing-market-route-chip-dot,
+.pricing-market-route-chip.has-custom-text .pricing-market-route-chip-suffix,
+html.dark .pricing-market-route-chip.has-custom-text:hover .pricing-market-route-chip-supplier,
+html.dark .pricing-market-route-chip.has-custom-text:hover .pricing-market-route-chip-suffix {
+  color: inherit;
+}
+
 .pricing-market-desktop-card-actions {
   display: flex;
   align-items: center;

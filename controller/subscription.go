@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"regexp"
 	"strconv"
 	"strings"
 
@@ -350,6 +351,8 @@ func ProviderUpdateSubscriptionPlan(c *gin.Context) {
 		"provider_id":                provider.Id,
 		"title":                      req.Plan.Title,
 		"subtitle":                   req.Plan.Subtitle,
+		"chip_bg_color":              req.Plan.ChipBgColor,
+		"chip_text_color":            req.Plan.ChipTextColor,
 		"price_amount":               req.Plan.PriceAmount,
 		"currency":                   req.Plan.Currency,
 		"duration_unit":              req.Plan.DurationUnit,
@@ -505,6 +508,24 @@ type adminUpsertSubscriptionPlanPresence struct {
 
 type adminUpsertSubscriptionPlanRawRequest struct {
 	Plan map[string]json.RawMessage `json:"plan"`
+}
+
+// 广场月卡胶囊颜色：允许 #RGB / #RRGGBB / #RRGGBBAA，空字符串表示默认样式。
+var subscriptionChipColorPattern = regexp.MustCompile(`^#(?:[0-9a-fA-F]{3}|[0-9a-fA-F]{6}|[0-9a-fA-F]{8})$`)
+
+// normalizeSubscriptionChipColors 统一清理颜色字段，避免把非法值写进库后被直接拼到 style。
+func normalizeSubscriptionChipColors(plan *model.SubscriptionPlan) error {
+	if plan == nil {
+		return nil
+	}
+	plan.ChipBgColor = strings.TrimSpace(plan.ChipBgColor)
+	plan.ChipTextColor = strings.TrimSpace(plan.ChipTextColor)
+	for _, color := range []string{plan.ChipBgColor, plan.ChipTextColor} {
+		if color != "" && !subscriptionChipColorPattern.MatchString(color) {
+			return fmt.Errorf("胶囊颜色仅支持 #RGB、#RRGGBB 或 #RRGGBBAA")
+		}
+	}
+	return nil
 }
 
 // bindAdminUpsertSubscriptionPlanRequest 绑定套餐增改请求，同时记录关键字段是否"显式存在"。
@@ -977,6 +998,10 @@ func normalizeSubscriptionPlanFields(c *gin.Context, plan *model.SubscriptionPla
 		common.ApiErrorMsg(c, "套餐标题不能为空")
 		return false
 	}
+	if err := normalizeSubscriptionChipColors(plan); err != nil {
+		common.ApiErrorMsg(c, err.Error())
+		return false
+	}
 	if plan.PriceAmount < 0 {
 		common.ApiErrorMsg(c, "价格不能为负数")
 		return false
@@ -1062,6 +1087,10 @@ func AdminCreateSubscriptionPlan(c *gin.Context) {
 	}
 	if strings.TrimSpace(req.Plan.Title) == "" {
 		common.ApiErrorMsg(c, "套餐标题不能为空")
+		return
+	}
+	if err := normalizeSubscriptionChipColors(&req.Plan); err != nil {
+		common.ApiErrorMsg(c, err.Error())
 		return
 	}
 	if req.Plan.PriceAmount < 0 {
@@ -1188,6 +1217,10 @@ func AdminUpdateSubscriptionPlan(c *gin.Context) {
 		common.ApiErrorMsg(c, "套餐标题不能为空")
 		return
 	}
+	if err := normalizeSubscriptionChipColors(&req.Plan); err != nil {
+		common.ApiErrorMsg(c, err.Error())
+		return
+	}
 	if req.Plan.PriceAmount < 0 {
 		common.ApiErrorMsg(c, "价格不能为负数")
 		return
@@ -1289,6 +1322,8 @@ func AdminUpdateSubscriptionPlan(c *gin.Context) {
 			"provider_id":                req.Plan.ProviderId,
 			"title":                      req.Plan.Title,
 			"subtitle":                   req.Plan.Subtitle,
+			"chip_bg_color":              req.Plan.ChipBgColor,
+			"chip_text_color":            req.Plan.ChipTextColor,
 			"price_amount":               req.Plan.PriceAmount,
 			"currency":                   req.Plan.Currency,
 			"duration_unit":              req.Plan.DurationUnit,
