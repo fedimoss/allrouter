@@ -143,7 +143,8 @@ const isNonNegativeInteger = (value) =>
   Number.isFinite(value) && Number.isSafeInteger(value) && value >= 0;
 
 // 月卡胶囊颜色：允许手动输入 #RGB / #RRGGBB / #RRGGBBAA；空字符串表示默认样式。
-const CHIP_COLOR_PATTERN = /^#(?:[0-9a-fA-F]{3}|[0-9a-fA-F]{6}|[0-9a-fA-F]{8})$/;
+const CHIP_COLOR_PATTERN =
+  /^#(?:[0-9a-fA-F]{3}|[0-9a-fA-F]{6}|[0-9a-fA-F]{8})$/;
 
 // 原生颜色选择器只接受 #RRGGBB，手动输入不合法时回退到默认颜色。
 const getChipColorPickerValue = (value, fallback) => {
@@ -698,7 +699,10 @@ const AddEditSubscriptionModal = ({
   useEffect(() => {
     if (!visible) return;
     setGroupLoading(true);
-    API.get('/api/group')
+    const groupsApi = plansApi.includes('/provider/')
+      ? '/api/provider/subscription/groups'
+      : '/api/group';
+    API.get(groupsApi)
       .then((res) => {
         if (res.data?.success) {
           setGroupOptions(res.data?.data || []);

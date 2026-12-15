@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"math"
+	"sort"
 	"strconv"
 	"strings"
 	"sync"
@@ -13,6 +14,7 @@ import (
 	"github.com/QuantumNous/new-api/common"
 	"github.com/QuantumNous/new-api/logger"
 	"github.com/QuantumNous/new-api/pkg/cachex"
+	"github.com/QuantumNous/new-api/setting/ratio_setting"
 	"github.com/samber/hot"
 	"github.com/shopspring/decimal"
 	"gorm.io/gorm"
@@ -1084,6 +1086,28 @@ func ListProviderSubscriptionPlanGroupModels(providerID int, group string) ([]st
 			result = append(result, name)
 		}
 	}
+	return result, nil
+}
+
+// ListProviderSubscriptionPlanGroups returns the model groups that have at
+// least one enabled model available to the provider. The provider subscription
+// editor uses this instead of the main-site group administration endpoint.
+func ListProviderSubscriptionPlanGroups(providerID int) ([]string, error) {
+	groups := ratio_setting.GetGroupRatioCopy()
+	result := make([]string, 0, len(groups))
+	for group := range groups {
+		if group == "auto" {
+			continue
+		}
+		models, err := ListProviderSubscriptionPlanGroupModels(providerID, group)
+		if err != nil {
+			return nil, err
+		}
+		if len(models) > 0 {
+			result = append(result, group)
+		}
+	}
+	sort.Strings(result)
 	return result, nil
 }
 

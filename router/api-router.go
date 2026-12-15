@@ -504,6 +504,7 @@ func SetApiRouter(router *gin.Engine) {
 			// 服务商所有者管理其私有订阅套餐：模型候选列表、套餐增改、启停。
 			// 与 Admin 订阅接口并行，但 provider_id 被强制绑定到当前服务商，仅能操作自有套餐。
 			providerRoute.GET("/subscription/models", controller.ProviderListSubscriptionPlanModels)
+			providerRoute.GET("/subscription/groups", controller.ProviderListSubscriptionPlanGroups)
 			providerRoute.GET("/subscription/plan_group_models", controller.ListSubscriptionPlanGroupModels)
 			providerRoute.GET("/subscription/plans", controller.ProviderListSubscriptionPlans)
 			providerRoute.POST("/subscription/plans", controller.ProviderCreateSubscriptionPlan)

@@ -220,6 +220,21 @@ func ProviderListSubscriptionPlanModels(c *gin.Context) {
 	common.ApiSuccess(c, models)
 }
 
+// ProviderListSubscriptionPlanGroups returns groups that the current provider
+// can actually use when configuring a private subscription plan.
+func ProviderListSubscriptionPlanGroups(c *gin.Context) {
+	provider, _, ok := getPermittedProvider(c, "providerSubscription")
+	if !ok {
+		return
+	}
+	groups, err := model.ListProviderSubscriptionPlanGroups(provider.Id)
+	if err != nil {
+		common.ApiError(c, err)
+		return
+	}
+	common.ApiSuccess(c, groups)
+}
+
 func ListSubscriptionPlanGroupModels(c *gin.Context) {
 	group := strings.TrimSpace(c.Query("group"))
 	if group == "" {
