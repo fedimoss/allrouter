@@ -39,15 +39,8 @@ type pricingResponse struct {
 }
 
 type baseModelsResponse struct {
-	Success bool `json:"success"`
-	Data    struct {
-		Models []string `json:"models"`
-		Items  []struct {
-			ModelName   string `json:"model_name"`
-			BillingMode string `json:"billing_mode"`
-			BillingExpr string `json:"billing_expr"`
-		} `json:"items"`
-	} `json:"data"`
+	Success bool     `json:"success"`
+	Data    []string `json:"data"`
 }
 
 // setupModelStatusPricingTest 构造一个可见模型和一个仅模型广场隐藏的模型。
@@ -448,18 +441,12 @@ func TestModelStatusHiddenModelCanBeManuallyAddedToProvider(t *testing.T) {
 	var response baseModelsResponse
 	require.NoError(t, common.Unmarshal(recorder.Body.Bytes(), &response))
 	require.True(t, response.Success)
-	require.Contains(t, response.Data.Models, testHiddenModelName)
-	require.Contains(t, response.Data.Models, testVisibleModelName)
-
-	var hiddenPriceFound bool
-	for _, item := range response.Data.Items {
-		if item.ModelName == testHiddenModelName {
-			hiddenPriceFound = true
-			require.Equal(t, "tiered_expr", item.BillingMode)
-			require.NotEmpty(t, item.BillingExpr)
-		}
-	}
-	require.True(t, hiddenPriceFound)
+	require.Contains(t, response.Data, testHiddenModelName)
+	require.Contains(t, response.Data, testVisibleModelName)
+	// Even the legacy with_price query cannot return channel or cost metadata.
+	require.NotContains(t, recorder.Body.String(), "channel_id")
+	require.NotContains(t, recorder.Body.String(), "channel_name")
+	require.NotContains(t, recorder.Body.String(), "cost_price")
 
 	payload, err := common.Marshal(model.ProviderModelPricing{
 		ProviderId:      testProviderID,
