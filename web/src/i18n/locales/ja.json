@@ -5983,6 +5983,11 @@
     "请输入有效的电话号码": "有効な電話番号を入力してください",
     "问题描述不能超过 500 个字符": "問題の説明は500文字以内で入力してください",
     "业务场景与需求不能超过 500 个字符": "業務シーンと要件は500文字以内で入力してください",
-    "其他补充不能超过 200 个字符": "その他の補足は200文字以内で入力してください"
+    "其他补充不能超过 200 个字符": "その他の補足は200文字以内で入力してください",
+    "After choosing a group, select only models enabled for it. Calls also require an API key from that group.": "グループを選択すると、そのグループで有効なモデルのみ選択できます。呼び出しには同じグループの API キーが必要です。",
+    "Available for all groups": "すべてのグループで利用可能",
+    "Limited to the {{group}} group": "{{group}} グループ専用",
+    "Model group": "モデルグループ",
+    "No group restriction": "グループ制限なし"
   }
 }

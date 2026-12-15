@@ -717,7 +717,6 @@ func NewBillingSession(c *gin.Context, relayInfo *relaycommon.RelayInfo, preCons
 	if relayInfo == nil {
 		return nil, types.NewError(fmt.Errorf("relayInfo is nil"), types.ErrorCodeInvalidRequest, types.ErrOptionWithSkipRetry())
 	}
-
 	pref := common.NormalizeBillingPreference(relayInfo.UserSetting.BillingPreference)
 	walletPaidOnly := ratio_setting.ModelUsesPaidQuotaOnly(relayInfo.OriginModelName)
 
@@ -752,6 +751,38 @@ func NewBillingSession(c *gin.Context, relayInfo *relaycommon.RelayInfo, preCons
 	}
 
 	trySubscription := func() (*BillingSession, *types.NewAPIError) {
+		usingGroup := strings.TrimSpace(relayInfo.UsingGroup)
+		if usingGroup == "" {
+			usingGroup = strings.TrimSpace(relayInfo.UserGroup)
+		}
+		if relayInfo.UserId > 0 {
+			active, err := model.GetAllActiveUserSubscriptions(relayInfo.UserId, relayInfo.ProviderId)
+			if err != nil {
+				return nil, types.NewError(err, types.ErrorCodeQueryDataError, types.ErrOptionWithSkipRetry())
+			}
+			subscriptionModelName := relayInfo.OriginModelName
+			if publicName := common.GetContextKeyString(c, constant.ContextKeyProviderPublicModel); publicName != "" {
+				subscriptionModelName = publicName
+			}
+			mismatchedGroup := ""
+			matchedBoundPlan := false
+			for _, summary := range active {
+				if summary.Plan == nil || strings.TrimSpace(summary.Plan.ModelGroup) == "" || !summary.Plan.AllowsModel(subscriptionModelName) {
+					continue
+				}
+				planGroup := strings.TrimSpace(summary.Plan.ModelGroup)
+				if usingGroup == planGroup {
+					matchedBoundPlan = true
+				} else if mismatchedGroup == "" {
+					mismatchedGroup = planGroup
+				}
+			}
+			if mismatchedGroup != "" && !matchedBoundPlan {
+				return nil, types.NewErrorWithStatusCode(
+					fmt.Errorf("订阅绑定了 %s 分组，当前 API Key 使用的是 %s 分组，请使用对应分组的 API Key", mismatchedGroup, usingGroup),
+					types.ErrorCodeInvalidRequest, http.StatusForbidden, types.ErrOptionWithSkipRetry())
+			}
+		}
 		subConsume := int64(preConsumedQuota)
 		if subConsume <= 0 {
 			subConsume = 1
@@ -767,10 +798,11 @@ func NewBillingSession(c *gin.Context, relayInfo *relaycommon.RelayInfo, preCons
 		session := &BillingSession{
 			relayInfo: relayInfo,
 			funding: &SubscriptionFunding{
-				requestId: relayInfo.RequestId,
-				userId:    relayInfo.UserId,
-				modelName: subscriptionModelName,
-				amount:    subConsume,
+				requestId:  relayInfo.RequestId,
+				userId:     relayInfo.UserId,
+				modelName:  subscriptionModelName,
+				usingGroup: usingGroup,
+				amount:     subConsume,
 			},
 		}
 		// 必须传 subConsume 而非 preConsumedQuota，保证 SubscriptionFunding.amount、

@@ -492,6 +492,8 @@ type SubscriptionPlan struct {
 	// 非空时，PreConsumeUserSubscription 仅对列表中的模型扣费，其他模型跳过该订阅。
 	// 格式示例: "gpt-4,gpt-4o,claude-sonnet-5"
 	ModelLimits string `json:"model_limits" gorm:"type:text;default:''"`
+	// ModelGroup optionally binds this plan to one API key group.
+	ModelGroup string `json:"model_group" gorm:"type:varchar(64);not null;default:''"`
 
 	StripePriceId    string `json:"stripe_price_id" gorm:"type:varchar(128);default:''"`
 	StripePriceCnyId string `json:"stripe_price_cny_id" gorm:"type:varchar(128);default:''"`
@@ -1023,6 +1025,64 @@ func (p *SubscriptionPlan) AllowsModel(modelName string) bool {
 	return false
 }
 
+func SubscriptionPlanAllowsModelInGroup(group, modelName string) bool {
+	group = strings.TrimSpace(group)
+	modelName = strings.TrimSpace(modelName)
+	if group == "" {
+		return true
+	}
+	if modelName == "" {
+		return false
+	}
+	for _, enabledModel := range GetGroupEnabledModels(group) {
+		if enabledModel == modelName {
+			return true
+		}
+	}
+	return false
+}
+
+func SubscriptionPlanAllowsModelInProviderGroup(providerID int, group, modelName string) (bool, error) {
+	if providerID <= 0 {
+		return SubscriptionPlanAllowsModelInGroup(group, modelName), nil
+	}
+	groupModels := GetGroupEnabledModels(group)
+	if len(groupModels) == 0 {
+		return false, nil
+	}
+	var count int64
+	if err := DB.Model(&ProviderModelPricing{}).
+		Where("provider_id = ? AND public_model_name = ? AND enabled = ? AND base_model_name IN ?", providerID, modelName, true, groupModels).
+		Count(&count).Error; err != nil {
+		return false, err
+	}
+	return count > 0, nil
+}
+
+func ListProviderSubscriptionPlanGroupModels(providerID int, group string) ([]string, error) {
+	if providerID <= 0 {
+		return GetGroupEnabledModels(group), nil
+	}
+	groupModels := GetGroupEnabledModels(group)
+	if len(groupModels) == 0 {
+		return []string{}, nil
+	}
+	var models []ProviderModelPricing
+	if err := DB.Select("public_model_name").
+		Where("provider_id = ? AND enabled = ? AND base_model_name IN ?", providerID, true, groupModels).
+		Order("public_model_name asc").Find(&models).Error; err != nil {
+		return nil, err
+	}
+	result := make([]string, 0, len(models))
+	for _, item := range models {
+		name := strings.TrimSpace(item.PublicModelName)
+		if name != "" {
+			result = append(result, name)
+		}
+	}
+	return result, nil
+}
+
 // Subscription order (payment -> webhook -> create UserSubscription)
 type SubscriptionOrder struct {
 	Id              int     `json:"id"`
@@ -1410,6 +1470,7 @@ type UserSubscription struct {
 	QuotaWindowsSnapshot            SubscriptionQuotaWindowList `json:"quota_windows_snapshot,omitempty" gorm:"type:text"`
 	PlanPolicySnapshotVersion       int                         `json:"plan_policy_snapshot_version" gorm:"type:int;not null;default:0"`
 	ModelLimitsSnapshot             string                      `json:"model_limits_snapshot,omitempty" gorm:"type:text"`
+	ModelGroupSnapshot              string                      `json:"model_group_snapshot,omitempty" gorm:"type:varchar(64);not null;default:''"`
 	PlanTitleSnapshot               string                      `json:"plan_title_snapshot,omitempty" gorm:"type:varchar(255);default:''"`
 
 	// Derived usage fields are populated for API responses and are not stored.
@@ -2716,6 +2777,7 @@ func getSubscriptionPlanOrSnapshotTx(tx *gorm.DB, sub *UserSubscription) (*Subsc
 			snapshotPlan := *plan
 			snapshotPlan.ProviderId = sub.ProviderId
 			snapshotPlan.ModelLimits = sub.ModelLimitsSnapshot
+			snapshotPlan.ModelGroup = sub.ModelGroupSnapshot
 			// The policy snapshot also carries the title shown to the customer at
 			// purchase time.  Keep it stable when an administrator edits the
 			// catalog row after issuance; this is especially important for billing
@@ -2755,6 +2817,7 @@ func subscriptionPlanSnapshotFallback(sub *UserSubscription) *SubscriptionPlan {
 		Subtitle: "原套餐已删除（按已发行策略继续生效）",
 		Enabled:  true, AllowPurchase: 0,
 		ModelLimits: sub.ModelLimitsSnapshot,
+		ModelGroup:  sub.ModelGroupSnapshot,
 		TotalAmount: sub.AmountTotal, QuotaWindowMode: mode,
 		FiveHourAmount: sub.FiveHourAmount, FiveHourWindowSeconds: sub.FiveHourWindowSeconds,
 		WeeklyAmount: sub.WeeklyAmount, QuotaWindows: NormalizeQuotaWindowList(sub.QuotaWindowsSnapshot),
@@ -2781,6 +2844,7 @@ func subscriptionPlanForSummary(plan *SubscriptionPlan, sub *UserSubscription) *
 	// ModelLimitsSnapshot is authoritative even when it is intentionally empty
 	// (an empty snapshot means the issued subscription allowed every model).
 	snapshot.ModelLimits = sub.ModelLimitsSnapshot
+	snapshot.ModelGroup = sub.ModelGroupSnapshot
 	mode := strings.TrimSpace(sub.QuotaWindowMode)
 	if mode == "" {
 		mode = strings.TrimSpace(sub.QuotaWindowModeSnapshot)
@@ -3280,6 +3344,7 @@ func createUserSubscriptionFromPlanTxWithSnapshot(tx *gorm.DB, userId int, plan 
 		QuotaWindowsSnapshot:            NormalizeQuotaWindowList(plan.QuotaWindows),
 		PlanPolicySnapshotVersion:       1,
 		ModelLimitsSnapshot:             plan.ModelLimits,
+		ModelGroupSnapshot:              plan.ModelGroup,
 		PlanTitleSnapshot:               plan.Title,
 		StartTime:                       now.Unix(),
 		EndTime:                         endUnix,
@@ -4667,7 +4732,7 @@ func populateIdempotentPreConsumeResultTx(tx *gorm.DB, result *SubscriptionPreCo
 //  6. 创建 SubscriptionPreConsumeRecord 幂等记录并更新 AmountUsed。
 //
 // 返回值 SubscriptionPreConsumeResult 包含扣费前后的状态快照，供 SettleBilling 使用。
-func PreConsumeUserSubscription(requestId string, userId int, modelName string, quotaType int, amount int64) (*SubscriptionPreConsumeResult, error) {
+func PreConsumeUserSubscription(requestId string, userId int, modelName string, quotaType int, amount int64, usingGroups ...string) (*SubscriptionPreConsumeResult, error) {
 	if userId <= 0 {
 		return nil, errors.New("invalid userId")
 	}
@@ -4678,6 +4743,10 @@ func PreConsumeUserSubscription(requestId string, userId int, modelName string, 
 		return nil, errors.New("amount must be > 0")
 	}
 	modelName = strings.TrimSpace(modelName)
+	usingGroup := ""
+	if len(usingGroups) > 0 {
+		usingGroup = strings.TrimSpace(usingGroups[0])
+	}
 	now := GetDBTimestamp()
 	result := &SubscriptionPreConsumeResult{}
 
@@ -4726,7 +4795,8 @@ func PreConsumeUserSubscription(requestId string, userId int, modelName string, 
 			if err != nil {
 				return err
 			}
-			if plan == nil || plan.ProviderId != sub.ProviderId || !plan.AllowsModel(modelName) {
+			if plan == nil || plan.ProviderId != sub.ProviderId || !plan.AllowsModel(modelName) ||
+				(usingGroup != "" && strings.TrimSpace(plan.ModelGroup) != "" && strings.TrimSpace(plan.ModelGroup) != usingGroup) {
 				continue
 			}
 			if err := maybeResetUserSubscriptionWithPlanTx(tx, sub, plan, now); err != nil {

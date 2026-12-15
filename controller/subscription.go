@@ -219,6 +219,28 @@ func ProviderListSubscriptionPlanModels(c *gin.Context) {
 	common.ApiSuccess(c, models)
 }
 
+func ListSubscriptionPlanGroupModels(c *gin.Context) {
+	group := strings.TrimSpace(c.Query("group"))
+	if group == "" {
+		common.ApiSuccess(c, []string{})
+		return
+	}
+	if group == "auto" {
+		common.ApiErrorMsg(c, "无效的模型分组")
+		return
+	}
+	if _, ok := ratio_setting.GetGroupRatioCopy()[group]; !ok {
+		common.ApiErrorMsg(c, "无效的模型分组")
+		return
+	}
+	models, err := model.ListProviderSubscriptionPlanGroupModels(c.GetInt("provider_id"), group)
+	if err != nil {
+		common.ApiError(c, err)
+		return
+	}
+	common.ApiSuccess(c, models)
+}
+
 // ProviderCreateSubscriptionPlan 服务商所有者创建一个归属于自己的私有订阅套餐。
 // 与 AdminCreateSubscriptionPlan 的差异：provider_id 被强制为当前服务商，
 // 并额外校验套餐模型白名单必须来自该服务商模型广场。
@@ -337,6 +359,7 @@ func ProviderUpdateSubscriptionPlan(c *gin.Context) {
 		"sort_order":                 req.Plan.SortOrder,
 		"allow_purchase":             req.Plan.AllowPurchase,
 		"model_limits":               req.Plan.ModelLimits,
+		"model_group":                req.Plan.ModelGroup,
 		"stripe_price_id":            req.Plan.StripePriceId,
 		"stripe_price_cny_id":        req.Plan.StripePriceCnyId,
 		"creem_product_id":           req.Plan.CreemProductId,
@@ -569,6 +592,42 @@ func validateSubscriptionPlanModelLimitsForProvider(c *gin.Context, providerId i
 	if !ok {
 		common.ApiErrorMsg(c, "套餐模型必须来自服务商模型广场: "+strings.Join(missing, ", "))
 		return false
+	}
+	return true
+}
+
+func validateSubscriptionPlanModelGroup(c *gin.Context, plan *model.SubscriptionPlan) bool {
+	if plan == nil {
+		common.ApiErrorMsg(c, "参数错误")
+		return false
+	}
+	plan.ModelGroup = strings.TrimSpace(plan.ModelGroup)
+	if plan.ModelGroup == "" {
+		return true
+	}
+	if plan.ModelGroup == "auto" {
+		common.ApiErrorMsg(c, "订阅分组不能选择自动分组")
+		return false
+	}
+	if _, ok := ratio_setting.GetGroupRatioCopy()[plan.ModelGroup]; !ok {
+		common.ApiErrorMsg(c, "订阅分组不存在")
+		return false
+	}
+	limits := model.ParseSubscriptionPlanModelLimits(plan.ModelLimits)
+	if len(limits) == 0 {
+		common.ApiErrorMsg(c, "选择分组后必须至少选择一个模型")
+		return false
+	}
+	for _, name := range limits {
+		allowed, err := model.SubscriptionPlanAllowsModelInProviderGroup(plan.ProviderId, plan.ModelGroup, name)
+		if err != nil {
+			common.ApiError(c, err)
+			return false
+		}
+		if !allowed {
+			common.ApiErrorMsg(c, "所选模型不属于订阅分组 "+plan.ModelGroup+": "+name)
+			return false
+		}
 	}
 	return true
 }
@@ -928,6 +987,9 @@ func normalizeSubscriptionPlanFields(c *gin.Context, plan *model.SubscriptionPla
 	}
 	plan.Currency = "USD"
 	plan.ModelLimits = model.NormalizeSubscriptionPlanModelLimits(plan.ModelLimits)
+	if !validateSubscriptionPlanModelGroup(c, plan) {
+		return false
+	}
 	if plan.DurationUnit == "" {
 		plan.DurationUnit = model.SubscriptionDurationMonth
 	}
@@ -1145,6 +1207,9 @@ func AdminUpdateSubscriptionPlan(c *gin.Context) {
 	req.Plan.Currency = "USD"
 	// 规范化模型限制：去重、去空格、排序后再存储，保证数据库格式一致
 	req.Plan.ModelLimits = model.NormalizeSubscriptionPlanModelLimits(req.Plan.ModelLimits)
+	if !validateSubscriptionPlanModelGroup(c, &req.Plan) {
+		return
+	}
 	if req.Plan.DurationUnit == "" {
 		req.Plan.DurationUnit = model.SubscriptionDurationMonth
 	}
@@ -1199,6 +1264,9 @@ func AdminUpdateSubscriptionPlan(c *gin.Context) {
 			req.Plan.PurchaseLimitGroup = existing.PurchaseLimitGroup
 		}
 	}
+	if !validateSubscriptionPlanModelGroup(c, &req.Plan) {
+		return
+	}
 	// Existing prerelease rows may still contain mixed-case group keys. Apply
 	// the same canonicalization after presence fallback so an unrelated update
 	// also converges the row to the cross-database group representation.
@@ -1230,6 +1298,7 @@ func AdminUpdateSubscriptionPlan(c *gin.Context) {
 			"sort_order":                 req.Plan.SortOrder,
 			"allow_purchase":             req.Plan.AllowPurchase,
 			"model_limits":               req.Plan.ModelLimits,
+			"model_group":                req.Plan.ModelGroup,
 			"stripe_price_id":            req.Plan.StripePriceId,    // Stripe 美元价格 ID
 			"stripe_price_cny_id":        req.Plan.StripePriceCnyId, // Stripe 人民币价格 ID
 			"creem_product_id":           req.Plan.CreemProductId,

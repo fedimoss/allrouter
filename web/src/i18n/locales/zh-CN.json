@@ -5995,6 +5995,11 @@
     "请输入有效的电话号码": "请输入有效的电话号码",
     "问题描述不能超过 500 个字符": "问题描述不能超过 500 个字符",
     "业务场景与需求不能超过 500 个字符": "业务场景与需求不能超过 500 个字符",
-    "其他补充不能超过 200 个字符": "其他补充不能超过 200 个字符"
+    "其他补充不能超过 200 个字符": "其他补充不能超过 200 个字符",
+    "After choosing a group, select only models enabled for it. Calls also require an API key from that group.": "选定分组后，只能选择该分组已启用的模型。调用时必须使用该分组的 API Key。",
+    "Available for all groups": "所有分组可用",
+    "Limited to the {{group}} group": "仅限 {{group}} 分组调用",
+    "Model group": "模型分组",
+    "No group restriction": "不限制分组"
   }
 }

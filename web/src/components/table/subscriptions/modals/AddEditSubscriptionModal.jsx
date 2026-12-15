@@ -17,7 +17,7 @@ along with this program. If not, see <https://www.gnu.org/licenses/>.
 For commercial licensing, please contact support@quantumnous.com
 */
 
-import React, { useEffect, useState, useRef } from 'react';
+import React, { useCallback, useEffect, useState, useRef } from 'react';
 import {
   Avatar,
   Button,
@@ -595,6 +595,7 @@ const AddEditSubscriptionModal = ({
     quota_reset_custom_seconds: 0,
     enabled: true,
     allow_purchase: true,
+    model_group: '',
     model_limits: [],
     sort_order: 0,
     max_purchase_per_user: 0,
@@ -633,6 +634,7 @@ const AddEditSubscriptionModal = ({
       quota_reset_custom_seconds: Number(p.quota_reset_custom_seconds || 0),
       enabled: p.enabled !== false,
       allow_purchase: Number(p.allow_purchase ?? 1) === 1,
+      model_group: p.model_group || '',
       model_limits:
         Array.isArray(p.model_limits) && p.model_limits.length > 0
           ? p.model_limits.filter(Boolean)
@@ -687,19 +689,15 @@ const AddEditSubscriptionModal = ({
       .finally(() => setGroupLoading(false));
   }, [visible]);
 
-  useEffect(() => {
-    if (!visible) return;
-    setModelLoading(true);
-    // 拉取模型候选：主站取全量用户模型，服务商取其模型广场上架模型；
-    // 后端 ProviderListSubscriptionPlanModels 已做去重排序，前端直接渲染为多选项。
-    API.get(modelsApi)
-      .then((res) => {
-        if (!res.data?.success) {
-          setModelOptions([]);
-          return;
-        }
-        const categories = getModelCategories(t);
-        const options = (res.data?.data || []).map((model) => {
+  const groupModelsApi = plansApi.includes('/provider/')
+    ? '/api/provider/subscription/plan_group_models'
+    : '/api/subscription/admin/plan_group_models';
+
+  const updateModelOptions = useCallback(
+    (models) => {
+      const categories = getModelCategories(t);
+      setModelOptions(
+        (models || []).map((model) => {
           let icon = null;
           for (const [key, category] of Object.entries(categories)) {
             if (key !== 'all' && category.filter({ model_name: model })) {
@@ -716,12 +714,35 @@ const AddEditSubscriptionModal = ({
             ),
             value: model,
           };
-        });
-        setModelOptions(options);
-      })
-      .catch(() => setModelOptions([]))
-      .finally(() => setModelLoading(false));
-  }, [visible, t]);
+        }),
+      );
+    },
+    [t],
+  );
+
+  const loadModelsForGroup = useCallback(
+    async (group) => {
+      setModelLoading(true);
+      try {
+        const response = group
+          ? await API.get(groupModelsApi, { params: { group } })
+          : await API.get(modelsApi);
+        updateModelOptions(
+          response.data?.success ? response.data?.data || [] : [],
+        );
+      } catch {
+        setModelOptions([]);
+      } finally {
+        setModelLoading(false);
+      }
+    },
+    [groupModelsApi, modelsApi, updateModelOptions],
+  );
+
+  useEffect(() => {
+    if (!visible) return;
+    loadModelsForGroup(editingPlan?.plan?.model_group || '');
+  }, [visible, editingPlan?.plan?.model_group, loadModelsForGroup]);
 
   const submit = async (values) => {
     if (!values.title || values.title.trim() === '') {
@@ -883,6 +904,7 @@ const AddEditSubscriptionModal = ({
           model_limits: Array.isArray(values.model_limits)
             ? values.model_limits.join(',')
             : '',
+          model_group: values.model_group || '',
         },
       };
       if (editingPlan?.plan?.id) {
@@ -1217,6 +1239,34 @@ const AddEditSubscriptionModal = ({
                         label={t('允许订阅')}
                         size='large'
                       />
+                    </Col>
+
+                    <Col span={24}>
+                      <Form.Select
+                        field='model_group'
+                        label={t('Model group')}
+                        placeholder={t('No group restriction')}
+                        showClear
+                        loading={groupLoading}
+                        extraText={t(
+                          'After choosing a group, select only models enabled for it. Calls also require an API key from that group.',
+                        )}
+                        onChange={(group) => {
+                          formApiRef.current?.setValue('model_limits', []);
+                          loadModelsForGroup(group || '');
+                        }}
+                      >
+                        <Select.Option value=''>
+                          {t('No group restriction')}
+                        </Select.Option>
+                        {(groupOptions || [])
+                          .filter((group) => group !== 'auto')
+                          .map((group) => (
+                            <Select.Option key={group} value={group}>
+                              {group}
+                            </Select.Option>
+                          ))}
+                      </Form.Select>
                     </Col>
 
                     <Col span={24}>
