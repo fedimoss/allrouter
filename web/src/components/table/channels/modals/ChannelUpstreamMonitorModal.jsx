@@ -33,12 +33,22 @@ import {
   Table,
   Tag,
   TextArea,
-  Tooltip,
   Typography,
 } from '@douyinfe/semi-ui';
+import MonitorHistory, {
+  dateTime,
+  latency,
+  percent,
+  statusTag,
+} from '../UpstreamMonitorHistory';
 import { API, showSuccess } from '../../../../helpers';
 import '../../../../i18n/upstream-monitor';
-import { getUpstreamMonitorFreshness } from '../../../../hooks/channels/upstreamMonitorUtils';
+import {
+  getUpstreamMonitorFreshness,
+  MATRIX_PATH,
+  matrixEndpoint,
+  observedMetrics,
+} from '../../../../hooks/channels/upstreamMonitorUtils';
 
 const DEFAULT_CONFIG = {
   enabled: false,
@@ -46,141 +56,12 @@ const DEFAULT_CONFIG = {
   endpoint: '',
   group_ids: [],
 };
-const STATUS = {
-  healthy: {
-    label: 'Healthy',
-    color: 'green',
-    fill: 'var(--semi-color-success)',
-  },
-  warning: {
-    label: 'Warning',
-    color: 'orange',
-    fill: 'var(--semi-color-warning)',
-  },
-  critical: {
-    label: 'Critical',
-    color: 'red',
-    fill: 'var(--semi-color-danger)',
-  },
-  unknown: {
-    label: 'Unknown',
-    color: 'grey',
-    fill: 'var(--semi-color-fill-2)',
-  },
-};
-const percent = (value) =>
-  value == null ? '—' : `${(value * 100).toFixed(1)}%`;
-const latency = (value) =>
-  value == null ? '—' : `${(value / 1000).toFixed(2)} s`;
-const dateTime = (value) => {
-  if (value == null || value === '') return '—';
-  const date = new Date(value);
-  return Number.isFinite(date.getTime()) ? date.toLocaleString() : '—';
-};
-const statusInfo = (status) => STATUS[status] || STATUS.unknown;
 const errorMessage = (error, t) => {
   const status = /^Upstream monitor HTTP (\d+)$/.exec(error);
   return status
     ? t('Upstream monitor HTTP {{status}}', { status: status[1] })
     : t(error);
 };
-const statusTag = (status, t) => {
-  const info = statusInfo(status);
-  return <Tag color={info.color}>{t(info.label)}</Tag>;
-};
-
-const MonitorHistory = ({ item, t }) => (
-  <div className='space-y-3'>
-    {!!item.buckets?.length && (
-      <div>
-        <Typography.Text strong>{t('Upstream health history')}</Typography.Text>
-        <div className='flex gap-1 mt-2' style={{ overflowX: 'auto' }}>
-          {item.buckets.map((bucket, index) => (
-            <Tooltip
-              key={`${bucket.time}-${index}`}
-              content={
-                <div>
-                  <div>
-                    {dateTime(bucket.time)} ·{' '}
-                    {t(statusInfo(bucket.status).label)}
-                  </div>
-                  <div>
-                    {t('Success rate')}: {percent(bucket.metrics?.success_rate)}
-                  </div>
-                  <div>
-                    {t('Error rate')}: {percent(bucket.metrics?.error_rate)}
-                  </div>
-                  <div>TTFT P50: {latency(bucket.metrics?.ttft?.p50_ms)}</div>
-                </div>
-              }
-            >
-              <span
-                tabIndex={0}
-                aria-label={`${dateTime(bucket.time)} ${t(statusInfo(bucket.status).label)}`}
-                style={{
-                  background: statusInfo(bucket.status).fill,
-                  height: 24,
-                  minWidth: 10,
-                  flex: 1,
-                  borderRadius: 3,
-                }}
-              />
-            </Tooltip>
-          ))}
-        </div>
-        <div className='flex justify-between mt-1 text-xs text-gray-500'>
-          <span>{dateTime(item.buckets[0]?.time)}</span>
-          <span>{dateTime(item.buckets[item.buckets.length - 1]?.time)}</span>
-        </div>
-      </div>
-    )}
-    {!!item.quality_buckets?.length && (
-      <div>
-        <Typography.Text strong>{t('Quality probe history')}</Typography.Text>
-        <div className='flex gap-1 mt-2' style={{ overflowX: 'auto' }}>
-          {item.quality_buckets.map((bucket, index) => (
-            <Tooltip
-              key={`${bucket.time}-${index}`}
-              content={`${dateTime(bucket.time)} · ${t('Checked / degraded')}: ${bucket.checked} / ${bucket.degraded}`}
-            >
-              <span
-                style={{
-                  background: statusInfo(
-                    bucket.checked > 0
-                      ? bucket.degraded > 0
-                        ? 'critical'
-                        : 'healthy'
-                      : 'unknown',
-                  ).fill,
-                  height: 16,
-                  minWidth: 10,
-                  flex: 1,
-                  borderRadius: 3,
-                }}
-              />
-            </Tooltip>
-          ))}
-        </div>
-      </div>
-    )}
-    {item.models?.length > 0 && (
-      <div className='break-words'>{item.models.join(', ')}</div>
-    )}
-    <Space wrap>
-      <span>
-        {t('Cache rate')}: {percent(item.metrics?.cache_rate)}
-      </span>
-      <span>TTFT P95: {latency(item.metrics?.ttft?.p95_ms)}</span>
-      <span>
-        {t('Average duration')}: {latency(item.metrics?.duration?.avg_ms)}
-      </span>
-      <span>
-        {t('Requests reported by upstream')}:{' '}
-        {item.metrics?.request_count ?? '—'}
-      </span>
-    </Space>
-  </div>
-);
 
 const ChannelUpstreamMonitorModal = ({ channel, onCancel }) => {
   const { t } = useTranslation('upstreamMonitor');
@@ -188,6 +69,8 @@ const ChannelUpstreamMonitorModal = ({ channel, onCancel }) => {
   const [groupIDs, setGroupIDs] = useState('');
   const [headers, setHeaders] = useState('');
   const [replaceHeaders, setReplaceHeaders] = useState(false);
+  const [refreshToken, setRefreshToken] = useState('');
+  const [clearRefreshToken, setClearRefreshToken] = useState(false);
   const [configOpen, setConfigOpen] = useState(true);
   const [loadingConfig, setLoadingConfig] = useState(false);
   const [configLoaded, setConfigLoaded] = useState(false);
@@ -237,6 +120,8 @@ const ChannelUpstreamMonitorModal = ({ channel, onCancel }) => {
     setGroupIDs('');
     setHeaders('');
     setReplaceHeaders(false);
+    setRefreshToken('');
+    setClearRefreshToken(false);
     setConfigOpen(true);
     setSnapshot(null);
     setError('');
@@ -325,6 +210,8 @@ const ChannelUpstreamMonitorModal = ({ channel, onCancel }) => {
           group_ids: ids,
           keep_headers: !replaceHeaders,
           headers: parsedHeaders,
+          refresh_token: refreshToken.trim(),
+          clear_refresh_token: clearRefreshToken,
         },
         { skipErrorHandler: true },
       );
@@ -339,6 +226,8 @@ const ChannelUpstreamMonitorModal = ({ channel, onCancel }) => {
       setDirty(false);
       setHeaders('');
       setReplaceHeaders(false);
+      setRefreshToken('');
+      setClearRefreshToken(false);
       setSnapshot(null);
       showSuccess(t('Upstream monitor configuration saved'));
       if (saved.enabled) {
@@ -354,6 +243,7 @@ const ChannelUpstreamMonitorModal = ({ channel, onCancel }) => {
   };
 
   const isSchedule = snapshot?.kind === 'schedule';
+  const matrixURL = matrixEndpoint(config.endpoint);
   const freshness = getUpstreamMonitorFreshness(snapshot, now);
   const items = (snapshot?.items || []).filter((item) =>
     `${item.group_id} ${item.name} ${item.platform || ''} ${(item.models || []).join(' ')}`
@@ -419,15 +309,18 @@ const ChannelUpstreamMonitorModal = ({ channel, onCancel }) => {
           },
           {
             title: t('Success rate'),
-            render: (_, item) => percent(item.metrics?.success_rate),
+            render: (_, item) =>
+              percent(observedMetrics(item.metrics).success_rate),
           },
           {
             title: t('Error rate'),
-            render: (_, item) => percent(item.metrics?.error_rate),
+            render: (_, item) =>
+              percent(observedMetrics(item.metrics).error_rate),
           },
           {
             title: 'TTFT P50',
-            render: (_, item) => latency(item.metrics?.ttft?.p50_ms),
+            render: (_, item) =>
+              latency(observedMetrics(item.metrics).ttft?.p50_ms),
           },
         ]),
   ];
@@ -508,15 +401,33 @@ const ChannelUpstreamMonitorModal = ({ channel, onCancel }) => {
                   <Input
                     aria-label={t('Monitor URL')}
                     value={config.endpoint}
-                    placeholder='/api/v1/channel-monitor-v2/matrix?range=90m&group_by=platform_group&timezone=Asia%2FShanghai'
+                    placeholder={MATRIX_PATH}
                     onChange={(value) => changeConfig('endpoint', value)}
                   />
                 </label>
-                <Typography.Text type='tertiary' size='small'>
-                  {t(
-                    'Use a full URL or a path starting with /. Paths use the channel origin; query parameters are preserved.',
-                  )}
-                </Typography.Text>
+                <div className='flex flex-wrap items-center gap-2'>
+                  <Button
+                    size='small'
+                    disabled={
+                      !matrixURL ||
+                      !configLoaded ||
+                      loadingConfig ||
+                      saving ||
+                      loading
+                    }
+                    onClick={() => {
+                      changeConfig('adapter', 'sub2api_matrix');
+                      changeConfig('endpoint', matrixURL);
+                    }}
+                  >
+                    {t('Use Matrix template (90 min)')}
+                  </Button>
+                  <Typography.Text type='tertiary' size='small'>
+                    {t(
+                      'Use a full URL or a path starting with /. Paths use the channel origin; query parameters are preserved.',
+                    )}
+                  </Typography.Text>
+                </div>
                 <label className='block space-y-1'>
                   <span>{t('Upstream group IDs (optional)')}</span>
                   <Input
@@ -573,6 +484,45 @@ const ChannelUpstreamMonitorModal = ({ channel, onCancel }) => {
                     'Headers are write-only. Keep this switch off to retain them; enable it with an empty value to clear them. The channel API key is not sent automatically.',
                   )}
                 </Typography.Paragraph>
+                <label className='block space-y-1'>
+                  <span>{t('sub2api refresh token (optional)')}</span>
+                  <Input
+                    aria-label={t('sub2api refresh token (optional)')}
+                    mode='password'
+                    autoComplete='new-password'
+                    value={refreshToken}
+                    placeholder='rt_...'
+                    disabled={clearRefreshToken}
+                    onChange={(value) => {
+                      setRefreshToken(value);
+                      setDirty(true);
+                    }}
+                  />
+                </label>
+                {config.refresh_token_configured && (
+                  <Tag color='blue'>
+                    {t('Automatic token refresh configured')}
+                  </Tag>
+                )}
+                <Typography.Paragraph type='tertiary' size='small'>
+                  {t(
+                    'Automatically renews Authorization after HTTP 401 using /api/v1/auth/refresh on the same site, then retries once. Tokens are saved together. Leave empty to keep the saved refresh token.',
+                  )}
+                </Typography.Paragraph>
+                <Space>
+                  <Switch
+                    aria-label={t('Remove saved refresh token')}
+                    checked={clearRefreshToken}
+                    onChange={(value) => {
+                      setClearRefreshToken(value);
+                      if (value) setRefreshToken('');
+                      setDirty(true);
+                    }}
+                  />
+                  <Typography.Text>
+                    {t('Remove saved refresh token')}
+                  </Typography.Text>
+                </Space>
                 <Button
                   theme='solid'
                   onClick={saveConfig}

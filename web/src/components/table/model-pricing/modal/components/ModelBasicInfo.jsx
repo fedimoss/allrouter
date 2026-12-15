@@ -18,7 +18,6 @@ For commercial licensing, please contact support@quantumnous.com
 */
 
 import React from 'react';
-import { useTranslation } from 'react-i18next';
 import { Card, Avatar, Typography, Tag, Space } from '@douyinfe/semi-ui';
 import { IconInfoCircle } from '@douyinfe/semi-icons';
 import { stringToColor } from '../../../../../helpers';
@@ -62,7 +61,6 @@ const pickLocalizedValue = (i18nValue, lang, fallback) => {
 
 const ModelBasicInfo = ({ modelData, vendorsMap = {}, t }) => {
   const i18n_key = localStorage.getItem('i18nextLng') || 'zh-CN';
-  console.log('modelData==', modelData);
   const getModelDescription = () => {
     if (modelData.description_i18n) {
       try {

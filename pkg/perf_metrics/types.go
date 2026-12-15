@@ -1,6 +1,9 @@
 package perfmetrics
 
-import "sync/atomic"
+import (
+	"sync"
+	"sync/atomic"
+)
 
 type Store interface {
 	Record(sample Sample)
@@ -19,32 +22,38 @@ type Sample struct {
 }
 
 type QueryParams struct {
-	Model string
-	Group string
-	Hours int
+	Model  string
+	Group  string
+	Hours  int
+	Groups []string
 }
 
-type BucketPoint struct {
-	Ts           int64   `json:"ts"`
+type Measurements struct {
 	AvgTtftMs    int64   `json:"avg_ttft_ms"`
 	AvgLatencyMs int64   `json:"avg_latency_ms"`
 	SuccessRate  float64 `json:"success_rate"`
 	AvgTps       float64 `json:"avg_tps"`
+	HasTtft      bool    `json:"has_ttft"`
+	HasTps       bool    `json:"has_tps"`
+}
+
+type BucketPoint struct {
+	Ts int64 `json:"ts"`
+	Measurements
 }
 
 type GroupResult struct {
-	Group        string        `json:"group"`
-	AvgTtftMs    int64         `json:"avg_ttft_ms"`
-	AvgLatencyMs int64         `json:"avg_latency_ms"`
-	SuccessRate  float64       `json:"success_rate"`
-	AvgTps       float64       `json:"avg_tps"`
-	Series       []BucketPoint `json:"series"`
+	Group string `json:"group"`
+	Measurements
+	Series []BucketPoint `json:"series"`
 }
 
 type QueryResult struct {
-	ModelName    string        `json:"model_name"`
-	SeriesSchema string        `json:"series_schema"`
-	Groups       []GroupResult `json:"groups"`
+	ModelName     string        `json:"model_name"`
+	SeriesSchema  string        `json:"series_schema"`
+	BucketSeconds int64         `json:"bucket_seconds"`
+	Summary       *Measurements `json:"summary,omitempty"`
+	Groups        []GroupResult `json:"groups"`
 }
 
 type ModelSummary struct {
@@ -76,6 +85,7 @@ type counters struct {
 }
 
 type atomicBucket struct {
+	mu             sync.Mutex
 	requestCount   atomic.Int64
 	successCount   atomic.Int64
 	totalLatencyMs atomic.Int64
@@ -86,6 +96,8 @@ type atomicBucket struct {
 }
 
 func (b *atomicBucket) add(sample Sample) {
+	b.mu.Lock()
+	defer b.mu.Unlock()
 	b.requestCount.Add(1)
 	if sample.Success {
 		b.successCount.Add(1)
@@ -104,6 +116,8 @@ func (b *atomicBucket) add(sample Sample) {
 }
 
 func (b *atomicBucket) snapshot() counters {
+	b.mu.Lock()
+	defer b.mu.Unlock()
 	return counters{
 		requestCount:   b.requestCount.Load(),
 		successCount:   b.successCount.Load(),
@@ -116,6 +130,8 @@ func (b *atomicBucket) snapshot() counters {
 }
 
 func (b *atomicBucket) drain() counters {
+	b.mu.Lock()
+	defer b.mu.Unlock()
 	return counters{
 		requestCount:   b.requestCount.Swap(0),
 		successCount:   b.successCount.Swap(0),
@@ -128,6 +144,8 @@ func (b *atomicBucket) drain() counters {
 }
 
 func (b *atomicBucket) addCounters(c counters) {
+	b.mu.Lock()
+	defer b.mu.Unlock()
 	if c.requestCount != 0 {
 		b.requestCount.Add(c.requestCount)
 	}

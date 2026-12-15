@@ -32,6 +32,7 @@ import HttpStatusCodeRulesInput from '../../../components/settings/HttpStatusCod
 
 export default function SettingsMonitoring(props) {
   const { t } = useTranslation();
+  const { t: tMonitor } = useTranslation('upstreamMonitor');
   const [loading, setLoading] = useState(false);
   const [inputs, setInputs] = useState({
     ChannelDisableThreshold: '',
@@ -43,6 +44,8 @@ export default function SettingsMonitoring(props) {
     AutomaticRetryStatusCodes:
       '100-199,300-399,401-407,409-499,500-503,505-523,525-599',
     'monitor_setting.auto_test_channel_enabled': false,
+    'perf_metrics_setting.enabled': true,
+    'perf_metrics_setting.model_allowlist': '',
     'monitor_setting.auto_test_channel_minutes': 10,
   });
   const refForm = useRef();
@@ -130,6 +133,32 @@ export default function SettingsMonitoring(props) {
           style={{ marginBottom: 15 }}
         >
           <Form.Section text={t('监控设置')}>
+            <Form.Switch
+              field='perf_metrics_setting.enabled'
+              label={tMonitor('Collect passive model performance')}
+              extraText={tMonitor(
+                'Collects performance from actual relay requests for model details. No additional test requests are sent.',
+              )}
+              onChange={(value) =>
+                setInputs({ ...inputs, 'perf_metrics_setting.enabled': value })
+              }
+            />
+            <Form.TextArea
+              field='perf_metrics_setting.model_allowlist'
+              label={tMonitor('Passive performance model allowlist')}
+              placeholder={tMonitor('For example: deepseek-chat')}
+              extraText={tMonitor(
+                'Leave empty to collect all models. Enter exact local model names before channel mapping, one per line or separated by commas. Names are case-sensitive; wildcards are not supported. Applies to all local groups. Only new samples are affected; historical data is retained.',
+              )}
+              autosize={{ minRows: 3, maxRows: 8 }}
+              disabled={!inputs['perf_metrics_setting.enabled']}
+              onChange={(value) =>
+                setInputs({
+                  ...inputs,
+                  'perf_metrics_setting.model_allowlist': value,
+                })
+              }
+            />
             <Row gutter={16}>
               <Col xs={24} sm={12} md={8} lg={8} xl={8}>
                 <Form.Switch

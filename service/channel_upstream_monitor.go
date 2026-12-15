@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"strings"
 	"sync"
 	"time"
 
@@ -20,6 +21,7 @@ import (
 
 const upstreamMonitorMaxBody = 8 << 20
 const upstreamMonitorCacheTTL = 30 * time.Second
+const upstreamMonitorRequestTimeout = 15 * time.Second
 
 type upstreamMonitorCacheEntry struct {
 	key      [32]byte
@@ -33,6 +35,20 @@ var upstreamMonitorCache = struct {
 }{entries: make(map[int]upstreamMonitorCacheEntry)}
 
 var upstreamMonitorRequests singleflight.Group
+
+type upstreamMonitorHTTPError struct {
+	status     int
+	canRefresh bool
+}
+
+func (e *upstreamMonitorHTTPError) Error() string {
+	return fmt.Sprintf("Upstream monitor HTTP %d", e.status)
+}
+
+func upstreamMonitorFingerprint(config upstreammonitor.Config, endpoint, proxy string, settings system_setting.FetchSetting) ([32]byte, error) {
+	fingerprint, err := common.Marshal([]any{config, endpoint, proxy, settings})
+	return sha256.Sum256(fingerprint), err
+}
 
 // FetchChannelUpstreamMonitor only sends explicitly configured monitor headers.
 // Relay API keys and header overrides are deliberately not inherited. A short
@@ -60,11 +76,10 @@ func FetchChannelUpstreamMonitor(ctx context.Context, channel *model.Channel, co
 	}
 	proxy := channelSettings.Proxy
 	settings := *system_setting.GetFetchSetting()
-	fingerprint, err := common.Marshal([]any{config, endpoint, proxy, settings})
+	key, err := upstreamMonitorFingerprint(config, endpoint, proxy, settings)
 	if err != nil {
 		return upstreammonitor.Snapshot{}, err
 	}
-	key := sha256.Sum256(fingerprint)
 	result := upstreamMonitorRequests.DoChan(fmt.Sprintf("%d:%x", channel.Id, key), func() (any, error) {
 		upstreamMonitorCache.Lock()
 		entry, found := upstreamMonitorCache.entries[channel.Id]
@@ -74,7 +89,11 @@ func FetchChannelUpstreamMonitor(ctx context.Context, channel *model.Channel, co
 			snapshot.Cached = true
 			return snapshot, nil
 		}
-		fetchCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 15*time.Second)
+		timeout := 15 * time.Second
+		if config.RefreshToken != "" {
+			timeout = 50 * time.Second // GET, refresh POST, and one retry; each is bounded to 15s.
+		}
+		fetchCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), timeout)
 		defer cancel()
 		if err := common.ValidateURLWithFetchSetting(endpoint, settings.EnableSSRFProtection, settings.AllowPrivateIp, settings.DomainFilterMode, settings.IpFilterMode, settings.DomainList, settings.IpList, settings.AllowedPorts, settings.ApplyIPFilterForDomain); err != nil {
 			return nil, errors.New("Upstream monitor URL is blocked by fetch settings")
@@ -83,7 +102,11 @@ func FetchChannelUpstreamMonitor(ctx context.Context, channel *model.Channel, co
 		if err != nil {
 			return nil, errors.New("Invalid channel proxy configuration")
 		}
-		snapshot, err := fetchUpstreamMonitor(fetchCtx, baseClient, endpoint, config)
+		snapshot, effectiveConfig, err := fetchUpstreamMonitorWithRefresh(fetchCtx, channel, baseClient, endpoint, config)
+		if err != nil {
+			return nil, err
+		}
+		key, err := upstreamMonitorFingerprint(effectiveConfig, endpoint, proxy, settings)
 		if err != nil {
 			return nil, err
 		}
@@ -118,7 +141,7 @@ func FetchChannelUpstreamMonitor(ctx context.Context, channel *model.Channel, co
 func fetchUpstreamMonitor(ctx context.Context, baseClient *http.Client, endpoint string, config upstreammonitor.Config) (upstreammonitor.Snapshot, error) {
 	// Disable redirects and the cookie jar so monitor credentials cannot follow
 	// a redirect, and login HTML cannot be mistaken for an empty healthy result.
-	client := &http.Client{Transport: baseClient.Transport, Timeout: 15 * time.Second, CheckRedirect: func(_ *http.Request, _ []*http.Request) error { return http.ErrUseLastResponse }}
+	client := &http.Client{Transport: baseClient.Transport, Timeout: upstreamMonitorRequestTimeout, CheckRedirect: func(_ *http.Request, _ []*http.Request) error { return http.ErrUseLastResponse }}
 	request, err := http.NewRequestWithContext(ctx, http.MethodGet, endpoint, nil)
 	if err != nil {
 		return upstreammonitor.Snapshot{}, errors.New("Invalid upstream monitor URL")
@@ -134,7 +157,7 @@ func fetchUpstreamMonitor(ctx context.Context, baseClient *http.Client, endpoint
 	}
 	defer response.Body.Close()
 	if response.StatusCode < 200 || response.StatusCode >= 300 {
-		return upstreammonitor.Snapshot{}, fmt.Errorf("Upstream monitor HTTP %d", response.StatusCode)
+		return upstreammonitor.Snapshot{}, &upstreamMonitorHTTPError{status: response.StatusCode, canRefresh: response.StatusCode == http.StatusUnauthorized && strings.Contains(strings.ToLower(response.Header.Get("Content-Type")), "application/json")}
 	}
 	body, err := io.ReadAll(io.LimitReader(response.Body, upstreamMonitorMaxBody+1))
 	if err != nil {

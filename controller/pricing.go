@@ -252,6 +252,33 @@ func GetPricing(c *gin.Context) {
 	pricing = applyProviderPricingView(providerId, pricing)
 	usableGroup, groupRatio, autoGroups := getPricingVisibilityContext(c)
 	pricing = filterPricingByUsableGroups(pricing, usableGroup)
+	channelStatuses := make(map[string]map[string]model.MarketplaceChannelStatus)
+	// Channel state is scoped to the public model names and groups visible to
+	// this user. Provider aliases do not necessarily match local ability names.
+	if providerId == 0 {
+		modelGroups := make(map[string][]string, len(pricing))
+		allUsableGroups := make([]string, 0, len(usableGroup))
+		for group := range usableGroup {
+			allUsableGroups = append(allUsableGroups, group)
+		}
+		for _, item := range pricing {
+			if common.StringsContains(item.EnableGroup, "all") {
+				modelGroups[item.ModelName] = allUsableGroups
+				continue
+			}
+			for _, group := range item.EnableGroup {
+				if _, allowed := usableGroup[group]; allowed {
+					modelGroups[item.ModelName] = append(modelGroups[item.ModelName], group)
+				}
+			}
+		}
+		var statusErr error
+		channelStatuses, statusErr = model.GetMarketplaceChannelStatusMap(modelGroups)
+		if statusErr != nil {
+			common.SysLog("failed to get marketplace channel statuses: " + statusErr.Error())
+			channelStatuses = make(map[string]map[string]model.MarketplaceChannelStatus)
+		}
+	}
 	// 这段十六进制串是历史定价版本标记，不是哈希，也不参与隐藏或计费判断。
 	// 当前值沿用自提交 a623b7a9（新增按秒计费类型），只在定价结构大改时手工轮换；
 	// 放在最终可见数据上，避免过滤后首项变化导致标记丢失。顶层另有独立的短版本字段。
@@ -263,6 +290,7 @@ func GetPricing(c *gin.Context) {
 	c.JSON(200, gin.H{
 		"success":            true,
 		"data":               pricing,
+		"channel_status":     channelStatuses,
 		"vendors":            model.GetVendors(),
 		"group_ratio":        groupRatio,
 		"usable_group":       usableGroup,

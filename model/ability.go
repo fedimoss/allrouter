@@ -29,6 +29,119 @@ type AbilityWithChannel struct {
 	ChannelType int `json:"channel_type"`
 }
 
+// MarketplaceChannelStatus summarizes the current local routing state for a
+// model in one or more user-visible groups. It reflects enabled abilities and
+// channel status; it is not a live probe of upstream health.
+type MarketplaceChannelStatus struct {
+	Status            string `json:"status"`
+	AvailableChannels int    `json:"available_channels"`
+	TotalChannels     int    `json:"total_channels"`
+}
+
+// GetMarketplaceChannelStatusMap returns counts without exposing channel names,
+// IDs, credentials, or monitor configuration. The "all" entry deduplicates a
+// channel that serves the same model in multiple visible groups.
+func GetMarketplaceChannelStatusMap(modelGroups map[string][]string) (map[string]map[string]MarketplaceChannelStatus, error) {
+	result := make(map[string]map[string]MarketplaceChannelStatus, len(modelGroups))
+	modelNames := make([]string, 0, len(modelGroups))
+	groupSet := make(map[string]struct{})
+	normalizedModelGroups := make(map[string][]string, len(modelGroups))
+	for modelName, groups := range modelGroups {
+		modelName = strings.TrimSpace(modelName)
+		if modelName == "" {
+			continue
+		}
+		modelNames = append(modelNames, modelName)
+		normalizedModelGroups[modelName] = normalizeLookupValues(groups)
+		for _, group := range normalizedModelGroups[modelName] {
+			groupSet[group] = struct{}{}
+		}
+	}
+	modelNames = normalizeLookupValues(modelNames)
+	groups := make([]string, 0, len(groupSet))
+	for group := range groupSet {
+		groups = append(groups, group)
+	}
+	if len(modelNames) == 0 || len(groups) == 0 {
+		return result, nil
+	}
+	type channelRow struct {
+		Model          string
+		GroupName      string
+		ChannelID      int
+		AbilityEnabled bool
+		ChannelStatus  int
+	}
+	var rows []channelRow
+	for _, modelChunk := range lo.Chunk(modelNames, 300) {
+		for _, groupChunk := range lo.Chunk(groups, 300) {
+			var chunkRows []channelRow
+			query := DB.Table("abilities").
+				Select("abilities.model AS model, abilities."+commonGroupCol+" AS group_name, abilities.channel_id AS channel_id, abilities.enabled AS ability_enabled, channels.status AS channel_status").
+				Joins("JOIN channels ON channels.id = abilities.channel_id").
+				Where("abilities.model IN ?", modelChunk).
+				Where("abilities."+commonGroupCol+" IN ?", groupChunk)
+			if err := query.Scan(&chunkRows).Error; err != nil {
+				return nil, err
+			}
+			rows = append(rows, chunkRows...)
+		}
+	}
+
+	byModelGroup := make(map[string]map[string]map[int]bool)
+	byModelAll := make(map[string]map[int]bool)
+	for _, row := range rows {
+		if !lo.Contains(normalizedModelGroups[row.Model], row.GroupName) {
+			continue
+		}
+		available := row.AbilityEnabled && row.ChannelStatus == common.ChannelStatusEnabled
+		if byModelGroup[row.Model] == nil {
+			byModelGroup[row.Model] = make(map[string]map[int]bool)
+		}
+		if byModelGroup[row.Model][row.GroupName] == nil {
+			byModelGroup[row.Model][row.GroupName] = make(map[int]bool)
+		}
+		if _, exists := byModelGroup[row.Model][row.GroupName][row.ChannelID]; !exists || available {
+			byModelGroup[row.Model][row.GroupName][row.ChannelID] = available
+		}
+		if byModelAll[row.Model] == nil {
+			byModelAll[row.Model] = make(map[int]bool)
+		}
+		if _, exists := byModelAll[row.Model][row.ChannelID]; !exists || available {
+			byModelAll[row.Model][row.ChannelID] = available
+		}
+	}
+
+	toSummary := func(channels map[int]bool) MarketplaceChannelStatus {
+		summary := MarketplaceChannelStatus{TotalChannels: len(channels)}
+		for _, available := range channels {
+			if available {
+				summary.AvailableChannels++
+			}
+		}
+		switch {
+		case summary.TotalChannels == 0:
+			summary.Status = "unknown"
+		case summary.AvailableChannels == 0:
+			summary.Status = "unavailable"
+		case summary.AvailableChannels < summary.TotalChannels:
+			summary.Status = "partial"
+		default:
+			summary.Status = "available"
+		}
+		return summary
+	}
+	for _, name := range modelNames {
+		groupsForModel := make(map[string]MarketplaceChannelStatus)
+		for _, group := range normalizedModelGroups[name] {
+			groupsForModel[group] = toSummary(byModelGroup[name][group])
+		}
+		groupsForModel["all"] = toSummary(byModelAll[name])
+		result[name] = groupsForModel
+	}
+	return result, nil
+}
+
 func GetAllEnableAbilityWithChannels() ([]AbilityWithChannel, error) {
 	var abilities []AbilityWithChannel
 	err := DB.Table("abilities").

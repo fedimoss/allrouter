@@ -53,3 +53,4 @@ docs/modelcontent/*
 *.ps1
 !docs/registration-human-verification.md
 !docs/channel/upstream-monitor.md
+!docs/channel/model-performance.md

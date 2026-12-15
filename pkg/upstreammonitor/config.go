@@ -15,6 +15,7 @@ func (c *Config) Normalize() {
 		c.Adapter = "auto"
 	}
 	c.Endpoint = strings.TrimSpace(c.Endpoint)
+	c.RefreshToken = strings.TrimSpace(c.RefreshToken)
 	seen := make(map[int]bool)
 	ids := make([]int, 0, len(c.GroupIDs))
 	for _, id := range c.GroupIDs {
@@ -49,6 +50,9 @@ func (c Config) Validate() error {
 	}
 	if len(c.Headers) > 20 {
 		return errors.New("Too many upstream monitor headers")
+	}
+	if c.RefreshToken != "" && !ValidSessionToken(c.RefreshToken) {
+		return errors.New("Invalid upstream monitor refresh token")
 	}
 	seenHeaders := make(map[string]bool, len(c.Headers))
 	for name, value := range c.Headers {
@@ -91,17 +95,54 @@ func EndpointOrigin(endpoint string) (string, error) {
 // Unknown origins from legacy configurations require explicitly re-entering the
 // headers; inferring an origin after a BaseURL edit could disclose credentials.
 func (c Config) CheckHeadersOrigin(endpoint string) error {
-	if len(c.Headers) == 0 {
+	if len(c.Headers) == 0 && c.RefreshToken == "" {
 		return nil
 	}
 	origin, err := EndpointOrigin(endpoint)
 	if err != nil {
 		return err
 	}
-	if c.HeadersOrigin != origin {
+	if (len(c.Headers) > 0 && c.HeadersOrigin != origin) || (c.RefreshToken != "" && c.RefreshTokenOrigin != origin) {
 		return ErrAuthenticationOrigin
 	}
 	return nil
+}
+
+// ValidSessionToken accepts opaque tokens without whitespace, control bytes,
+// or unbounded input. Access tokens must also be safe in a Bearer header.
+func ValidSessionToken(token string) bool {
+	if len(token) == 0 || len(token) > 8192 {
+		return false
+	}
+	for i := range token {
+		if token[i] <= ' ' || token[i] >= 127 {
+			return false
+		}
+	}
+	return true
+}
+
+func (c Config) Authorization() string {
+	for name, value := range c.Headers {
+		if strings.EqualFold(name, "Authorization") {
+			return value
+		}
+	}
+	return ""
+}
+
+// SetAccessToken replaces a case-insensitive Authorization header without
+// mutating the caller's map (which may be used by another in-flight request).
+func (c *Config) SetAccessToken(token string, origin string) {
+	headers := make(map[string]string, len(c.Headers)+1)
+	for name, value := range c.Headers {
+		if !strings.EqualFold(name, "Authorization") {
+			headers[name] = value
+		}
+	}
+	headers["Authorization"] = "Bearer " + token
+	c.Headers = headers
+	c.HeadersOrigin = origin
 }
 
 // Root-relative paths resolve against the channel's origin, even if its API

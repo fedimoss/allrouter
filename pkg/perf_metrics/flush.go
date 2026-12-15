@@ -3,6 +3,7 @@ package perfmetrics
 import (
 	"fmt"
 	"strconv"
+	"sync"
 	"time"
 
 	"github.com/QuantumNous/new-api/common"
@@ -10,26 +11,24 @@ import (
 	"github.com/QuantumNous/new-api/setting/perf_metrics_setting"
 )
 
+// Queries must not observe a drained bucket before its database upsert commits.
+var flushMu sync.RWMutex
+
 func flushLoop() {
 	for {
 		interval := perf_metrics_setting.GetFlushIntervalMinutes()
 		time.Sleep(time.Duration(interval) * time.Minute)
 		setting := perf_metrics_setting.GetSetting()
-		if !setting.Enabled {
-			continue
-		}
 		flushCompletedBuckets()
 		cleanupExpiredMetrics(setting.RetentionDays)
 	}
 }
 
 func flushCompletedBuckets() {
-	currentBucket := bucketStart(time.Now().Unix())
+	flushMu.Lock()
+	defer flushMu.Unlock()
 	hotBuckets.Range(func(key, value any) bool {
 		k := key.(bucketKey)
-		if k.bucketTs >= currentBucket {
-			return true
-		}
 
 		bucket := value.(*atomicBucket)
 		drained := bucket.drain()

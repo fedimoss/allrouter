@@ -17,77 +17,86 @@ along with this program. If not, see <https://www.gnu.org/licenses/>.
 For commercial licensing, please contact support@quantumnous.com
 */
 
-import React from 'react';
-import { SideSheet, Typography, Button, Divider } from '@douyinfe/semi-ui';
-import { IconClose } from '@douyinfe/semi-icons';
-
-import { useIsMobile } from '../../../../hooks/common/useIsMobile';
+import React, { useId, useState } from 'react';
+import { SideSheet, Typography, Divider } from '@douyinfe/semi-ui';
+import { CodeXml, HeartPulse, Info } from 'lucide-react';
+import { useTranslation } from 'react-i18next';
 import ModelHeader from './components/ModelHeader';
 import ModelBasicInfo from './components/ModelBasicInfo';
 import ModelEndpoints from './components/ModelEndpoints';
 import ModelPricingTable from './components/ModelPricingTable';
 import DynamicPricingBreakdown from './components/DynamicPricingBreakdown';
+import ModelPerformance from './components/ModelPerformance';
 
-const { Text } = Typography;
-
-const ModelDetailSideSheet = ({
-  visible,
-  onClose,
+const ModelDetails = ({
   modelData,
-  groupRatio,
-  currency,
-  siteDisplayType,
-  tokenUnit,
-  displayPrice,
-  showRatio,
-  usableGroup,
-  vendorsMap,
+  selectedGroup,
   endpointMap,
-  autoGroups,
+  vendorsMap,
   t,
+  ...pricing
 }) => {
-  const isMobile = useIsMobile();
+  const { t: monitorT } = useTranslation('upstreamMonitor');
+  const id = useId();
+  const [tab, setTab] = useState('overview');
+  const tabs = [
+    { key: 'overview', label: t('概览'), icon: Info },
+    { key: 'performance', label: monitorT('Performance'), icon: HeartPulse },
+    { key: 'api', label: 'API', icon: CodeXml },
+  ];
+  const handleKeys = (event, index) => {
+    const next = {
+      ArrowRight: (index + 1) % tabs.length,
+      ArrowLeft: (index + tabs.length - 1) % tabs.length,
+      Home: 0,
+      End: tabs.length - 1,
+    }[event.key];
+    if (next === undefined) return;
+    event.preventDefault();
+    event.currentTarget.parentElement.children[next].focus();
+    setTab(tabs[next].key);
+  };
 
   return (
-    <SideSheet
-      placement='right'
-      title={
-        <ModelHeader modelData={modelData} vendorsMap={vendorsMap} t={t} />
-      }
-      bodyStyle={{
-        padding: '0',
-        display: 'flex',
-        flexDirection: 'column',
-        borderBottom: '1px solid var(--semi-color-border)',
-      }}
-      visible={visible}
-      width={isMobile ? '100%' : 600}
-      closeIcon={
-        <Button
-          className='semi-button-tertiary semi-button-size-small semi-button-borderless'
-          type='button'
-          icon={<IconClose />}
-          onClick={onClose}
-        />
-      }
-      onCancel={onClose}
-    >
-      <div className='p-2'>
-        {!modelData && (
-          <div className='flex justify-center items-center py-10'>
-            <Text type='secondary'>{t('加载中...')}</Text>
-          </div>
-        )}
-        {modelData && (
+    <>
+      <div
+        role='tablist'
+        aria-label={modelData.model_name}
+        className='grid grid-cols-3 rounded-2xl bg-[var(--semi-color-fill-0)] p-1 mb-4'
+      >
+        {tabs.map(({ key, label, icon: Icon }, index) => (
+          <button
+            type='button'
+            role='tab'
+            id={id + key}
+            aria-selected={tab === key}
+            aria-controls={id + '-panel'}
+            key={key}
+            tabIndex={tab === key ? 0 : -1}
+            onClick={() => setTab(key)}
+            onKeyDown={(event) => handleKeys(event, index)}
+            className={`flex items-center justify-center gap-1.5 rounded-xl py-2 text-sm cursor-pointer transition-colors ${
+              tab === key
+                ? 'bg-[var(--semi-color-bg-1)] text-[var(--semi-color-text-0)] font-semibold shadow-sm'
+                : 'text-[var(--semi-color-text-2)] hover:text-[var(--semi-color-text-0)]'
+            }`}
+          >
+            <Icon size={14} aria-hidden />
+            {label}
+          </button>
+        ))}
+      </div>
+      <div
+        role='tabpanel'
+        id={id + '-panel'}
+        aria-labelledby={id + tab}
+        tabIndex={0}
+      >
+        {tab === 'overview' && (
           <>
             <ModelBasicInfo
               modelData={modelData}
               vendorsMap={vendorsMap}
-              t={t}
-            />
-            <ModelEndpoints
-              modelData={modelData}
-              endpointMap={endpointMap}
               t={t}
             />
             {modelData.billing_mode === 'tiered_expr' &&
@@ -106,23 +115,52 @@ const ModelDetailSideSheet = ({
                 </>
               )}
             <Divider margin={12} />
-            <ModelPricingTable
-              modelData={modelData}
-              groupRatio={groupRatio}
-              currency={currency}
-              siteDisplayType={siteDisplayType}
-              tokenUnit={tokenUnit}
-              displayPrice={displayPrice}
-              showRatio={showRatio}
-              usableGroup={usableGroup}
-              autoGroups={autoGroups}
-              t={t}
-            />
+            <ModelPricingTable modelData={modelData} {...pricing} t={t} />
           </>
         )}
+        {tab === 'performance' && (
+          <ModelPerformance
+            key={selectedGroup}
+            modelName={modelData.model_name}
+            group={selectedGroup}
+          />
+        )}
+        {tab === 'api' && (
+          <ModelEndpoints
+            modelData={modelData}
+            endpointMap={endpointMap}
+            t={t}
+          />
+        )}
       </div>
-    </SideSheet>
+    </>
   );
 };
+
+const ModelDetailSideSheet = ({ visible, onClose, modelData, t, ...props }) => (
+  <SideSheet
+    placement='right'
+    title={<ModelHeader modelData={modelData} t={t} />}
+    headerStyle={{ padding: '24px 16px', alignItems: 'flex-start' }}
+    bodyStyle={{ padding: '0 16px 24px' }}
+    visible={visible}
+    width='min(1000px, 100vw)'
+    onCancel={onClose}
+  >
+    {visible &&
+      (modelData ? (
+        <ModelDetails
+          key={modelData.model_name}
+          modelData={modelData}
+          t={t}
+          {...props}
+        />
+      ) : (
+        <div className='text-center py-10'>
+          <Typography.Text type='secondary'>{t('加载中...')}</Typography.Text>
+        </div>
+      ))}
+  </SideSheet>
+);
 
 export default ModelDetailSideSheet;

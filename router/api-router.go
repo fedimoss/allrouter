@@ -36,6 +36,10 @@ func SetApiRouter(router *gin.Engine) {
 		apiRouter.GET("/provider/public_config", controller.GetProviderPublicConfig)
 		apiRouter.GET("/web_colors", controller.GetWebColors) // 获取网站主题色（无需登录）
 		apiRouter.GET("/pricing", middleware.TryUserAuth(), controller.GetPricing)
+		apiRouter.GET("/perf-metrics", middleware.TryUserAuth(), controller.GetPerfMetrics)
+		apiRouter.GET("/perf-metrics/summary", middleware.TryUserAuth(), controller.GetPerfMetricsSummary)
+		apiRouter.GET("/upstream-monitor", middleware.TryUserAuth(), controller.GetMarketplaceUpstreamMonitor)
+		apiRouter.GET("/upstream-monitor/summary", middleware.TryUserAuth(), controller.GetMarketplaceUpstreamMonitorSummary)
 		apiRouter.PUT("/pricing/sort", middleware.UserAuth(), controller.UpdatePricingSort)
 		// Registration mail uses the captcha-gated POST below. The legacy GET is
 		// retained only for authenticated account email binding, not as a bypass.

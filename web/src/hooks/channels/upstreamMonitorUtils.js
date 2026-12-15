@@ -17,6 +17,26 @@ along with this program. If not, see <https://www.gnu.org/licenses/>.
 For commercial licensing, please contact support@quantumnous.com
 */
 
+export const MATRIX_PATH =
+  '/api/v1/channel-monitor-v2/matrix?range=90m&group_by=platform_group&timezone=Asia%2FShanghai';
+
+// Preserve a custom monitoring origin when replacing a schedule URL.
+export const matrixEndpoint = (endpoint) => {
+  if (!endpoint?.trim() || endpoint.trim().startsWith('/')) return MATRIX_PATH;
+  try {
+    const url = new URL(endpoint);
+    return ['http:', 'https:'].includes(url.protocol)
+      ? url.origin + MATRIX_PATH
+      : null;
+  } catch {
+    return null;
+  }
+};
+
+// A published zero count can be redacted. Only an explicit false means idle.
+export const observedMetrics = (metrics) =>
+  metrics?.has_requests === false ? {} : metrics || {};
+
 const timestamp = (value) => {
   if (typeof value !== 'string' || !value) return null;
   const result = Date.parse(value);
@@ -34,14 +54,22 @@ export const getUpstreamMonitorFreshness = (snapshot, now = Date.now()) => {
     Number.isFinite(interval) && interval > 0 ? interval : 0;
   let dataThrough = timestamp(snapshot.coverage?.data_through);
   if (dataThrough == null) {
-    for (const item of snapshot.items || []) {
-      for (const bucket of item.buckets || []) {
+    // The full performance endpoint returns `items`, while the model-square
+    // upstream endpoint returns one flattened source with `buckets` at the
+    // top level. Treat both shapes identically so a recent fetch never hides
+    // stale upstream observations.
+    const items = Array.isArray(snapshot.items)
+      ? snapshot.items
+      : [{ buckets: snapshot.buckets }];
+    for (const item of items) {
+      for (const bucket of item?.buckets || []) {
         const start = timestamp(bucket.time);
-        if (start != null)
+        if (start != null) {
           dataThrough = Math.max(
             dataThrough ?? -Infinity,
             start + bucketSeconds * 1000,
           );
+        }
       }
     }
   }

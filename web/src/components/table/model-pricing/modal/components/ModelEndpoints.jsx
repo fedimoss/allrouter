@@ -18,7 +18,7 @@ For commercial licensing, please contact support@quantumnous.com
 */
 
 import React from 'react';
-import { Card, Avatar, Typography, Badge } from '@douyinfe/semi-ui';
+import { Card, Avatar, Typography, Badge, Toast } from '@douyinfe/semi-ui';
 import { IconLink } from '@douyinfe/semi-icons';
 
 const { Text } = Typography;
@@ -27,11 +27,11 @@ const ModelEndpoints = ({ modelData, endpointMap = {}, t }) => {
   const renderAPIEndpoints = () => {
     if (!modelData) return null;
 
-    const mapping = endpointMap;
     const types = modelData.supported_endpoint_types || [];
+    if (!types.length) return <Text type='tertiary'>{t('暂无数据')}</Text>;
 
     return types.map((type) => {
-      const info = mapping[type] || {};
+      const info = endpointMap?.[type] || {};
       let path = info.path || '';
       // 如果路径中包含 {model} 占位符，替换为真实模型名称
       if (path.includes('{model}')) {
@@ -50,7 +50,16 @@ const ModelEndpoints = ({ modelData, endpointMap = {}, t }) => {
             {type}
             {path && '：'}
             {path && (
-              <span className='text-gray-500 md:ml-1 break-all'>{path}</span>
+              <Text
+                type='secondary'
+                className='md:ml-1 break-all font-mono'
+                copyable={{
+                  content: path,
+                  onCopy: () => Toast.success(t('复制成功')),
+                }}
+              >
+                {path}
+              </Text>
             )}
           </span>
           {path && (

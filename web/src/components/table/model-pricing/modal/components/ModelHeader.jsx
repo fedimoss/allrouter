@@ -18,76 +18,63 @@ For commercial licensing, please contact support@quantumnous.com
 */
 
 import React from 'react';
-import { Typography, Toast, Avatar } from '@douyinfe/semi-ui';
+import { Typography, Toast } from '@douyinfe/semi-ui';
+import { Box } from 'lucide-react';
 import { getLobeHubIcon } from '../../../../../helpers';
 
-const { Paragraph } = Typography;
-
-const CARD_STYLES = {
-  container:
-    'w-12 h-12 rounded-2xl flex items-center justify-center relative shadow-md',
-  icon: 'w-8 h-8 flex items-center justify-center',
-};
-
-const ModelHeader = ({ modelData, vendorsMap = {}, t }) => {
-  // 获取模型图标（优先模型图标，其次供应商图标）
-  const getModelIcon = () => {
-    // 1) 优先使用模型自定义图标
-    if (modelData?.icon) {
-      return (
-        <div className={CARD_STYLES.container}>
-          <div className={CARD_STYLES.icon}>
-            {getLobeHubIcon(modelData.icon, 32)}
-          </div>
-        </div>
-      );
-    }
-    // 2) 退化为供应商图标
-    if (modelData?.vendor_icon) {
-      return (
-        <div className={CARD_STYLES.container}>
-          <div className={CARD_STYLES.icon}>
-            {getLobeHubIcon(modelData.vendor_icon, 32)}
-          </div>
-        </div>
-      );
-    }
-
-    // 如果没有供应商图标，使用模型名称的前两个字符
-    const avatarText = modelData?.model_name?.slice(0, 2).toUpperCase() || 'AI';
-    return (
-      <div className={CARD_STYLES.container}>
-        <Avatar
-          size='large'
-          style={{
-            width: 48,
-            height: 48,
-            borderRadius: 16,
-            fontSize: 16,
-            fontWeight: 'bold',
-          }}
-        >
-          {avatarText}
-        </Avatar>
-      </div>
-    );
-  };
+const ModelHeader = ({ modelData, t }) => {
+  if (!modelData) return null;
+  const {
+    model_name: name,
+    icon,
+    vendor_icon,
+    vendor_name,
+    billing_mode,
+    quota_type,
+  } = modelData;
+  const billing =
+    billing_mode === 'tiered_expr'
+      ? t('动态计费')
+      : billing_mode === 'per_second'
+        ? t('按秒计费')
+        : quota_type === 1
+          ? t('按次计费')
+          : quota_type === 0
+            ? t('按量计费')
+            : null;
 
   return (
-    <div className='flex items-center'>
-      {getModelIcon()}
-      <div className='ml-3 font-normal'>
-        <Paragraph
-          className='!mb-0 !text-lg !font-medium'
+    <div className='min-w-0'>
+      <div className='flex items-center gap-2.5'>
+        <span className='shrink-0'>
+          {icon || vendor_icon ? (
+            getLobeHubIcon(icon || vendor_icon, 21)
+          ) : (
+            <Box size={20} />
+          )}
+        </span>
+        <Typography.Paragraph
+          className='!mb-0 !text-xl !font-bold !font-mono !whitespace-normal break-all'
           copyable={{
-            content: modelData?.model_name || '',
+            content: name || '',
             onCopy: () => Toast.success({ content: t('已复制模型名称') }),
           }}
         >
-          <span className='truncate max-w-60 font-bold'>
-            {modelData?.model_name || t('未知模型')}
-          </span>
-        </Paragraph>
+          {name || t('未知模型')}
+        </Typography.Paragraph>
+      </div>
+      <div className='mt-1 flex items-center gap-2 text-xs font-normal text-[var(--semi-color-text-2)]'>
+        {vendor_name}
+        {vendor_name && billing && <span aria-hidden>·</span>}
+        <span
+          className={
+            billing_mode === 'tiered_expr'
+              ? 'text-[var(--semi-color-warning)]'
+              : ''
+          }
+        >
+          {billing}
+        </span>
       </div>
     </div>
   );

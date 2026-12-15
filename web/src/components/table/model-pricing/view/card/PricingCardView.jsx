@@ -314,7 +314,6 @@ const PricingCardView = ({
             );
           }
 
-
           return (
             <Card key={modelKey || index} className={`pricing-market-desktop-card${isSelected ? ' is-selected' : ''}`} bodyStyle={{ padding: 0, height: '100%' }}>
               <div

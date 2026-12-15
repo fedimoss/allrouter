@@ -11,6 +11,11 @@ type Config struct {
 	// Persist the origin authorized when headers were entered, independently of
 	// a root-relative Endpoint and later channel BaseURL edits.
 	HeadersOrigin string `json:"headers_origin,omitempty"`
+	// A refresh token opts into the same-origin Sub2API session refresh protocol.
+	// Its origin is independent of the separately editable request headers.
+	RefreshToken       string `json:"refresh_token,omitempty"`
+	RefreshTokenOrigin string `json:"refresh_token_origin,omitempty"`
+	RefreshSessionID   string `json:"refresh_session_id,omitempty"`
 }
 
 type Latency struct {
@@ -23,12 +28,14 @@ type Latency struct {
 // Pointers preserve zero values and distinguish redacted/missing metrics. Rates
 // are upstream-reported fractions, never inferred from potentially hidden counts.
 type Metrics struct {
-	RequestCount *int64   `json:"request_count,omitempty"`
-	SuccessRate  *float64 `json:"success_rate,omitempty"`
-	ErrorRate    *float64 `json:"error_rate,omitempty"`
-	CacheRate    *float64 `json:"cache_rate,omitempty"`
-	TTFT         Latency  `json:"ttft"`
-	Duration     Latency  `json:"duration"`
+	HasRequests    *bool    `json:"has_requests,omitempty"`
+	RequestCount   *int64   `json:"request_count,omitempty"`
+	SuccessRate    *float64 `json:"success_rate,omitempty"`
+	RawSuccessRate *float64 `json:"raw_success_rate,omitempty"`
+	ErrorRate      *float64 `json:"error_rate,omitempty"`
+	CacheRate      *float64 `json:"cache_rate,omitempty"`
+	TTFT           Latency  `json:"ttft"`
+	Duration       Latency  `json:"duration"`
 }
 
 type Bucket struct {
@@ -50,12 +57,19 @@ type Schedule struct {
 	NextRunAt       string `json:"next_run_at,omitempty"`
 }
 
+// Serving is a point-in-time observation, independent of interval health.
+type Serving struct {
+	State     string `json:"state"`
+	CheckedAt string `json:"checked_at,omitempty"`
+}
+
 type Item struct {
 	GroupID        int             `json:"group_id"`
 	Name           string          `json:"name"`
 	Platform       string          `json:"platform,omitempty"`
 	Models         []string        `json:"models,omitempty"`
 	Status         string          `json:"status"`
+	Serving        *Serving        `json:"serving,omitempty"`
 	Score          *float64        `json:"score,omitempty"`
 	Metrics        Metrics         `json:"metrics"`
 	Buckets        []Bucket        `json:"buckets,omitempty"`

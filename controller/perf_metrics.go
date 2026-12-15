@@ -2,41 +2,76 @@ package controller
 
 import (
 	"net/http"
+	"sort"
 	"strconv"
+	"strings"
 
+	"github.com/QuantumNous/new-api/common"
 	perfmetrics "github.com/QuantumNous/new-api/pkg/perf_metrics"
-	"github.com/QuantumNous/new-api/setting/ratio_setting"
 
 	"github.com/gin-gonic/gin"
-	"github.com/samber/lo"
 )
 
-func GetPerfMetricsSummary(c *gin.Context) {
-	hours := 24
-	if rawHours := c.Query("hours"); rawHours != "" {
-		if parsed, err := strconv.Atoi(rawHours); err == nil {
-			hours = parsed
-		}
+func performanceHours(c *gin.Context) int {
+	hours, err := strconv.Atoi(c.Query("hours"))
+	if err != nil || hours <= 0 {
+		return 24
 	}
+	if hours > 24*30 {
+		return 24 * 30
+	}
+	return hours
+}
 
-	activeGroups := append(lo.Keys(ratio_setting.GetGroupRatioCopy()), "auto")
-	result, err := perfmetrics.QuerySummaryAll(hours, activeGroups)
+func performanceQueryError(c *gin.Context, err error) {
+	common.SysError("failed to load model performance: " + err.Error())
+	c.JSON(http.StatusInternalServerError, gin.H{"success": false, "message": "Unable to load model performance"})
+}
+
+func GetPerfMetricsSummary(c *gin.Context) {
+	c.Header("Cache-Control", "no-store")
+	visible, err := marketplaceMonitorVisibility(c)
 	if err != nil {
-		c.JSON(http.StatusInternalServerError, gin.H{
-			"success": false,
-			"message": err.Error(),
-		})
+		performanceQueryError(c, err)
 		return
 	}
-
-	c.JSON(http.StatusOK, gin.H{
-		"success": true,
-		"data":    result,
-	})
+	modelGroups := make(map[string][]string)
+	groupSet := make(map[string]bool)
+	for _, item := range visible {
+		for _, group := range item.groups {
+			if !common.StringsContains(modelGroups[item.baseModel], group) {
+				modelGroups[item.baseModel] = append(modelGroups[item.baseModel], group)
+			}
+			groupSet[group] = true
+		}
+	}
+	groups := make([]string, 0, len(groupSet))
+	for group := range groupSet {
+		groups = append(groups, group)
+	}
+	result, err := perfmetrics.QuerySummaryAll(performanceHours(c), groups, modelGroups)
+	if err != nil {
+		performanceQueryError(c, err)
+		return
+	}
+	byBase := make(map[string]perfmetrics.ModelSummary)
+	for _, summary := range result.Models {
+		byBase[summary.ModelName] = summary
+	}
+	result.Models = []perfmetrics.ModelSummary{}
+	for publicName, entry := range visible {
+		if summary, ok := byBase[entry.baseModel]; ok {
+			summary.ModelName = publicName
+			result.Models = append(result.Models, summary)
+		}
+	}
+	sort.Slice(result.Models, func(i, j int) bool { return result.Models[i].ModelName < result.Models[j].ModelName })
+	c.JSON(http.StatusOK, gin.H{"success": true, "data": result})
 }
 
 func GetPerfMetrics(c *gin.Context) {
-	modelName := c.Query("model")
+	c.Header("Cache-Control", "no-store")
+	modelName := strings.TrimSpace(c.Query("model"))
 	if modelName == "" {
 		c.JSON(http.StatusBadRequest, gin.H{
 			"success": false,
@@ -45,38 +80,39 @@ func GetPerfMetrics(c *gin.Context) {
 		return
 	}
 
-	hours := 24
-	if rawHours := c.Query("hours"); rawHours != "" {
-		if parsed, err := strconv.Atoi(rawHours); err == nil {
-			hours = parsed
-		}
+	visible, err := marketplaceMonitorVisibility(c)
+	if err != nil {
+		performanceQueryError(c, err)
+		return
 	}
-
+	entry, ok := visible[modelName]
+	if !ok {
+		c.JSON(http.StatusNotFound, gin.H{"success": false, "message": "Model is not available"})
+		return
+	}
+	group := strings.TrimSpace(c.Query("group"))
+	if group == "all" {
+		group = ""
+	}
+	if group != "" && !common.StringsContains(entry.groups, group) {
+		c.JSON(http.StatusNotFound, gin.H{"success": false, "message": "Model group is not available"})
+		return
+	}
 	result, err := perfmetrics.Query(perfmetrics.QueryParams{
-		Model: modelName,
-		Group: c.Query("group"),
-		Hours: hours,
+		Model:  entry.baseModel,
+		Group:  group,
+		Groups: entry.groups,
+		Hours:  performanceHours(c),
 	})
 	if err != nil {
-		c.JSON(http.StatusInternalServerError, gin.H{
-			"success": false,
-			"message": err.Error(),
-		})
+		performanceQueryError(c, err)
 		return
 	}
 
-	result.Groups = filterActiveGroups(result.Groups)
+	result.ModelName = modelName
 
 	c.JSON(http.StatusOK, gin.H{
 		"success": true,
 		"data":    result,
-	})
-}
-
-func filterActiveGroups(groups []perfmetrics.GroupResult) []perfmetrics.GroupResult {
-	activeRatios := ratio_setting.GetGroupRatioCopy()
-	return lo.Filter(groups, func(g perfmetrics.GroupResult, _ int) bool {
-		_, ok := activeRatios[g.Group]
-		return ok || g.Group == "auto"
 	})
 }

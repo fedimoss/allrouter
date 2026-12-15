@@ -34,6 +34,7 @@ export const useModelPricingData = () => {
   const [selectedGroup, setSelectedGroup] = useState('all');
   const [showModelDetail, setShowModelDetail] = useState(false);
   const [selectedModel, setSelectedModel] = useState(null);
+  const detailCloseTimer = useRef(null);
   const [filterGroup, setFilterGroup] = useState('all'); // 用于 Table 的可用分组筛选，"all" 表示不过滤
   const [filterQuotaType, setFilterQuotaType] = useState('all'); // 计费类型筛选: 'all' | 0 | 1
   const [filterEndpointType, setFilterEndpointType] = useState('all'); // 端点类型筛选: 'all' | string
@@ -51,6 +52,7 @@ export const useModelPricingData = () => {
   const [usableGroup, setUsableGroup] = useState({});
   const [endpointMap, setEndpointMap] = useState({});
   const [autoGroups, setAutoGroups] = useState([]);
+  const pricingAbortRef = useRef(null);
   const [pricingSortConfig, setPricingSortConfig] = useState({
     mode: 'hot',
     criteria: [],
@@ -202,11 +204,12 @@ export const useModelPricingData = () => {
     return `$${priceInUSD.toFixed(3)}`;
   };
 
-  const setModelsFormat = (models, groupRatio, vendorMap) => {
+  const setModelsFormat = (models, groupRatio, vendorMap, channelStatusMap) => {
     for (let i = 0; i < models.length; i++) {
       const m = models[i];
       m.key = m.model_name;
       m.group_ratio = groupRatio[m.model_name];
+      m.channel_statuses = channelStatusMap?.[m.model_name] || null;
 
       if (m.vendor_id && vendorMap[m.vendor_id]) {
         const vendor = vendorMap[m.vendor_id];
@@ -235,54 +238,94 @@ export const useModelPricingData = () => {
     setModels(models);
   };
 
-  const loadPricing = async () => {
-    setLoading(true);
-    let url = '/api/pricing';
-    const res = await API.get(url);
-    const {
-      success,
-      message,
-      data,
-      vendors,
-      group_ratio,
-      usable_group,
-      supported_endpoint,
-      auto_groups,
-      sort_config,
-    } = res.data;
-    if (success) {
-      setGroupRatio(group_ratio);
-      setUsableGroup(usable_group);
-      setSelectedGroup('all');
-      // 构建供应商 Map 方便查找
-      const vendorMap = {};
-      if (Array.isArray(vendors)) {
-        vendors.forEach((v) => {
-          vendorMap[v.id] = v;
-        });
-      }
-      setVendorsMap(vendorMap);
-      setEndpointMap(supported_endpoint || {});
-      setAutoGroups(auto_groups || []);
-      setPricingSortConfig(
-        sort_config && typeof sort_config === 'object'
-          ? {
-              mode: sort_config.mode || 'hot',
-              criteria: Array.isArray(sort_config.criteria)
-                ? sort_config.criteria
-                : [],
-              weights:
-                sort_config.weights && typeof sort_config.weights === 'object'
-                  ? sort_config.weights
-                  : {},
-            }
-          : { mode: 'hot', criteria: [], weights: {} },
+  // Use one abort signal per refresh for both requests. A replaced or
+  // unmounted page must never start a second fetch or apply stale results.
+  const loadUpstreamMonitorSummary = async (signal) => {
+    try {
+      const { data } = await API.get('/api/upstream-monitor/summary', {
+        signal,
+        skipErrorHandler: true,
+        disableDuplicate: true,
+      });
+      const statuses = data?.data?.models;
+      if (signal.aborted || !data?.success || !statuses) return;
+      setModels((current) =>
+        current.map((model) => ({
+          ...model,
+          upstream_monitor_statuses: statuses[model.model_name],
+        })),
       );
-      setModelsFormat(data, group_ratio, vendorMap);
-    } else {
-      showError(message);
+    } catch {
+      // Monitoring is optional. Leave pricing and local routing intact.
     }
-    setLoading(false);
+  };
+
+  const loadPricing = async () => {
+    pricingAbortRef.current?.abort();
+    const abort = new AbortController();
+    pricingAbortRef.current = abort;
+    setLoading(true);
+    try {
+      const res = await API.get('/api/pricing', {
+        signal: abort.signal,
+        skipErrorHandler: true,
+        disableDuplicate: true,
+      });
+      if (abort.signal.aborted) return;
+      const {
+        success,
+        message,
+        data,
+        vendors,
+        group_ratio,
+        usable_group,
+        supported_endpoint,
+        auto_groups,
+        sort_config,
+        channel_status,
+      } = res.data;
+      if (success) {
+        setGroupRatio(group_ratio);
+        setUsableGroup(usable_group);
+        setSelectedGroup('all');
+        // 构建供应商 Map 方便查找
+        const vendorMap = {};
+        if (Array.isArray(vendors)) {
+          vendors.forEach((v) => {
+            vendorMap[v.id] = v;
+          });
+        }
+        setVendorsMap(vendorMap);
+        setEndpointMap(supported_endpoint || {});
+        setAutoGroups(auto_groups || []);
+        setPricingSortConfig(
+          sort_config && typeof sort_config === 'object'
+            ? {
+                mode: sort_config.mode || 'hot',
+                criteria: Array.isArray(sort_config.criteria)
+                  ? sort_config.criteria
+                  : [],
+                weights:
+                  sort_config.weights && typeof sort_config.weights === 'object'
+                    ? sort_config.weights
+                    : {},
+              }
+            : { mode: 'hot', criteria: [], weights: {} },
+        );
+        // 上游监控是模型广场的可选扩展。先展示价格与渠道数据，再异步
+        // 填充监控徽标，避免慢的上游接口阻塞首屏。
+        setModelsFormat(data, group_ratio, vendorMap, channel_status);
+        setLoading(false);
+        void loadUpstreamMonitorSummary(abort.signal);
+      } else {
+        showError(message);
+        setLoading(false);
+      }
+    } catch (error) {
+      if (abort.signal.aborted) return;
+      showError(error);
+      setLoading(false);
+    }
   };
 
   const refresh = async () => {
@@ -334,16 +377,28 @@ export const useModelPricingData = () => {
   };
 
   const openModelDetail = (model) => {
+    clearTimeout(detailCloseTimer.current);
+    detailCloseTimer.current = null;
     setSelectedModel(model);
     setShowModelDetail(true);
   };
 
   const closeModelDetail = () => {
     setShowModelDetail(false);
-    setTimeout(() => {
+    clearTimeout(detailCloseTimer.current);
+    detailCloseTimer.current = setTimeout(() => {
       setSelectedModel(null);
+      detailCloseTimer.current = null;
     }, 300);
   };
+
+  useEffect(
+    () => () => {
+      clearTimeout(detailCloseTimer.current);
+      pricingAbortRef.current?.abort();
+    },
+    [],
+  );
 
   useEffect(() => {
     refresh().then();

@@ -101,7 +101,9 @@ type RelayInfo struct {
 	TokenUnlimited    bool
 	StartTime         time.Time
 	FirstResponseTime time.Time
-	isFirstResponse   bool
+	// Observed output usage for the final, once-per-request performance sample.
+	PerformanceOutputTokens int64
+	isFirstResponse         bool
 	//SendLastReasoningResponse bool
 	IsStream                         bool
 	IsGeminiBatchEmbedding           bool

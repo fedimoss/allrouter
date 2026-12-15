@@ -48,12 +48,18 @@ func UpsertPerfMetric(metric *PerfMetric) error {
 	}).Create(metric).Error
 }
 
-func GetPerfMetrics(modelName string, group string, startTs int64, endTs int64) ([]PerfMetric, error) {
+func GetPerfMetrics(modelName string, group string, startTs int64, endTs int64, allowedGroups ...[]string) ([]PerfMetric, error) {
 	var metrics []PerfMetric
 	query := DB.Model(&PerfMetric{}).
 		Where("model_name = ? AND bucket_ts >= ? AND bucket_ts <= ?", modelName, startTs, endTs)
 	if group != "" {
 		query = query.Where(commonGroupCol+" = ?", group)
+	}
+	if len(allowedGroups) > 0 && allowedGroups[0] != nil {
+		if len(allowedGroups[0]) == 0 {
+			return []PerfMetric{}, nil
+		}
+		query = query.Where(commonGroupCol+" IN ?", allowedGroups[0])
 	}
 	err := query.Order("bucket_ts ASC").Find(&metrics).Error
 	return metrics, err
@@ -61,6 +67,7 @@ func GetPerfMetrics(modelName string, group string, startTs int64, endTs int64) 
 
 type PerfMetricSummary struct {
 	ModelName      string `json:"model_name"`
+	Group          string `json:"-"`
 	RequestCount   int64  `json:"request_count"`
 	SuccessCount   int64  `json:"success_count"`
 	TotalLatencyMs int64  `json:"total_latency_ms"`
@@ -71,7 +78,7 @@ type PerfMetricSummary struct {
 func GetPerfMetricsSummaryAll(startTs int64, endTs int64, groups []string) ([]PerfMetricSummary, error) {
 	var summaries []PerfMetricSummary
 	query := DB.Model(&PerfMetric{}).
-		Select("model_name, SUM(request_count) as request_count, SUM(success_count) as success_count, SUM(total_latency_ms) as total_latency_ms, SUM(output_tokens) as output_tokens, SUM(generation_ms) as generation_ms").
+		Select("model_name, "+commonGroupCol+", SUM(request_count) as request_count, SUM(success_count) as success_count, SUM(total_latency_ms) as total_latency_ms, SUM(output_tokens) as output_tokens, SUM(generation_ms) as generation_ms").
 		Where("bucket_ts >= ? AND bucket_ts <= ?", startTs, endTs)
 	if groups != nil {
 		if len(groups) == 0 {
@@ -80,7 +87,7 @@ func GetPerfMetricsSummaryAll(startTs int64, endTs int64, groups []string) ([]Pe
 		query = query.Where(commonGroupCol+" IN ?", groups)
 	}
 	err := query.
-		Group("model_name").
+		Group("model_name, " + commonGroupCol).
 		Having("SUM(request_count) > 0").
 		Find(&summaries).Error
 	return summaries, err

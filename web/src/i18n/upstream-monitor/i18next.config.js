@@ -23,6 +23,14 @@ export default {
   extract: {
     input: [
       'src/components/table/channels/modals/ChannelUpstreamMonitorModal.jsx',
+      'src/components/table/channels/UpstreamMonitorHistory.jsx',
+      'src/components/table/model-pricing/ChannelStatusBadge.jsx',
+      'src/components/table/model-pricing/UpstreamMonitorStatusBadge.jsx',
+      'src/components/table/model-pricing/modal/ModelDetailSideSheet.jsx',
+      'src/components/table/model-pricing/modal/components/ModelPerformance.jsx',
+      'src/components/table/model-pricing/modal/components/PerformanceDashboard.jsx',
+      'src/components/table/model-pricing/modal/components/ModelUpstreamMonitor.jsx',
+      'src/pages/Setting/Operation/SettingsMonitoring.jsx',
     ],
     output: 'src/i18n/upstream-monitor/{{language}}.json',
     primaryLanguage: 'en',

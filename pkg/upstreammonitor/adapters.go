@@ -19,11 +19,14 @@ type health struct {
 }
 
 type matrixItem struct {
-	Platform string  `json:"platform"`
-	GroupID  int     `json:"group_id"`
-	Name     string  `json:"group_name"`
-	Metrics  Metrics `json:"metrics"`
-	Health   health  `json:"health"`
+	Platform string   `json:"platform"`
+	GroupID  int      `json:"group_id"`
+	Name     string   `json:"group_name"`
+	Model    string   `json:"model"`
+	Models   []string `json:"models"`
+	Metrics  Metrics  `json:"metrics"`
+	Health   health   `json:"health"`
+	Serving  *Serving `json:"serving"`
 	Buckets  []struct {
 		Start   string  `json:"bucket_start"`
 		Metrics Metrics `json:"metrics"`
@@ -118,6 +121,7 @@ func Parse(adapter string, body []byte) (*Snapshot, error) {
 			// A schedule is configuration, even if a third-party normalized source
 			// accidentally includes metric fields alongside the schedule.
 			item.Status = "unknown"
+			item.Serving = nil
 			item.Score = nil
 			item.Metrics = Metrics{}
 			item.Buckets = nil
@@ -128,6 +132,15 @@ func Parse(adapter string, body []byte) (*Snapshot, error) {
 			return nil, errFormat
 		}
 		item.Status = normalizeStatus(item.Status)
+		if s := item.Serving; s != nil {
+			s.State = strings.ToLower(strings.TrimSpace(s.State))
+			if s.State != "available" && s.State != "unavailable" {
+				s.State = "unknown"
+			}
+			if !validTimestamp(s.CheckedAt) {
+				s.CheckedAt = ""
+			}
+		}
 		if item.Schedule != nil {
 			if item.Schedule.IntervalMinutes != nil && *item.Schedule.IntervalMinutes < 0 {
 				return nil, errFormat
@@ -172,7 +185,7 @@ func validMetrics(metrics Metrics) bool {
 	if metrics.RequestCount != nil && *metrics.RequestCount < 0 {
 		return false
 	}
-	if !validNumber(metrics.SuccessRate, 1) || !validNumber(metrics.ErrorRate, 1) || !validNumber(metrics.CacheRate, 1) {
+	if !validNumber(metrics.SuccessRate, 1) || !validNumber(metrics.RawSuccessRate, 1) || !validNumber(metrics.ErrorRate, 1) || !validNumber(metrics.CacheRate, 1) {
 		return false
 	}
 	for _, latency := range []Latency{metrics.TTFT, metrics.Duration} {
@@ -199,7 +212,24 @@ func parseMatrix(data []byte) (*Snapshot, error) {
 		if entry.GroupID <= 0 && entry.Platform == "" && entry.Name == "" {
 			return nil, errFormat
 		}
-		item := Item{GroupID: entry.GroupID, Name: entry.Name, Platform: entry.Platform, Status: entry.Health.Overall, Score: entry.Health.Score, Metrics: entry.Metrics, QualityEnabled: entry.QualityEnabled}
+		models := entry.Models
+		if entry.Model != "" {
+			found := false
+			for _, name := range models {
+				if name == entry.Model {
+					found = true
+					break
+				}
+			}
+			if !found {
+				models = append([]string{entry.Model}, models...)
+			}
+		}
+		item := Item{
+			GroupID: entry.GroupID, Name: entry.Name, Platform: entry.Platform, Models: models,
+			Status: entry.Health.Overall, Score: entry.Health.Score, Serving: entry.Serving,
+			Metrics: entry.Metrics, QualityEnabled: entry.QualityEnabled,
+		}
 		for _, bucket := range entry.Buckets {
 			item.Buckets = append(item.Buckets, Bucket{Time: bucket.Start, Metrics: bucket.Metrics, Status: bucket.Health.Overall, Score: bucket.Health.Score})
 		}

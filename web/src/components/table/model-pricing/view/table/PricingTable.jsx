@@ -31,6 +31,7 @@ const PricingTable = ({
   rowSelection,
   pageSize,
   selectedGroup,
+  filterGroup = selectedGroup,
   groupRatio,
   copyText,
   setModalImageUrl,
@@ -58,6 +59,7 @@ const PricingTable = ({
       tokenUnit,
       displayPrice,
       showRatio,
+      selectedGroupStatus: filterGroup,
     });
   }, [
     t,
@@ -71,6 +73,7 @@ const PricingTable = ({
     tokenUnit,
     displayPrice,
     showRatio,
+    filterGroup,
   ]);
 
   const processedColumns = useMemo(() => {

@@ -1,12 +1,17 @@
 package perf_metrics_setting
 
-import "github.com/QuantumNous/new-api/setting/config"
+import (
+	"strings"
+
+	"github.com/QuantumNous/new-api/setting/config"
+)
 
 type PerfMetricsSetting struct {
-	Enabled       bool   `json:"enabled"`
-	FlushInterval int    `json:"flush_interval"`
-	BucketTime    string `json:"bucket_time"`
-	RetentionDays int    `json:"retention_days"`
+	Enabled        bool   `json:"enabled"`
+	ModelAllowlist string `json:"model_allowlist"`
+	FlushInterval  int    `json:"flush_interval"`
+	BucketTime     string `json:"bucket_time"`
+	RetentionDays  int    `json:"retention_days"`
 }
 
 var perfMetricsSetting = PerfMetricsSetting{
@@ -22,6 +27,29 @@ func init() {
 
 func GetSetting() PerfMetricsSetting {
 	return perfMetricsSetting
+}
+
+// ShouldCollectModel matches the local request model name before channel model
+// mapping. An empty allowlist preserves collection for all models.
+func (s PerfMetricsSetting) ShouldCollectModel(modelName string) bool {
+	if !s.Enabled || modelName == "" {
+		return false
+	}
+	models := strings.FieldsFunc(s.ModelAllowlist, func(r rune) bool {
+		return r == '\n' || r == '\r' || r == ',' || r == '，'
+	})
+	hasModels := false
+	for _, name := range models {
+		name = strings.TrimSpace(name)
+		if name == "" {
+			continue
+		}
+		hasModels = true
+		if name == modelName {
+			return true
+		}
+	}
+	return !hasModels
 }
 
 func GetBucketSeconds() int64 {

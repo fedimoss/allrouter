@@ -29,6 +29,13 @@ import ruTranslation from './locales/ru.json';
 import jaTranslation from './locales/ja.json';
 import viTranslation from './locales/vi.json';
 import { supportedLanguages } from './language';
+import upstreamMonitorEn from './upstream-monitor/en.json';
+import upstreamMonitorFr from './upstream-monitor/fr.json';
+import upstreamMonitorZhCN from './upstream-monitor/zh-CN.json';
+import upstreamMonitorZhTW from './upstream-monitor/zh-TW.json';
+import upstreamMonitorRu from './upstream-monitor/ru.json';
+import upstreamMonitorJa from './upstream-monitor/ja.json';
+import upstreamMonitorVi from './upstream-monitor/vi.json';
 
 i18n
   .use(LanguageDetector)
@@ -37,13 +44,19 @@ i18n
     load: 'currentOnly',
     supportedLngs: supportedLanguages,
     resources: {
-      en: enTranslation,
-      'zh-CN': zhCNTranslation,
-      'zh-TW': zhTWTranslation,
-      fr: frTranslation,
-      ru: ruTranslation,
-      ja: jaTranslation,
-      vi: viTranslation,
+      en: { ...enTranslation, upstreamMonitor: upstreamMonitorEn.translation },
+      'zh-CN': {
+        ...zhCNTranslation,
+        upstreamMonitor: upstreamMonitorZhCN.translation,
+      },
+      'zh-TW': {
+        ...zhTWTranslation,
+        upstreamMonitor: upstreamMonitorZhTW.translation,
+      },
+      fr: { ...frTranslation, upstreamMonitor: upstreamMonitorFr.translation },
+      ru: { ...ruTranslation, upstreamMonitor: upstreamMonitorRu.translation },
+      ja: { ...jaTranslation, upstreamMonitor: upstreamMonitorJa.translation },
+      vi: { ...viTranslation, upstreamMonitor: upstreamMonitorVi.translation },
     },
     fallbackLng: 'zh-CN',
     nsSeparator: false,

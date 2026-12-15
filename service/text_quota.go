@@ -646,6 +646,7 @@ func usageForTextBilling(relayInfo *relaycommon.RelayInfo, usage *dto.Usage) *dt
 
 // 文本模型扣除费用
 func PostTextConsumeQuota(ctx *gin.Context, relayInfo *relaycommon.RelayInfo, usage *dto.Usage, extraContent []string) {
+	ObserveModelPerformanceUsage(relayInfo, usage)
 	originUsage := usage
 	if usage == nil {
 		extraContent = append(extraContent, "上游无计费信息")

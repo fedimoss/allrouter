@@ -13,15 +13,16 @@ import (
 )
 
 type channelUpstreamMonitorConfigView struct {
-	Enabled           bool   `json:"enabled"`
-	Adapter           string `json:"adapter"`
-	Endpoint          string `json:"endpoint"`
-	GroupIDs          []int  `json:"group_ids"`
-	HeadersConfigured bool   `json:"headers_configured"`
+	Enabled                bool   `json:"enabled"`
+	Adapter                string `json:"adapter"`
+	Endpoint               string `json:"endpoint"`
+	GroupIDs               []int  `json:"group_ids"`
+	HeadersConfigured      bool   `json:"headers_configured"`
+	RefreshTokenConfigured bool   `json:"refresh_token_configured"`
 }
 
 func upstreamMonitorConfigView(config upstreammonitor.Config) channelUpstreamMonitorConfigView {
-	return channelUpstreamMonitorConfigView{Enabled: config.Enabled, Adapter: config.Adapter, Endpoint: config.Endpoint, GroupIDs: config.GroupIDs, HeadersConfigured: len(config.Headers) > 0}
+	return channelUpstreamMonitorConfigView{Enabled: config.Enabled, Adapter: config.Adapter, Endpoint: config.Endpoint, GroupIDs: config.GroupIDs, HeadersConfigured: len(config.Headers) > 0, RefreshTokenConfigured: config.RefreshToken != ""}
 }
 
 func upstreamMonitorChannel(c *gin.Context) (*model.Channel, bool) {
@@ -59,7 +60,8 @@ func SaveChannelUpstreamMonitorConfig(c *gin.Context) {
 	}
 	var request *struct {
 		upstreammonitor.Config
-		KeepHeaders bool `json:"keep_headers"`
+		KeepHeaders       bool `json:"keep_headers"`
+		ClearRefreshToken bool `json:"clear_refresh_token"`
 	}
 	c.Request.Body = http.MaxBytesReader(c.Writer, c.Request.Body, 64<<10)
 	body, err := io.ReadAll(c.Request.Body)
@@ -67,7 +69,7 @@ func SaveChannelUpstreamMonitorConfig(c *gin.Context) {
 		common.ApiErrorMsg(c, "Invalid upstream monitor configuration")
 		return
 	}
-	if err := model.SaveChannelUpstreamMonitorConfig(channel.Id, request.Config, request.KeepHeaders); err != nil {
+	if err := model.SaveChannelUpstreamMonitorConfig(channel.Id, request.Config, request.KeepHeaders, request.ClearRefreshToken); err != nil {
 		common.ApiError(c, err)
 		return
 	}

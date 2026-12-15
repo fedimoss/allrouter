@@ -1,6 +1,7 @@
 package model
 
 import (
+	"context"
 	"errors"
 	"fmt"
 
@@ -8,6 +9,7 @@ import (
 	"github.com/QuantumNous/new-api/pkg/upstreammonitor"
 	"gorm.io/gorm"
 	"gorm.io/gorm/clause"
+	"gorm.io/gorm/logger"
 )
 
 // The Secret suffix keeps the entire configuration, including authentication
@@ -18,7 +20,25 @@ func channelUpstreamMonitorOptionKey(channelID int) string {
 }
 
 func GetChannelUpstreamMonitorConfig(channelID int) (upstreammonitor.Config, error) {
-	return getChannelUpstreamMonitorConfig(DB, channelID)
+	return getChannelUpstreamMonitorConfig(upstreamMonitorSecretDB(DB), channelID)
+}
+
+// SQL errors and debug traces must not include the JSON containing credentials.
+func upstreamMonitorSecretDB(db *gorm.DB) *gorm.DB {
+	return db.Session(&gorm.Session{Logger: logger.Default.LogMode(logger.Silent)})
+}
+
+func lockUpstreamMonitorChannel(tx *gorm.DB, channelID int) (*Channel, error) {
+	// SQLite omits FOR UPDATE. Reserve its writer before reading either row, so
+	// another process cannot redeem the same rotating token in parallel.
+	if tx.Dialector.Name() == "sqlite" {
+		if err := tx.Model(&Channel{}).Where("id = ?", channelID).UpdateColumn("id", channelID).Error; err != nil {
+			return nil, err
+		}
+	}
+	var channel Channel
+	err := tx.Clauses(clause.Locking{Strength: "UPDATE"}).Select("id", "type", "base_url", "setting").First(&channel, channelID).Error
+	return &channel, err
 }
 
 func getChannelUpstreamMonitorConfig(db *gorm.DB, channelID int) (upstreammonitor.Config, error) {
@@ -37,21 +57,34 @@ func getChannelUpstreamMonitorConfig(db *gorm.DB, channelID int) (upstreammonito
 
 // keepHeaders allows a write-only credential field: an unchanged form never
 // has to retrieve stored secrets. Passing false replaces (or clears) all headers.
-func SaveChannelUpstreamMonitorConfig(channelID int, config upstreammonitor.Config, keepHeaders bool) error {
+func SaveChannelUpstreamMonitorConfig(channelID int, config upstreammonitor.Config, keepHeaders bool, clearRefreshToken ...bool) error {
 	config.Normalize()
 	if err := config.Validate(); err != nil {
 		return err
 	}
-	return DB.Transaction(func(tx *gorm.DB) error {
-		var channel Channel
-		if err := tx.Clauses(clause.Locking{Strength: "UPDATE"}).Select("id", "type", "base_url").First(&channel, channelID).Error; err != nil {
+	return upstreamMonitorSecretDB(DB).Transaction(func(tx *gorm.DB) error {
+		channel, err := lockUpstreamMonitorChannel(tx, channelID)
+		if err != nil {
 			return err
 		}
+		stored, err := getChannelUpstreamMonitorConfig(tx, channelID)
+		if err != nil {
+			return err
+		}
+		clearRefresh := len(clearRefreshToken) > 0 && clearRefreshToken[0]
+		replaceRefresh := config.RefreshToken != ""
+		if clearRefresh && replaceRefresh {
+			return errors.New("Invalid upstream monitor configuration")
+		}
+		// Internal origin/session fields are never accepted from API input.
+		config.RefreshTokenOrigin = stored.RefreshTokenOrigin
+		config.RefreshSessionID = stored.RefreshSessionID
+		if clearRefresh {
+			config.RefreshToken, config.RefreshTokenOrigin, config.RefreshSessionID = "", "", ""
+		} else if !replaceRefresh {
+			config.RefreshToken = stored.RefreshToken
+		}
 		if keepHeaders {
-			stored, err := getChannelUpstreamMonitorConfig(tx, channelID)
-			if err != nil {
-				return err
-			}
 			config.Headers = stored.Headers
 			config.HeadersOrigin = stored.HeadersOrigin
 		} else {
@@ -60,21 +93,29 @@ func SaveChannelUpstreamMonitorConfig(channelID int, config upstreammonitor.Conf
 		// Turning monitoring off must remain possible after a BaseURL change or
 		// with legacy credentials. Keep their original binding; validate it again
 		// before re-enabling. Newly entered headers still require a valid target.
-		if len(config.Headers) > 0 && (config.Enabled || !keepHeaders) {
+		if (len(config.Headers) > 0 || config.RefreshToken != "") && (config.Enabled || !keepHeaders || replaceRefresh) {
 			endpoint, err := upstreammonitor.ResolveEndpoint(channel.GetBaseURL(), config.Endpoint)
 			if err != nil {
 				return err
 			}
-			if keepHeaders {
-				if err := config.CheckHeadersOrigin(endpoint); err != nil {
-					return err
-				}
-			} else {
-				config.HeadersOrigin, err = upstreammonitor.EndpointOrigin(endpoint)
-				if err != nil {
-					return err
-				}
+			origin, err := upstreammonitor.EndpointOrigin(endpoint)
+			if err != nil {
+				return err
 			}
+			if !keepHeaders {
+				config.HeadersOrigin = origin
+			}
+			if replaceRefresh {
+				config.RefreshTokenOrigin = origin
+			}
+			if err := config.CheckHeadersOrigin(endpoint); err != nil {
+				return err
+			}
+		}
+		// Any saved edit invalidates refresh work started from an older form,
+		// including disabling then re-enabling an otherwise identical config.
+		if config.RefreshToken != "" {
+			config.RefreshSessionID = common.GetUUID()
 		}
 		if err := config.Validate(); err != nil {
 			return err
@@ -85,6 +126,57 @@ func SaveChannelUpstreamMonitorConfig(channelID int, config upstreammonitor.Conf
 		}
 		return tx.Save(&Option{Key: channelUpstreamMonitorOptionKey(channelID), Value: string(value)}).Error
 	})
+}
+
+var ErrUpstreamMonitorSessionChanged = errors.New("Upstream monitor configuration changed; refresh and try again")
+
+// RotateChannelUpstreamMonitorSession serializes exchanges across instances
+// sharing the database. The callback runs after re-reading the current session;
+// it can reuse a pair already rotated by a preceding request. Config saves and
+// channel deletion use the same channel row lock.
+func RotateChannelUpstreamMonitorSession(ctx context.Context, channelID int, sessionID string, exchange func(*Channel, upstreammonitor.Config) (string, string, error)) (upstreammonitor.Config, error) {
+	var result upstreammonitor.Config
+	err := upstreamMonitorSecretDB(DB).WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+		channel, err := lockUpstreamMonitorChannel(tx, channelID)
+		if err != nil {
+			return ErrUpstreamMonitorSessionChanged
+		}
+		current, err := getChannelUpstreamMonitorConfig(tx, channelID)
+		if err != nil {
+			return err
+		}
+		if !current.Enabled || current.RefreshToken == "" || sessionID == "" || current.RefreshSessionID != sessionID {
+			return ErrUpstreamMonitorSessionChanged
+		}
+		access, refresh, err := exchange(channel, current)
+		if err != nil {
+			return err
+		}
+		if access == "" && refresh == "" {
+			result = current
+			return nil
+		}
+		if !upstreammonitor.ValidSessionToken(access) || !upstreammonitor.ValidSessionToken(refresh) {
+			return errors.New("Invalid upstream monitor refresh response")
+		}
+		current.SetAccessToken(access, current.RefreshTokenOrigin)
+		current.RefreshToken = refresh
+		if err := current.Validate(); err != nil {
+			return err
+		}
+		encoded, err := common.Marshal(current)
+		if err != nil {
+			return err
+		}
+		// Update only the existing option: a deleted config must not reappear.
+		update := tx.Model(&Option{}).Where(&Option{Key: channelUpstreamMonitorOptionKey(channelID)}).UpdateColumn("value", string(encoded))
+		if update.Error != nil || update.RowsAffected != 1 {
+			return errors.New("Unable to save refreshed upstream monitor authentication")
+		}
+		result = current
+		return nil
+	})
+	return result, err
 }
 
 // Keep cleanup with this feature instead of changing every channel delete
