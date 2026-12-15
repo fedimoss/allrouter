@@ -7440,3 +7440,11 @@ COMMENT ON COLUMN user_questionnaires.user_id       IS '提交问卷的用户 ID
 COMMENT ON COLUMN user_questionnaires.survey_type   IS '问卷类型：1=用户反馈问卷（存量数据），2 起为后续新增的问卷类型';
 COMMENT ON COLUMN user_questionnaires.survey_data   IS '问卷数据 JSON 文本';
 COMMENT ON COLUMN user_questionnaires.created_at    IS '提交时间戳（秒）';
+
+---订阅设置分组
+ALTER TABLE subscription_plans
+    ADD COLUMN IF NOT EXISTS model_group varchar(64) NOT NULL DEFAULT '';
+
+---这个字段的作用就是保证以后修改套餐配置时，不会影响之前已经购买的用户
+ALTER TABLE user_subscriptions
+    ADD COLUMN IF NOT EXISTS model_group_snapshot varchar(64) NOT NULL DEFAULT '';

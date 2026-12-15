@@ -106,6 +106,8 @@ export default function DynamicPricingBreakdown({
   cachePriceMultiplier,
   providerPricingType = '',
   providerDeltaModelRatio = 0,
+  // 月卡价格只借用下面的「分档价格表」，不要再套一层「动态计费」标题和条件乘数。
+  tiersOnly = false,
 }) {
   const { symbol, rate } = getCurrencyConfig();
   const normalizedPriceMultiplier = Number.isFinite(Number(priceMultiplier))
@@ -135,34 +137,20 @@ export default function DynamicPricingBreakdown({
   const hasTiers = tiers && tiers.length > 0;
   const hasRules = ruleGroups && ruleGroups.length > 0;
 
-  if (!hasTiers && !hasRules) {
-    return (
-      <div>
-        <div className='flex items-center mb-3'>
-          <Avatar size='small' color='amber' className='mr-2 shadow-md'>
-            <IconPriceTag size={16} />
-          </Avatar>
-          <Text className='text-lg font-medium'>{heading}</Text>
-        </div>
-        <div className='text-sm text-gray-500'>
-          <code style={{ fontSize: 12, wordBreak: 'break-all' }}>
-            {billingExpr}
-          </code>
-        </div>
-      </div>
-    );
-  }
-
   const priceFields = BILLING_PRICING_VARS.map((v) => [
     v.field,
     v.shortLabel,
     v.group,
   ]);
 
+  // 月卡把这张表嵌在「价格摘要」单元格里。列名不再换行，宽度不够时由外层横向滚动。
+  const nowrapTitle = (text) =>
+    tiersOnly ? <span style={{ whiteSpace: 'nowrap' }}>{text}</span> : text;
   const tierColumns = [
     {
-      title: t('档位'),
+      title: nowrapTitle(t('档位')),
       dataIndex: 'label',
+      width: tiersOnly ? 96 : undefined,
       render: (text, record) => (
         <div>
           <Tag color='blue' size='small'>
@@ -179,11 +167,14 @@ export default function DynamicPricingBreakdown({
     ...priceFields
       .filter(([field]) => hasTiers && tiers.some((tier) => tier[field] > 0))
       .map(([field, label]) => ({
-        title: `${t(label)} (${symbol}/1M tokens)`,
+        title: nowrapTitle(`${t(label)} (${symbol}/1M tokens)`),
         dataIndex: field,
+        width: tiersOnly ? 168 : undefined,
         render: (v) =>
           v > 0 ? (
-            <Text strong>{`${symbol}${(v * rate).toFixed(4)}`}</Text>
+            <Text strong style={tiersOnly ? { whiteSpace: 'nowrap' } : undefined}>
+              {`${symbol}${(v * rate).toFixed(4)}`}
+            </Text>
           ) : (
             '-'
           ),
@@ -207,6 +198,56 @@ export default function DynamicPricingBreakdown({
       }))
     : [];
 
+  // 分组价格里的分档表仍带标题。月卡已经有列名「价格摘要」，不再重复「分档价格表」。
+  // 单元格数字 = 档位原价 × finalPriceMultiplier。月卡的 priceMultiplier = 分组倍率 × 套餐系数。
+  const tierTable = hasTiers ? (
+    <div style={{ marginBottom: tiersOnly ? 0 : 16 }}>
+      {tiersOnly ? null : (
+        <Text
+          strong
+          className='text-sm'
+          style={{ display: 'block', marginBottom: 8 }}
+        >
+          {t('分档价格表')}
+        </Text>
+      )}
+      <Table
+        dataSource={tierData}
+        columns={tierColumns}
+        pagination={false}
+        size='small'
+        bordered={false}
+        className='!rounded-lg'
+        scroll={
+          tiersOnly
+            ? { x: tierColumns.reduce((sum, column) => sum + (column.width || 160), 0) }
+            : undefined
+        }
+      />
+    </div>
+  ) : null;
+
+  // 月卡卡片只要这张表。解析不到档位时返回 null，由调用方决定要不要退回显示系数。
+  if (tiersOnly) return tierTable;
+
+  if (!hasTiers && !hasRules) {
+    return (
+      <div>
+        <div className='flex items-center mb-3'>
+          <Avatar size='small' color='amber' className='mr-2 shadow-md'>
+            <IconPriceTag size={16} />
+          </Avatar>
+          <Text className='text-lg font-medium'>{heading}</Text>
+        </div>
+        <div className='text-sm text-gray-500'>
+          <code style={{ fontSize: 12, wordBreak: 'break-all' }}>
+            {billingExpr}
+          </code>
+        </div>
+      </div>
+    );
+  }
+
   return (
     <div>
       <div className='flex items-center mb-4'>
@@ -221,25 +262,7 @@ export default function DynamicPricingBreakdown({
         </div>
       </div>
 
-      {hasTiers && (
-        <div style={{ marginBottom: 16 }}>
-          <Text
-            strong
-            className='text-sm'
-            style={{ display: 'block', marginBottom: 8 }}
-          >
-            {t('分档价格表')}
-          </Text>
-          <Table
-            dataSource={tierData}
-            columns={tierColumns}
-            pagination={false}
-            size='small'
-            bordered={false}
-            className='!rounded-lg'
-          />
-        </div>
-      )}
+      {tierTable}
 
       {hasRules && (
         <div style={{ marginBottom: 16 }}>

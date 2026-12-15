@@ -286,19 +286,58 @@ func GetPricing(c *gin.Context) {
 		pricing[0].PricingVersion = "b2c5fbb11278d477f8141196fd56208a31cb25dfdb04e0dc866e3fc4b8f0ae21"
 	}
 	sortConfig := readPricingSortConfig(providerId)
+	// 月卡折算系数。计算公式在 model.SubscriptionPlanPriceFactor，这里只按当前域名挂上套餐。
+	// 查套餐失败时给空数组，模型列表照常返回。
+	subscriptionOffers := pricingSubscriptionOffers(providerId, groupRatio)
 
 	c.JSON(200, gin.H{
-		"success":            true,
-		"data":               pricing,
-		"channel_status":     channelStatuses,
-		"vendors":            model.GetVendors(),
-		"group_ratio":        groupRatio,
-		"usable_group":       usableGroup,
-		"supported_endpoint": model.GetSupportedEndpointMap(),
-		"auto_groups":        autoGroups,
-		"sort_config":        sortConfig,
-		"pricing_version":    "b2c5fbb11278d477f8141196fd56208a",
+		"success":             true,
+		"data":                pricing,
+		"channel_status":      channelStatuses,
+		"vendors":             model.GetVendors(),
+		"group_ratio":         groupRatio,
+		"usable_group":        usableGroup,
+		"supported_endpoint":  model.GetSupportedEndpointMap(),
+		"auto_groups":         autoGroups,
+		"sort_config":         sortConfig,
+		"pricing_version":     "b2c5fbb11278d477f8141196fd56208a",
+		"subscription_offers": subscriptionOffers,
 	})
+}
+
+// pricingSubscriptionOffers 只取当前域名的可购买套餐。
+// providerId 为 0 是主站；分站只能看到自己的套餐，不能看到主站套餐。
+// 系数在 model.SubscriptionPlanPriceFactor 里算完。
+// 前端再用本接口已经按分站加价算好的展示价乘这个系数，这里不再乘进货折扣或加价。
+// 查库失败只记日志并返回空列表，不影响模型价。
+func pricingSubscriptionOffers(providerId int, groupRatio map[string]float64) []model.SubscriptionPriceOffer {
+	offers := []model.SubscriptionPriceOffer{}
+	// 可见套餐：启用、属于这个 provider。允许购买与否在 Build 里再滤。
+	plans, err := model.ListVisibleSubscriptionPlans(providerId)
+	if err != nil {
+		common.SysLog("failed to load subscription price offers: " + err.Error())
+		return offers
+	}
+	offers = model.BuildSubscriptionPriceOffers(plans)
+	for i := range offers {
+		group := offers[i].UpgradeGroup
+		// 不升级分组：这一行用广场当前选中的分组价，不用另带倍率。
+		if group == "" {
+			continue
+		}
+		// 优先用本次定价接口已经按可见性调整过的分组倍率。
+		if ratio, ok := groupRatio[group]; ok {
+			copied := ratio
+			offers[i].UpgradeGroupRatio = &copied
+			continue
+		}
+		// 可见分组表里没有时，再读这一个分组的倍率，不把整张表公开出去。
+		if ratio_setting.ContainsGroupRatio(group) {
+			copied := ratio_setting.GetGroupRatio(group)
+			offers[i].UpgradeGroupRatio = &copied
+		}
+	}
+	return offers
 }
 
 func ResetModelRatio(c *gin.Context) {

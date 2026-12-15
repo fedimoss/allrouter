@@ -1518,3 +1518,26 @@ html.dark .pricing-market-desktop-card .semi-button,
 html.dark .pricing-market-mobile-card .semi-button {
   color: #cbd5e1 !important;
 }
+
+/* 月卡价格表：前两列按给定宽度不换行，价格摘要吃掉剩余宽度。
+   只锁外层表，不要作用到单元格里的分档表。 */
+.subscription-month-table
+  > .semi-spin
+  > .semi-spin-children
+  > .semi-table-small
+  > .semi-table-container
+  > .semi-table-body
+  > table {
+  table-layout: fixed;
+  width: 100%;
+}
+
+.subscription-month-table
+  > .semi-spin
+  > .semi-spin-children
+  > .semi-table-small
+  .semi-table-thead
+  > .semi-table-row
+  > .semi-table-row-head {
+  white-space: nowrap;
+}

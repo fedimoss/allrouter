@@ -28,6 +28,7 @@ type subscriptionPlanSchema struct {
 	SortOrder               int     `gorm:"type:int;default:0"`
 	AllowPurchase           int     `gorm:"type:int;default:1"`
 	ModelLimits             string  `gorm:"type:text"`
+	ModelGroup              string  `gorm:"type:varchar(64);not null;default:''"`
 	StripePriceId           string  `gorm:"type:varchar(128);default:''"`
 	StripePriceCnyId        string  `gorm:"type:varchar(128);default:''"`
 	CreemProductId          string  `gorm:"type:varchar(128);default:''"`
@@ -99,6 +100,7 @@ type userSubscriptionSchema struct {
 	QuotaWindowsSnapshot            string `gorm:"type:text"`
 	PlanPolicySnapshotVersion       int    `gorm:"type:int;not null;default:0"`
 	ModelLimitsSnapshot             string `gorm:"type:text"`
+	ModelGroupSnapshot              string `gorm:"type:varchar(64);not null;default:''"`
 	PlanTitleSnapshot               string `gorm:"type:varchar(255);not null;default:''"`
 	CreatedAt                       int64  `gorm:"type:bigint"`
 	UpdatedAt                       int64  `gorm:"type:bigint"`
@@ -326,6 +328,7 @@ func ensureSQLiteSubscriptionTables() error {
 				{Name: "quota_windows_snapshot", DDL: "`quota_windows_snapshot` text"},
 				{Name: "plan_policy_snapshot_version", DDL: "`plan_policy_snapshot_version` integer NOT NULL DEFAULT 0"},
 				{Name: "model_limits_snapshot", DDL: "`model_limits_snapshot` text"},
+				{Name: "model_group_snapshot", DDL: "`model_group_snapshot` varchar(64) NOT NULL DEFAULT ''"},
 				{Name: "plan_title_snapshot", DDL: "`plan_title_snapshot` varchar(255) NOT NULL DEFAULT ''"},
 			},
 			indexes: nil,

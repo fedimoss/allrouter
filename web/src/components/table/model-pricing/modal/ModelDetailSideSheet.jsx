@@ -30,7 +30,8 @@ import ModelPerformance from './components/ModelPerformance';
 
 const ModelDetails = ({
   modelData,
-  selectedGroup,
+  selectedGroup = 'all',
+  filterGroup = selectedGroup,
   endpointMap,
   vendorsMap,
   t,
@@ -115,14 +116,19 @@ const ModelDetails = ({
                 </>
               )}
             <Divider margin={12} />
-            <ModelPricingTable modelData={modelData} {...pricing} t={t} />
+            <ModelPricingTable
+              modelData={modelData}
+              {...pricing}
+              selectedGroup={selectedGroup}
+              t={t}
+            />
           </>
         )}
         {tab === 'performance' && (
           <ModelPerformance
-            key={selectedGroup}
+            key={filterGroup}
             modelName={modelData.model_name}
-            group={selectedGroup}
+            group={filterGroup}
           />
         )}
         {tab === 'api' && (

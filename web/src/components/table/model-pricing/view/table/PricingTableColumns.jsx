@@ -31,6 +31,7 @@ import {
 import { renderLimitedItems, renderDescription } from '../../../../common/ui/RenderUtils';
 import ChannelStatusBadge from '../../ChannelStatusBadge';
 import UpstreamMonitorStatusBadge from '../../UpstreamMonitorStatusBadge';
+import SubscriptionPriceLines from '../SubscriptionPriceLines';
 
 function renderQuotaType(type, t, record = {}) {
   if (record.billing_mode === 'tiered_expr') {
@@ -99,6 +100,7 @@ export const getPricingTableColumns = ({
   displayPrice,
   showRatio,
   selectedGroupStatus = 'all',
+  subscriptionOffers = [],
 }) => {
   const priceDataCache = new WeakMap();
 
@@ -113,6 +115,7 @@ export const getPricingTableColumns = ({
         displayPrice,
         currency,
         quotaDisplayType: siteDisplayType,
+        subscriptionOffers,
       });
       priceDataCache.set(record, cache);
     }
@@ -203,6 +206,7 @@ export const getPricingTableColumns = ({
         return (
           <div className='space-y-1'>
             {formatDynamicPriceSummary(priceData.billingExpr, t, priceData.usedGroupRatio)}
+            <SubscriptionPriceLines lines={priceData.subscriptionPrices} t={t} />
           </div>
         );
       }
@@ -215,6 +219,7 @@ export const getPricingTableColumns = ({
               {item.label} {item.value}{item.suffix}
             </div>
           ))}
+          <SubscriptionPriceLines lines={priceData.subscriptionPrices} t={t} />
         </div>
       );
     },

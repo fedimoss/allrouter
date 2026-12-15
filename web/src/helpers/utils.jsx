@@ -825,6 +825,98 @@ export const selectFilter = (input, option) => {
   return valueText.includes(keyword) || labelText.includes(keyword);
 };
 
+function subscriptionOfferApplies(offer, modelName) {
+  if (!offer) return false;
+  const limits = offer.model_limits;
+  if (!Array.isArray(limits) || limits.length === 0) return true;
+  return limits.includes(modelName);
+}
+
+function formatSubscriptionTokenPrice(priceUSD, { tokenUnit, displayPrice, currency }) {
+  const unitDivisor = tokenUnit === 'K' ? 1000 : 1;
+  const unitLabel = tokenUnit === 'K' ? 'K' : 'M';
+  let symbol = '$';
+  if (currency === 'CNY') {
+    symbol = '¥';
+  } else if (currency === 'CUSTOM') {
+    try {
+      const statusStr = localStorage.getItem('status');
+      symbol = statusStr
+        ? JSON.parse(statusStr)?.custom_currency_symbol || '¤'
+        : '¤';
+    } catch (e) {
+      symbol = '¤';
+    }
+  }
+  const rawDisplayPrice = displayPrice(priceUSD);
+  const numericPrice =
+    parseFloat(String(rawDisplayPrice).replace(/[^0-9.]/g, '')) / unitDivisor;
+  return {
+    text: `${symbol}${numericPrice.toFixed(4)}`,
+    unitLabel,
+  };
+}
+
+// 把后端算好的套餐系数套到「这一行已经算完的展示价」上。
+// 系数公式在 model/subscription_price.go 的 SubscriptionPlanPriceFactor，前端不重算窗口。
+// 月卡价 = 展示价 × factor。分组倍率、分站加价都在 priced 里，这里只乘系数。
+function buildSubscriptionPriceLine(offer, priced, groupLabel, formatCtx) {
+  const unlimited = Boolean(offer.unlimited);
+  const factor = Number(offer.factor);
+  const line = {
+    id: offer.id,
+    title: offer.title || '',
+    unlimited,
+    groupLabel: groupLabel || '',
+    factor: Number.isFinite(factor) ? factor : null,
+    kind: '',
+  };
+  if (unlimited) return line;
+  if (!Number.isFinite(factor) || factor < 0 || !priced) return null;
+  if (priced.isDynamicPricing) {
+    // 阶梯没有单一输入价。把表达式和这一行的分组倍率交出去，
+    // 详情里的分档价格表再乘 factor（见 ModelPricingTable）。
+    line.kind = 'dynamic';
+    line.billingExpr = priced.billingExpr;
+    line.usedGroupRatio = priced.usedGroupRatio;
+    return line;
+  }
+  if (priced.isPerSecond) {
+    const resolutionPrices = (priced.resolutionPrices || [])
+      .filter((item) => Number.isFinite(Number(item.rawPrice)))
+      .map((item) => ({
+        resolution: item.resolution,
+        price: formatCtx.displayPrice(Number(item.rawPrice) * factor),
+      }));
+    if (resolutionPrices.length === 0) return null;
+    line.kind = 'second';
+    line.resolutionPrices = resolutionPrices;
+    return line;
+  }
+  if (priced.isPerToken && Number.isFinite(priced.inputPriceUSD)) {
+    const input = formatSubscriptionTokenPrice(
+      priced.inputPriceUSD * factor,
+      formatCtx,
+    );
+    line.kind = 'token';
+    line.inputPrice = input.text;
+    line.unitLabel = input.unitLabel;
+    if (Number.isFinite(priced.completionPriceUSD)) {
+      line.completionPrice = formatSubscriptionTokenPrice(
+        priced.completionPriceUSD * factor,
+        formatCtx,
+      ).text;
+    }
+    return line;
+  }
+  if (Number.isFinite(priced.callPriceUSD)) {
+    line.kind = 'call';
+    line.callPrice = formatCtx.displayPrice(priced.callPriceUSD * factor);
+    return line;
+  }
+  return null;
+}
+
 // -------------------------------
 // 模型定价计算工具函数
 export const calculateModelPrice = ({
@@ -836,7 +928,9 @@ export const calculateModelPrice = ({
   currency,
   quotaDisplayType = 'USD',
   precision = 4,
+  subscriptionOffers = [],
 }) => {
+  const sourceRecord = record;
   // 1. 选择实际使用的分组
   let usedGroup = selectedGroup;
   let usedGroupRatio = groupRatio[selectedGroup];
@@ -874,14 +968,61 @@ export const calculateModelPrice = ({
     record = { ...record, ...record.group_prices[usedGroup] };
   }
 
+  const finalize = (result) => {
+    if (!Array.isArray(subscriptionOffers) || subscriptionOffers.length === 0) {
+      return result;
+    }
+    const lines = [];
+    for (const offer of subscriptionOffers) {
+      if (!subscriptionOfferApplies(offer, sourceRecord?.model_name)) continue;
+      let priced = result;
+      let groupLabel = '';
+      const upgrade = String(offer.upgrade_group || '').trim();
+      if (upgrade) {
+        const mapped = groupRatio?.[upgrade];
+        const fallback = offer.upgrade_group_ratio;
+        const resolved =
+          mapped !== undefined && mapped !== null
+            ? Number(mapped)
+            : fallback !== undefined && fallback !== null
+              ? Number(fallback)
+              : null;
+        if (resolved !== null && Number.isFinite(resolved)) {
+          groupLabel = upgrade;
+          if (upgrade !== result.usedGroup) {
+            priced = calculateModelPrice({
+              record: sourceRecord,
+              selectedGroup: upgrade,
+              groupRatio: { ...(groupRatio || {}), [upgrade]: resolved },
+              tokenUnit,
+              displayPrice,
+              currency,
+              quotaDisplayType,
+              precision,
+              subscriptionOffers: [],
+            });
+          }
+        }
+      }
+      const line = buildSubscriptionPriceLine(offer, priced, groupLabel, {
+        tokenUnit,
+        displayPrice,
+        currency,
+      });
+      if (line) lines.push(line);
+    }
+    if (lines.length === 0) return result;
+    return { ...result, subscriptionPrices: lines };
+  };
+
   // 2. 动态计费（tiered_expr）
   if (record.billing_mode === 'tiered_expr' && record.billing_expr) {
-    return {
+    return finalize({
       isDynamicPricing: true,
       billingExpr: record.billing_expr,
       usedGroup,
       usedGroupRatio,
-    };
+    });
   }
 
   if (record.billing_mode === 'per_second' && record.resolution_prices) {
@@ -892,7 +1033,7 @@ export const calculateModelPrice = ({
         rawPrice: Number(price) * usedGroupRatio,
       }))
       .sort((a, b) => a.rawPrice - b.rawPrice);
-    return {
+    return finalize({
       isPerSecond: true,
       resolutionPrices,
       defaultResolution: record.default_resolution,
@@ -901,7 +1042,7 @@ export const calculateModelPrice = ({
       isTokensDisplay: false,
       usedGroup,
       usedGroupRatio,
-    };
+    });
   }
 
   // 3. 根据计费类型计算价格
@@ -909,6 +1050,10 @@ export const calculateModelPrice = ({
     // 按量计费
     const isTokensDisplay = quotaDisplayType === 'TOKENS';
     const inputRatioPriceUSD = record.model_ratio * 2 * usedGroupRatio;
+    const completionRatioNumber = Number(record.completion_ratio);
+    const completionPriceUSD = Number.isFinite(completionRatioNumber)
+      ? inputRatioPriceUSD * completionRatioNumber
+      : null;
     const unitDivisor = tokenUnit === 'K' ? 1000 : 1;
     const unitLabel = tokenUnit === 'K' ? 'K' : 'M';
     const hasRatioValue = (value) =>
@@ -921,7 +1066,7 @@ export const calculateModelPrice = ({
       hasRatioValue(value) ? Number(Number(value).toFixed(6)) : null;
 
     if (isTokensDisplay) {
-      return {
+      return finalize({
         inputRatio: formatRatio(record.model_ratio),
         completionRatio: formatRatio(record.completion_ratio),
         cacheRatio: formatRatio(record.cache_ratio),
@@ -929,11 +1074,13 @@ export const calculateModelPrice = ({
         imageRatio: formatRatio(record.image_ratio),
         audioInputRatio: formatRatio(record.audio_ratio),
         audioOutputRatio: formatRatio(record.audio_completion_ratio),
+        inputPriceUSD: inputRatioPriceUSD,
+        completionPriceUSD,
         isPerToken: true,
         isTokensDisplay: true,
         usedGroup,
         usedGroupRatio,
-      };
+      });
     }
 
     let symbol = '$';
@@ -965,7 +1112,7 @@ export const calculateModelPrice = ({
       ? formatTokenPrice(inputRatioPriceUSD * Number(record.audio_ratio))
       : null;
 
-    return {
+    return finalize({
       inputPrice,
       completionPrice: formatTokenPrice(
         inputRatioPriceUSD * Number(record.completion_ratio),
@@ -991,11 +1138,13 @@ export const calculateModelPrice = ({
             )
           : null,
       unitLabel,
+      inputPriceUSD: inputRatioPriceUSD,
+      completionPriceUSD,
       isPerToken: true,
       isTokensDisplay: false,
       usedGroup,
       usedGroupRatio,
-    };
+    });
   }
 
   if (record.quota_type === 1) {
@@ -1003,23 +1152,24 @@ export const calculateModelPrice = ({
     const priceUSD = parseFloat(record.model_price) * usedGroupRatio;
     const displayVal = displayPrice(priceUSD);
 
-    return {
+    return finalize({
       price: displayVal,
+      callPriceUSD: priceUSD,
       isPerToken: false,
       isTokensDisplay: false,
       usedGroup,
       usedGroupRatio,
-    };
+    });
   }
 
   // 未知计费类型，返回占位信息
-  return {
+  return finalize({
     price: '-',
     isPerToken: false,
     isTokensDisplay: false,
     usedGroup,
     usedGroupRatio,
-  };
+  });
 };
 
 export const getModelPriceItems = (priceData, t, quotaDisplayType = 'USD') => {

@@ -42,6 +42,7 @@ const PricingTable = ({
   displayPrice,
   searchValue,
   showRatio,
+  subscriptionOffers = [],
   compactMode = false,
   openModelDetail,
   t,
@@ -60,6 +61,7 @@ const PricingTable = ({
       displayPrice,
       showRatio,
       selectedGroupStatus: filterGroup,
+      subscriptionOffers,
     });
   }, [
     t,
@@ -74,6 +76,7 @@ const PricingTable = ({
     displayPrice,
     showRatio,
     filterGroup,
+    subscriptionOffers,
   ]);
 
   const processedColumns = useMemo(() => {

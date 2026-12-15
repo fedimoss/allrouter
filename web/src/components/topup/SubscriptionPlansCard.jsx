@@ -515,22 +515,26 @@ const SubscriptionPlansCard = ({
     if (!targetKey || !plan?.purchase_limit_group) {
       return planPurchaseCountMap.get(plan?.id) || 0;
     }
-    return (allSubscriptions || []).reduce((count, summary) => {
-      const purchasedPlan = summary?.plan;
-      const planId = summary?.subscription?.plan_id;
-      const scopePlan =
-        purchasedPlan || plans.find((item) => item?.plan?.id === planId)?.plan;
-      return getSubscriptionPurchaseScopeKey(scopePlan) === targetKey
-        ? count + 1
-        : count;
-    }, 0) + (pendingSubscriptionOrders || []).reduce((count, order) => {
-      const pendingPlan = plans.find(
-        (item) => Number(item?.plan?.id) === Number(order?.plan_id),
-      )?.plan;
-      return getSubscriptionPurchaseScopeKey(pendingPlan) === targetKey
-        ? count + 1
-        : count;
-    }, 0);
+    return (
+      (allSubscriptions || []).reduce((count, summary) => {
+        const purchasedPlan = summary?.plan;
+        const planId = summary?.subscription?.plan_id;
+        const scopePlan =
+          purchasedPlan ||
+          plans.find((item) => item?.plan?.id === planId)?.plan;
+        return getSubscriptionPurchaseScopeKey(scopePlan) === targetKey
+          ? count + 1
+          : count;
+      }, 0) +
+      (pendingSubscriptionOrders || []).reduce((count, order) => {
+        const pendingPlan = plans.find(
+          (item) => Number(item?.plan?.id) === Number(order?.plan_id),
+        )?.plan;
+        return getSubscriptionPurchaseScopeKey(pendingPlan) === targetKey
+          ? count + 1
+          : count;
+      }, 0)
+    );
   };
 
   const getPlanPurchaseScopeStats = (plan) =>
@@ -556,6 +560,15 @@ const SubscriptionPlansCard = ({
           : `${models.slice(0, 3).join(', ')} +${models.length - 3}`,
       tooltip: models.join(', '),
     };
+  };
+
+  const getPlanModelGroup = (plan) => {
+    const group = String(
+      plan?.model_group || plan?.model_group_snapshot || '',
+    ).trim();
+    // Older or malformed plan data may contain the field label as its value.
+    if (!group || group === '分组' || group === 'Group') return '';
+    return group;
   };
 
   // 计算单个订阅的剩余天数
@@ -756,6 +769,9 @@ const SubscriptionPlansCard = ({
                     const isActive =
                       subscription?.status === 'active' && !isExpired;
                     const modelLimit = formatPlanModelLimits(sub?.plan);
+                    const subscriptionModelGroup = getPlanModelGroup(
+                      sub?.plan || sub,
+                    );
                     const formatResetAt = (timestamp) =>
                       timestamp > 0
                         ? new Date(timestamp * 1000).toLocaleString()
@@ -963,6 +979,13 @@ const SubscriptionPlansCard = ({
                           ) : (
                             <span>{modelLimit.label}</span>
                           )}
+                          <div className='mt-1 text-xs text-amber-700'>
+                            {subscriptionModelGroup
+                              ? t('Limited to the {{group}} group', {
+                                  group: subscriptionModelGroup,
+                                })
+                              : t('Available for all groups')}
+                          </div>
                         </div>
                         {!isLast && <Divider margin={12} />}
                       </div>
@@ -1098,6 +1121,13 @@ const SubscriptionPlansCard = ({
                             {plan.subtitle}
                           </Text>
                         )}
+                        <div className='mt-1 text-xs font-medium text-amber-700'>
+                          {getPlanModelGroup(plan)
+                            ? t('Limited to the {{group}} group', {
+                                group: getPlanModelGroup(plan),
+                              })
+                            : t('Available for all groups')}
+                        </div>
                       </div>
 
                       {/* 价格区域：displayPrice 已包含币种符号，无需再单独渲染 symbol */}

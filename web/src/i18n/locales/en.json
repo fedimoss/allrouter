@@ -6062,6 +6062,11 @@
     "请输入有效的电话号码": "Please enter a valid phone number",
     "问题描述不能超过 500 个字符": "The issue description cannot exceed 500 characters",
     "业务场景与需求不能超过 500 个字符": "The business scenario and requirements cannot exceed 500 characters",
-    "其他补充不能超过 200 个字符": "Other information cannot exceed 200 characters"
+    "其他补充不能超过 200 个字符": "Other information cannot exceed 200 characters",
+    "After choosing a group, select only models enabled for it. Calls also require an API key from that group.": "After choosing a group, select only models enabled for it. Calls also require an API key from that group.",
+    "Available for all groups": "Available for all groups",
+    "Limited to the {{group}} group": "Limited to the {{group}} group",
+    "Model group": "Model group",
+    "No group restriction": "No group restriction"
   }
 }

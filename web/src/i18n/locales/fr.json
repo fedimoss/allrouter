@@ -6022,6 +6022,11 @@
     "请输入有效的电话号码": "Veuillez saisir un numéro de téléphone valide",
     "问题描述不能超过 500 个字符": "La description du problème ne peut pas dépasser 500 caractères",
     "业务场景与需求不能超过 500 个字符": "Le scénario d’activité et les besoins ne peuvent pas dépasser 500 caractères",
-    "其他补充不能超过 200 个字符": "Les informations complémentaires ne peuvent pas dépasser 200 caractères"
+    "其他补充不能超过 200 个字符": "Les informations complémentaires ne peuvent pas dépasser 200 caractères",
+    "After choosing a group, select only models enabled for it. Calls also require an API key from that group.": "Une fois le groupe choisi, seuls les modèles activés dans ce groupe peuvent être sélectionnés. Les appels nécessitent une clé API de ce groupe.",
+    "Available for all groups": "Disponible pour tous les groupes",
+    "Limited to the {{group}} group": "Réservé au groupe {{group}}",
+    "Model group": "Groupe de modèles",
+    "No group restriction": "Aucune restriction de groupe"
   }
 }

@@ -6005,6 +6005,11 @@
     "请输入有效的电话号码": "請輸入有效的電話號碼",
     "问题描述不能超过 500 个字符": "問題描述不能超過 500 個字元",
     "业务场景与需求不能超过 500 个字符": "業務場景與需求不能超過 500 個字元",
-    "其他补充不能超过 200 个字符": "其他補充不能超過 200 個字元"
+    "其他补充不能超过 200 个字符": "其他補充不能超過 200 個字元",
+    "After choosing a group, select only models enabled for it. Calls also require an API key from that group.": "選定群組後，只能選擇該群組已啟用的模型。呼叫時必須使用該群組的 API Key。",
+    "Available for all groups": "所有群組可用",
+    "Limited to the {{group}} group": "僅限 {{group}} 群組呼叫",
+    "Model group": "模型群組",
+    "No group restriction": "不限制群組"
   }
 }

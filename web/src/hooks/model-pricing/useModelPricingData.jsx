@@ -58,6 +58,7 @@ export const useModelPricingData = () => {
     criteria: [],
     weights: {},
   });
+  const [subscriptionOffers, setSubscriptionOffers] = useState([]);
 
   const [statusState] = useContext(StatusContext);
   const [userState] = useContext(UserContext);
@@ -283,6 +284,7 @@ export const useModelPricingData = () => {
         auto_groups,
         sort_config,
         channel_status,
+        subscription_offers,
       } = res.data;
       if (success) {
         setGroupRatio(group_ratio);
@@ -298,6 +300,9 @@ export const useModelPricingData = () => {
         setVendorsMap(vendorMap);
         setEndpointMap(supported_endpoint || {});
         setAutoGroups(auto_groups || []);
+        setSubscriptionOffers(
+          Array.isArray(subscription_offers) ? subscription_offers : [],
+        );
         setPricingSortConfig(
           sort_config && typeof sort_config === 'object'
             ? {
@@ -460,6 +465,7 @@ export const useModelPricingData = () => {
     autoGroups,
     pricingSortConfig,
     setPricingSortConfig,
+    subscriptionOffers,
 
     // 计算属性
     priceRate,
