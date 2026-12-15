@@ -7450,3 +7450,38 @@ ALTER TABLE subscription_plans
 ---这个字段的作用就是保证以后修改套餐配置时，不会影响之前已经购买的用户
 ALTER TABLE user_subscriptions
     ADD COLUMN IF NOT EXISTS model_group_snapshot varchar(64) NOT NULL DEFAULT '';
+
+-- 本站被动性能统计表，与 model/perf_metric.go 对齐。
+-- PostgreSQL 9.6+，在应用主数据库执行，使用 public schema。
+-- 可重复执行，仅创建缺失的表、序列和索引，不删除或清空已有数据。
+-- 不涉及订阅功能，上游 Matrix 监控无需新增数据库结构。
+
+BEGIN;
+
+CREATE SEQUENCE IF NOT EXISTS public.perf_metrics_id_seq;
+
+CREATE TABLE IF NOT EXISTS public.perf_metrics (
+    id bigint NOT NULL DEFAULT nextval('public.perf_metrics_id_seq'::regclass),
+    model_name varchar(128),
+    "group" varchar(64),
+    bucket_ts bigint,
+    request_count bigint DEFAULT 0,
+    success_count bigint DEFAULT 0,
+    total_latency_ms bigint DEFAULT 0,
+    ttft_sum_ms bigint DEFAULT 0,
+    ttft_count bigint DEFAULT 0,
+    output_tokens bigint DEFAULT 0,
+    generation_ms bigint DEFAULT 0,
+    CONSTRAINT perf_metrics_pkey PRIMARY KEY (id)
+);
+
+ALTER SEQUENCE public.perf_metrics_id_seq
+    OWNED BY public.perf_metrics.id;
+
+CREATE UNIQUE INDEX IF NOT EXISTS idx_perf_model_group_bucket
+    ON public.perf_metrics (model_name, "group", bucket_ts);
+
+CREATE INDEX IF NOT EXISTS idx_perf_bucket_ts
+    ON public.perf_metrics (bucket_ts);
+
+COMMIT;
