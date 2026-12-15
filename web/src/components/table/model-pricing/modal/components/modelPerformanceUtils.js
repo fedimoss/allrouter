@@ -58,9 +58,7 @@ const upstreamValues = (metrics) => {
 };
 
 export const upstreamPerformance = (source) => ({
-  group: [`#${source.source_index}`, source.platform, source.groups?.join(', ')]
-    .filter(Boolean)
-    .join(' · '),
+  group: source.groups?.join(', ') || '—',
   ...upstreamValues(source.metrics),
   series: (source.buckets || []).map((bucket) => ({
     ts: Date.parse(bucket.time) / 1000,
