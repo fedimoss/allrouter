@@ -136,6 +136,10 @@ func Query(params QueryParams) (QueryResult, error) {
 }
 
 func QuerySummaryAll(hours int, groups []string, visibleModelGroups ...map[string][]string) (SummaryAllResult, error) {
+	return QuerySummaryAllWithOptions(hours, groups, false, visibleModelGroups...)
+}
+
+func QuerySummaryAllWithOptions(hours int, groups []string, includeSeries bool, visibleModelGroups ...map[string][]string) (SummaryAllResult, error) {
 	if hours <= 0 {
 		hours = 24
 	}
@@ -159,23 +163,55 @@ func QuerySummaryAll(hours int, groups []string, visibleModelGroups ...map[strin
 
 	flushMu.RLock()
 	defer flushMu.RUnlock()
-	rows, err := model.GetPerfMetricsSummaryAll(startTs, endTs, groups)
-	if err != nil {
-		return SummaryAllResult{}, err
-	}
 
 	totals := map[string]counters{}
-	for _, row := range rows {
-		if !visible(row.ModelName, row.Group) {
-			continue
+	perModelBuckets := map[string]map[int64]counters{}
+
+	if includeSeries {
+		rows, err := model.GetPerfMetricsBucketsAll(startTs, endTs, groups)
+		if err != nil {
+			return SummaryAllResult{}, err
 		}
-		cur := totals[row.ModelName]
-		cur.requestCount += row.RequestCount
-		cur.successCount += row.SuccessCount
-		cur.totalLatencyMs += row.TotalLatencyMs
-		cur.outputTokens += row.OutputTokens
-		cur.generationMs += row.GenerationMs
-		totals[row.ModelName] = cur
+		for _, row := range rows {
+			if row.RequestCount == 0 || !visible(row.ModelName, row.Group) {
+				continue
+			}
+			c := counters{
+				requestCount:   row.RequestCount,
+				successCount:   row.SuccessCount,
+				totalLatencyMs: row.TotalLatencyMs,
+				ttftSumMs:      row.TtftSumMs,
+				ttftCount:      row.TtftCount,
+				outputTokens:   row.OutputTokens,
+				generationMs:   row.GenerationMs,
+			}
+			cur := totals[row.ModelName]
+			cur.add(c)
+			totals[row.ModelName] = cur
+			if perModelBuckets[row.ModelName] == nil {
+				perModelBuckets[row.ModelName] = map[int64]counters{}
+			}
+			bc := perModelBuckets[row.ModelName][row.BucketTs]
+			bc.add(c)
+			perModelBuckets[row.ModelName][row.BucketTs] = bc
+		}
+	} else {
+		rows, err := model.GetPerfMetricsSummaryAll(startTs, endTs, groups)
+		if err != nil {
+			return SummaryAllResult{}, err
+		}
+		for _, row := range rows {
+			if !visible(row.ModelName, row.Group) {
+				continue
+			}
+			cur := totals[row.ModelName]
+			cur.requestCount += row.RequestCount
+			cur.successCount += row.SuccessCount
+			cur.totalLatencyMs += row.TotalLatencyMs
+			cur.outputTokens += row.OutputTokens
+			cur.generationMs += row.GenerationMs
+			totals[row.ModelName] = cur
+		}
 	}
 
 	hotBuckets.Range(func(key, value any) bool {
@@ -196,12 +232,16 @@ func QuerySummaryAll(hours int, groups []string, visibleModelGroups ...map[strin
 			return true
 		}
 		cur := totals[k.model]
-		cur.requestCount += snap.requestCount
-		cur.successCount += snap.successCount
-		cur.totalLatencyMs += snap.totalLatencyMs
-		cur.outputTokens += snap.outputTokens
-		cur.generationMs += snap.generationMs
+		cur.add(snap)
 		totals[k.model] = cur
+		if includeSeries {
+			if perModelBuckets[k.model] == nil {
+				perModelBuckets[k.model] = map[int64]counters{}
+			}
+			bc := perModelBuckets[k.model][k.bucketTs]
+			bc.add(snap)
+			perModelBuckets[k.model][k.bucketTs] = bc
+		}
 		return true
 	})
 
@@ -213,14 +253,49 @@ func QuerySummaryAll(hours int, groups []string, visibleModelGroups ...map[strin
 		avgLatency := total.totalLatencyMs / total.requestCount
 		successRate := float64(total.successCount) / float64(total.requestCount) * 100
 		avgTps := 0.0
+		hasTps := false
 		if total.generationMs > 0 {
 			avgTps = float64(total.outputTokens) / (float64(total.generationMs) / 1000.0)
+			hasTps = true
+		}
+		avgTtft := int64(0)
+		hasTtft := false
+		if total.ttftCount > 0 {
+			avgTtft = total.ttftSumMs / total.ttftCount
+			hasTtft = true
+		}
+		var series []SummaryBucket
+		if includeSeries && len(perModelBuckets[name]) > 0 {
+			tsList := make([]int64, 0, len(perModelBuckets[name]))
+			for ts := range perModelBuckets[name] {
+				tsList = append(tsList, ts)
+			}
+			sort.Slice(tsList, func(i, j int) bool { return tsList[i] < tsList[j] })
+			if len(tsList) > 24 {
+				tsList = tsList[len(tsList)-24:]
+			}
+			series = make([]SummaryBucket, 0, len(tsList))
+			for _, ts := range tsList {
+				bc := perModelBuckets[name][ts]
+				if bc.requestCount == 0 {
+					continue
+				}
+				rate := float64(bc.successCount) / float64(bc.requestCount) * 100
+				series = append(series, SummaryBucket{
+					Ts:          ts,
+					SuccessRate: math.Round(rate*100) / 100,
+				})
+			}
 		}
 		models = append(models, ModelSummary{
 			ModelName:    name,
 			AvgLatencyMs: avgLatency,
+			AvgTtftMs:    avgTtft,
+			HasTtft:      hasTtft,
 			SuccessRate:  math.Round(successRate*100) / 100,
 			AvgTps:       math.Round(avgTps*100) / 100,
+			HasTps:       hasTps,
+			Buckets:      series,
 			RequestCount: total.requestCount,
 		})
 	}

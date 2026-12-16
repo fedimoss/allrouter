@@ -93,6 +93,20 @@ func GetPerfMetricsSummaryAll(startTs int64, endTs int64, groups []string) ([]Pe
 	return summaries, err
 }
 
+func GetPerfMetricsBucketsAll(startTs int64, endTs int64, groups []string) ([]PerfMetric, error) {
+	var metrics []PerfMetric
+	query := DB.Model(&PerfMetric{}).
+		Where("bucket_ts >= ? AND bucket_ts <= ? AND request_count > 0", startTs, endTs)
+	if groups != nil {
+		if len(groups) == 0 {
+			return metrics, nil
+		}
+		query = query.Where(commonGroupCol+" IN ?", groups)
+	}
+	err := query.Order("bucket_ts ASC").Find(&metrics).Error
+	return metrics, err
+}
+
 func DeletePerfMetricsBefore(cutoffTs int64) error {
 	if cutoffTs <= 0 {
 		return nil

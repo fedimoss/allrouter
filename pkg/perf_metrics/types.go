@@ -56,12 +56,21 @@ type QueryResult struct {
 	Groups        []GroupResult `json:"groups"`
 }
 
+type SummaryBucket struct {
+	Ts          int64   `json:"ts"`
+	SuccessRate float64 `json:"success_rate"`
+}
+
 type ModelSummary struct {
-	ModelName    string  `json:"model_name"`
-	AvgLatencyMs int64   `json:"avg_latency_ms"`
-	SuccessRate  float64 `json:"success_rate"`
-	AvgTps       float64 `json:"avg_tps"`
-	RequestCount int64   `json:"-"`
+	ModelName    string          `json:"model_name"`
+	AvgLatencyMs int64           `json:"avg_latency_ms"`
+	AvgTtftMs    int64           `json:"avg_ttft_ms,omitempty"`
+	HasTtft      bool            `json:"has_ttft,omitempty"`
+	SuccessRate  float64         `json:"success_rate"`
+	AvgTps       float64         `json:"avg_tps"`
+	HasTps       bool            `json:"has_tps,omitempty"`
+	Buckets      []SummaryBucket `json:"buckets,omitempty"`
+	RequestCount int64           `json:"-"`
 }
 
 type SummaryAllResult struct {

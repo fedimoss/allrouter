@@ -35,10 +35,19 @@ func GetPerfMetricsSummary(c *gin.Context) {
 		performanceQueryError(c, err)
 		return
 	}
+	filterGroup := strings.TrimSpace(c.Query("group"))
+	if filterGroup == "all" {
+		filterGroup = ""
+	}
+	includeSeries := c.Query("include_series") == "1" || strings.EqualFold(c.Query("include_series"), "true")
+
 	modelGroups := make(map[string][]string)
 	groupSet := make(map[string]bool)
 	for _, item := range visible {
 		for _, group := range item.groups {
+			if filterGroup != "" && group != filterGroup {
+				continue
+			}
 			if !common.StringsContains(modelGroups[item.baseModel], group) {
 				modelGroups[item.baseModel] = append(modelGroups[item.baseModel], group)
 			}
@@ -49,7 +58,7 @@ func GetPerfMetricsSummary(c *gin.Context) {
 	for group := range groupSet {
 		groups = append(groups, group)
 	}
-	result, err := perfmetrics.QuerySummaryAll(performanceHours(c), groups, modelGroups)
+	result, err := perfmetrics.QuerySummaryAllWithOptions(performanceHours(c), groups, includeSeries, modelGroups)
 	if err != nil {
 		performanceQueryError(c, err)
 		return
@@ -60,6 +69,9 @@ func GetPerfMetricsSummary(c *gin.Context) {
 	}
 	result.Models = []perfmetrics.ModelSummary{}
 	for publicName, entry := range visible {
+		if filterGroup != "" && !common.StringsContains(entry.groups, filterGroup) {
+			continue
+		}
 		if summary, ok := byBase[entry.baseModel]; ok {
 			summary.ModelName = publicName
 			result.Models = append(result.Models, summary)

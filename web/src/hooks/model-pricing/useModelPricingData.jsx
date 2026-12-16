@@ -261,6 +261,30 @@ export const useModelPricingData = () => {
     }
   };
 
+  const loadLocalPerfSummary = async (signal) => {
+    try {
+      const { data } = await API.get('/api/perf-metrics/summary', {
+        params: { group: 'default', hours: 24, include_series: 1 },
+        signal,
+        skipErrorHandler: true,
+        disableDuplicate: true,
+      });
+      const summaries = data?.data?.models;
+      if (signal.aborted || !data?.success || !Array.isArray(summaries)) return;
+      const byModel = new Map(
+        summaries.map((item) => [item.model_name, item]),
+      );
+      setModels((current) =>
+        current.map((model) => ({
+          ...model,
+          local_perf_default: byModel.get(model.model_name) || null,
+        })),
+      );
+    } catch {
+      // Passive performance summary is optional; leave pricing intact.
+    }
+  };
+
   const loadPricing = async () => {
     pricingAbortRef.current?.abort();
     const abort = new AbortController();
@@ -322,6 +346,7 @@ export const useModelPricingData = () => {
         setModelsFormat(data, group_ratio, vendorMap, channel_status);
         setLoading(false);
         void loadUpstreamMonitorSummary(abort.signal);
+        void loadLocalPerfSummary(abort.signal);
       } else {
         showError(message);
         setLoading(false);

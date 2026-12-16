@@ -158,14 +158,98 @@ func monitorModelPlatform(mapped string) string {
 	return ""
 }
 
+const marketplaceMonitorPreviewMaxBuckets = 24
+
+type MarketplaceMonitorBucketPoint struct {
+	Time        string   `json:"time"`
+	Status      string   `json:"status"`
+	SuccessRate *float64 `json:"success_rate,omitempty"`
+}
+
 // Status and source counts use a channel as the counting unit, even if the
 // channel serves several local groups or publishes multiple upstream rows.
 type MarketplaceMonitorStatus struct {
-	Status            string `json:"status"`
-	ConfiguredSources int    `json:"configured_sources"`
-	ObservedSources   int    `json:"observed_sources"`
-	ScheduledSources  int    `json:"scheduled_sources"`
-	FailedSources     int    `json:"failed_sources"`
+	Status            string                          `json:"status"`
+	ConfiguredSources int                             `json:"configured_sources"`
+	ObservedSources   int                             `json:"observed_sources"`
+	ScheduledSources  int                             `json:"scheduled_sources"`
+	FailedSources     int                             `json:"failed_sources"`
+	SuccessRate       *float64                        `json:"success_rate,omitempty"`
+	AvgTtftMs         *float64                        `json:"avg_ttft_ms,omitempty"`
+	AvgLatencyMs      *float64                        `json:"avg_latency_ms,omitempty"`
+	Buckets           []MarketplaceMonitorBucketPoint `json:"buckets,omitempty"`
+
+	previewSeverity int
+	hasPreview      bool
+}
+
+func firstLatencyFloat(values ...*float64) *float64 {
+	for _, value := range values {
+		if value != nil {
+			v := *value
+			return &v
+		}
+	}
+	return nil
+}
+
+func cloneFloatPtr(value *float64) *float64 {
+	if value == nil {
+		return nil
+	}
+	v := *value
+	return &v
+}
+
+func extractPreviewBuckets(buckets []upstreammonitor.Bucket) []MarketplaceMonitorBucketPoint {
+	if len(buckets) == 0 {
+		return nil
+	}
+	start := 0
+	if len(buckets) > marketplaceMonitorPreviewMaxBuckets {
+		start = len(buckets) - marketplaceMonitorPreviewMaxBuckets
+	}
+	slice := buckets[start:]
+	points := make([]MarketplaceMonitorBucketPoint, 0, len(slice))
+	for _, bucket := range slice {
+		var rate *float64
+		if bucket.Metrics.HasRequests == nil || *bucket.Metrics.HasRequests {
+			rate = cloneFloatPtr(bucket.Metrics.SuccessRate)
+		}
+		points = append(points, MarketplaceMonitorBucketPoint{
+			Time:        bucket.Time,
+			Status:      bucket.Status,
+			SuccessRate: rate,
+		})
+	}
+	return points
+}
+
+func (s *MarketplaceMonitorStatus) maybeUpdatePreview(item upstreammonitor.Item) {
+	observed := item.Metrics.HasRequests == nil || *item.Metrics.HasRequests
+	var rate, ttft, latency *float64
+	if observed {
+		rate = cloneFloatPtr(item.Metrics.SuccessRate)
+		ttft = firstLatencyFloat(item.Metrics.TTFT.AvgMS, item.Metrics.TTFT.P50MS)
+		latency = firstLatencyFloat(item.Metrics.Duration.AvgMS, item.Metrics.Duration.P50MS)
+	}
+	buckets := extractPreviewBuckets(item.Buckets)
+	if rate == nil && ttft == nil && latency == nil && len(buckets) == 0 {
+		return
+	}
+	severity := monitorSeverity(item.Status)
+	shouldReplace := !s.hasPreview ||
+		severity > s.previewSeverity ||
+		(severity == s.previewSeverity && s.SuccessRate == nil && rate != nil)
+	if !shouldReplace {
+		return
+	}
+	s.SuccessRate = rate
+	s.AvgTtftMs = ttft
+	s.AvgLatencyMs = latency
+	s.Buckets = buckets
+	s.previewSeverity = severity
+	s.hasPreview = true
 }
 
 func (s *MarketplaceMonitorStatus) Add(obs MarketplaceMonitorObservation) {
@@ -183,6 +267,7 @@ func (s *MarketplaceMonitorStatus) Add(obs MarketplaceMonitorObservation) {
 			if monitorSeverity(item.Status) > monitorSeverity(s.Status) {
 				s.Status = item.Status
 			}
+			s.maybeUpdatePreview(item)
 		}
 	}
 }

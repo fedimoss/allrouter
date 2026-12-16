@@ -43,6 +43,7 @@ import {
   getLobeHubIcon,
 } from '../../../../../helpers';
 import PricingCardSkeleton from './PricingCardSkeleton';
+import CardChannelHealth from './CardChannelHealth';
 import { useMinimumLoadingTime } from '../../../../../hooks/common/useMinimumLoadingTime';
 import { renderLimitedItems } from '../../../../common/ui/RenderUtils';
 import { useIsMobile } from '../../../../../hooks/common/useIsMobile';
@@ -289,24 +290,14 @@ const PricingCardView = ({
                           e.stopPropagation();
                           handleOpenModelDetail(model);
                         }} />
-                      {/* <Button
-                        size='small'
-                        theme='outline'
-                        type='tertiary'
-                        icon={<Info size={12} />}
-                        onClick={(e) => {
-                          e.stopPropagation();
-                          handleOpenModelDetail(model);
-                        }}
-                      >
-                        {t('详情')}
-                      </Button> */}
                       <Button size='small' theme='outline' type='tertiary' icon={<Copy size={12} />} onClick={(e) => { e.stopPropagation(); copyText(model.model_name); }} />
                       {rowSelection && (
                         <Checkbox checked={isSelected} onChange={(e) => { e.stopPropagation(); handleCheckboxChange(model, e.target.checked); }} />
                       )}
                     </div>
                   </div>
+
+                  <CardChannelHealth model={model} compact />
 
                   <div className='flex-1 mb-4'>
                     <p className='pricing-market-mobile-card-description text-xs line-clamp-2 leading-relaxed'>
@@ -405,6 +396,7 @@ const PricingCardView = ({
                   </div>
 
                   <div className='pricing-market-desktop-card-actions'>
+                    <CardChannelHealth model={model} />
                     {/* <Button theme='borderless' type='tertiary' icon={<Heart size={16} />} onClick={(e) => { e.stopPropagation(); }} /> */}
                     <Button theme='borderless' type='tertiary' icon={<Copy size={14} />} onClick={(e) => { e.stopPropagation(); copyText(model.model_name); }} />
                     {/* {rowSelection && <Checkbox checked={isSelected} onChange={(e) => handleCheckboxChange(model, e.target.checked)} />} */}

@@ -785,6 +785,7 @@
 .pricing-market-desktop-card-brand {
   display: flex;
   gap: 14px;
+  flex: 1;
   min-width: 0;
 }
 
@@ -912,8 +913,120 @@ html.dark .pricing-market-route-chip.has-custom-text:hover .pricing-market-route
 
 .pricing-market-desktop-card-actions {
   display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  flex-shrink: 0;
+}
+
+.pricing-card-health {
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  gap: 5px;
+  min-width: 124px;
+  max-width: 196px;
+  padding-top: 1px;
+}
+
+.pricing-card-health.is-compact {
+  max-width: 100%;
+  width: 100%;
+  margin-bottom: 10px;
+}
+
+.pricing-card-health-metrics {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 10px;
+  font-family:
+    ui-monospace,
+    SFMono-Regular,
+    Menlo,
+    Monaco,
+    Consolas,
+    'Liberation Mono',
+    monospace;
+  font-size: 12px;
+  line-height: 1.2;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.pricing-card-health-rate {
+  font-weight: 600;
+  color: #64748b;
+}
+
+.pricing-card-health-rate.is-warning {
+  color: #d97706;
+}
+
+.pricing-card-health-rate.is-critical {
+  color: #dc2626;
+}
+
+.pricing-card-health-stats {
+  display: inline-flex;
+  align-items: baseline;
+  gap: 7px;
+  font-weight: 600;
+  color: #1e293b;
+}
+
+.pricing-card-health-bars {
+  display: flex;
   align-items: center;
-  gap: 8px;
+  gap: 2px;
+  height: 13px;
+}
+
+.pricing-card-health-bar {
+  width: 4px;
+  height: 13px;
+  border-radius: 2px;
+  flex-shrink: 0;
+  transition: transform 0.12s ease, opacity 0.12s ease;
+}
+
+.pricing-card-health-bar:hover {
+  transform: scaleY(1.12);
+}
+
+.pricing-card-health-bar.is-healthy {
+  background: #10b981;
+}
+
+.pricing-card-health-bar.is-warning {
+  background: #f59e0b;
+}
+
+.pricing-card-health-bar.is-critical {
+  background: #ef4444;
+}
+
+.pricing-card-health-bar.is-idle {
+  background: rgba(148, 163, 184, 0.35);
+}
+
+html.dark .pricing-card-health-rate {
+  color: #94a3b8;
+}
+
+html.dark .pricing-card-health-rate.is-warning {
+  color: #fbbf24;
+}
+
+html.dark .pricing-card-health-rate.is-critical {
+  color: #f87171;
+}
+
+html.dark .pricing-card-health-stats {
+  color: #e2e8f0;
+}
+
+html.dark .pricing-card-health-bar.is-idle {
+  background: rgba(148, 163, 184, 0.25);
 }
 
 .pricing-market-favorite-trigger {
