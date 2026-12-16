@@ -124,6 +124,9 @@ func main() {
 	// Codex credential auto-refresh check every 10 minutes, refresh when expires within 1 day
 	service.StartCodexCredentialAutoRefreshTask()
 
+	// Upstream channel monitor background cache sync (Redis + L1, read/write decoupled)
+	service.StartUpstreamMonitorSyncTask()
+
 	// Subscription quota reset task (daily/weekly/monthly/custom)
 	service.StartSubscriptionQuotaResetTask()
 
