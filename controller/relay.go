@@ -109,11 +109,16 @@ func applyProviderRelayModel(c *gin.Context, request dto.Request) *types.NewAPIE
 	if publicModel == "" {
 		return nil
 	}
-	rule, err := model.GetProviderModelPricing(providerId, publicModel)
-	if err != nil {
-		return types.NewError(fmt.Errorf("provider model %s not available", publicModel), types.ErrorCodeInvalidRequest, types.ErrOptionWithStatusCode(http.StatusBadRequest))
+	cachedRule, _ := common.GetContextKey(c, constant.ContextKeyProviderRelayPricing)
+	rule, _ := cachedRule.(*model.ProviderModelPricing)
+	if rule == nil {
+		var err error
+		rule, err = model.GetProviderModelPricing(providerId, publicModel)
+		if err != nil {
+			return types.NewError(fmt.Errorf("provider model %s not available", publicModel), types.ErrorCodeInvalidRequest, types.ErrOptionWithStatusCode(http.StatusBadRequest))
+		}
 	}
-	common.SetContextKey(c, constant.ContextKeyProviderPublicModel, publicModel)
+	common.SetContextKey(c, constant.ContextKeyProviderPublicModel, rule.PublicModelName)
 	common.SetContextKey(c, constant.ContextKeyProviderBaseModel, rule.BaseModelName)
 	common.SetContextKey(c, constant.ContextKeyProviderPricingId, rule.Id)
 	common.SetContextKey(c, constant.ContextKeyProviderPricingType, rule.PricingType)
@@ -491,15 +496,17 @@ func getChannel(c *gin.Context, info *relaycommon.RelayInfo, retryParam *service
 	}
 	channel, selectGroup, err := service.CacheGetRandomSatisfiedChannel(retryParam)
 
-	info.PriceData.GroupRatioInfo = helper.HandleGroupRatio(c, info)
-	updateProviderImportPriceRatioForGroup(c)
-
 	if err != nil {
 		return nil, types.NewError(fmt.Errorf("获取分组 %s 下模型 %s 的可用渠道失败（retry）: %s", selectGroup, info.OriginModelName, err.Error()), types.ErrorCodeGetChannelFailed, types.ErrOptionWithSkipRetry())
 	}
 	if channel == nil {
 		return nil, types.NewError(fmt.Errorf("分组 %s 下模型 %s 的可用渠道不存在（retry）", selectGroup, info.OriginModelName), types.ErrorCodeGetChannelFailed, types.ErrOptionWithSkipRetry())
 	}
+	if apiErr := service.CheckPaidQuotaRetryGroup(info, selectGroup); apiErr != nil {
+		return nil, apiErr
+	}
+	info.PriceData.GroupRatioInfo = helper.HandleGroupRatio(c, info)
+	updateProviderImportPriceRatioForGroup(c)
 
 	newAPIError := middleware.SetupContextForSelectedChannel(c, channel, info.OriginModelName)
 	if newAPIError != nil {
@@ -768,7 +775,7 @@ func RelayTask(c *gin.Context) {
 			channel, channelErr = getChannel(c, relayInfo, retryParam)
 			if channelErr != nil {
 				logger.LogError(c, channelErr.Error())
-				taskErr = service.TaskErrorWrapperLocal(channelErr.Err, "get_channel_failed", http.StatusInternalServerError)
+				taskErr = service.TaskErrorWrapperLocal(channelErr.Err, "get_channel_failed", channelErr.StatusCode)
 				break
 			}
 		}

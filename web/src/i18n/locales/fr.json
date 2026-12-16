@@ -6027,6 +6027,15 @@
     "Available for all groups": "Disponible pour tous les groupes",
     "Limited to the {{group}} group": "Réservé au groupe {{group}}",
     "Model group": "Groupe de modèles",
-    "No group restriction": "Aucune restriction de groupe"
+    "No group restriction": "Aucune restriction de groupe",
+    "Groups requiring recharged balance": "Groupes exigeant un solde rechargé",
+    "Hidden from the marketplace": "Masqué sur la place de marché",
+    "Matching calls require recharged balance even when the user has rewards or a subscription.": "Les appels concernés exigent un solde rechargé, même si l’utilisateur dispose de crédits bonus ou d’un abonnement.",
+    "Recharged balance rules": "Règles de solde rechargé",
+    "Reconfigure legacy rules by site and group": "Reconfigurer les anciennes règles par site et par groupe",
+    "Remove the recharged balance requirement?": "Supprimer l’exigence de solde rechargé ?",
+    "Require recharged balance": "Exiger un solde rechargé",
+    "Select groups available for the actual model": "Sélectionnez les groupes disponibles pour le modèle utilisé",
+    "Unavailable for this model": "Indisponible pour ce modèle"
   }
 }

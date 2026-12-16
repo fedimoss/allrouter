@@ -6000,6 +6000,15 @@
     "Available for all groups": "所有分组可用",
     "Limited to the {{group}} group": "仅限 {{group}} 分组调用",
     "Model group": "模型分组",
-    "No group restriction": "不限制分组"
+    "No group restriction": "不限制分组",
+    "Groups requiring recharged balance": "仅充值余额分组",
+    "Hidden from the marketplace": "模型广场隐藏",
+    "Matching calls require recharged balance even when the user has rewards or a subscription.": "命中规则的调用只使用充值余额，奖励余额和订阅额度均无法抵扣。",
+    "Recharged balance rules": "充值余额调用规则",
+    "Reconfigure legacy rules by site and group": "请按站点和分组重新配置旧版规则",
+    "Remove the recharged balance requirement?": "移除此模型的充值余额限制？",
+    "Require recharged balance": "设为仅充值余额",
+    "Select groups available for the actual model": "请选择实际模型可调用的分组",
+    "Unavailable for this model": "该模型在此分组不可用"
   }
 }

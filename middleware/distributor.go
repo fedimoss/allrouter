@@ -81,6 +81,16 @@ func Distribute() func(c *gin.Context) {
 					abortWithOpenAiMessage(c, http.StatusBadRequest, i18n.T(c, i18n.MsgDistributorModelNameRequired))
 					return
 				}
+				routingModel := modelRequest.Model
+				if providerId := common.GetContextKeyInt(c, constant.ContextKeyProviderId); providerId > 0 {
+					pricing, err := model.GetProviderModelPricing(providerId, strings.TrimSpace(modelRequest.Model))
+					if err != nil {
+						abortWithOpenAiMessage(c, http.StatusBadRequest, fmt.Sprintf("provider model %s not available", modelRequest.Model), types.ErrorCodeModelNotFound)
+						return
+					}
+					routingModel = pricing.BaseModelName
+					common.SetContextKey(c, constant.ContextKeyProviderRelayPricing, pricing)
+				}
 				var selectGroup string
 				usingGroup := common.GetContextKeyString(c, constant.ContextKeyUsingGroup)
 				// Playground requests may explicitly select one of the user's usable groups.
@@ -103,7 +113,7 @@ func Distribute() func(c *gin.Context) {
 
 				if preferredChannelID, found := service.GetPreferredChannelByAffinity(c, modelRequest.Model, usingGroup); found {
 					preferred, err := model.CacheGetChannel(preferredChannelID)
-					if err == nil && preferred != nil && service.IsChannelTypeCompatibleWithModel(modelRequest.Model, preferred.Type) {
+					if err == nil && preferred != nil && service.IsChannelTypeCompatibleWithModel(routingModel, preferred.Type) {
 						if preferred.Status != common.ChannelStatusEnabled {
 							if service.ShouldSkipRetryAfterChannelAffinityFailure(c) {
 								abortWithOpenAiMessage(c, http.StatusForbidden, i18n.T(c, i18n.MsgDistributorAffinityChannelDisabled))
@@ -113,7 +123,7 @@ func Distribute() func(c *gin.Context) {
 							userGroup := common.GetContextKeyString(c, constant.ContextKeyUserGroup)
 							autoGroups := service.GetUserAutoGroup(userGroup)
 							for _, g := range autoGroups {
-								if model.IsChannelEnabledForGroupModel(g, modelRequest.Model, preferred.Id) {
+								if model.IsChannelEnabledForGroupModel(g, routingModel, preferred.Id) {
 									selectGroup = g
 									common.SetContextKey(c, constant.ContextKeyAutoGroup, g)
 									channel = preferred
@@ -121,7 +131,7 @@ func Distribute() func(c *gin.Context) {
 									break
 								}
 							}
-						} else if model.IsChannelEnabledForGroupModel(usingGroup, modelRequest.Model, preferred.Id) {
+						} else if model.IsChannelEnabledForGroupModel(usingGroup, routingModel, preferred.Id) {
 							channel = preferred
 							selectGroup = usingGroup
 							service.MarkChannelAffinityUsed(c, usingGroup, preferred.Id)
@@ -132,7 +142,7 @@ func Distribute() func(c *gin.Context) {
 				if channel == nil {
 					channel, selectGroup, err = service.CacheGetRandomSatisfiedChannel(&service.RetryParam{
 						Ctx:        c,
-						ModelName:  modelRequest.Model,
+						ModelName:  routingModel,
 						TokenGroup: usingGroup,
 						Retry:      common.GetPointer(0),
 					})
@@ -151,7 +161,7 @@ func Distribute() func(c *gin.Context) {
 						return
 					}
 					if channel == nil {
-						modelExists, modelErr := model.HasEnabledModel(modelRequest.Model)
+						modelExists, modelErr := model.HasEnabledModel(routingModel)
 						if modelErr != nil {
 							abortWithOpenAiMessage(c, http.StatusServiceUnavailable, i18n.T(c, i18n.MsgDistributorGetChannelFailed, map[string]any{"Group": usingGroup, "Model": modelRequest.Model, "Error": modelErr.Error()}), types.ErrorCodeGetChannelFailed)
 							return

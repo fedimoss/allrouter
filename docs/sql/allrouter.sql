@@ -7485,3 +7485,32 @@ CREATE INDEX IF NOT EXISTS idx_perf_bucket_ts
     ON public.perf_metrics (bucket_ts);
 
 COMMIT;
+
+
+
+-- 先指定分组，在指定分组的情况下再指定模型进行配置只能使用充值余额调用。
+BEGIN;
+
+CREATE TABLE IF NOT EXISTS model_paid_quota_rules (
+                                                      provider_id INTEGER NOT NULL,
+                                                      model_name VARCHAR(255) NOT NULL,
+    group_name VARCHAR(64) NOT NULL,
+    PRIMARY KEY (provider_id, model_name, group_name)
+    );
+
+CREATE INDEX IF NOT EXISTS idx_model_paid_quota_rules_provider_group
+    ON model_paid_quota_rules (provider_id, group_name, model_name);
+
+COMMENT ON TABLE model_paid_quota_rules IS
+    'Recharge-balance-only call rules scoped by site, model, and group';
+
+COMMENT ON COLUMN model_paid_quota_rules.provider_id IS
+    'Provider site ID. Zero identifies the main site';
+
+COMMENT ON COLUMN model_paid_quota_rules.model_name IS
+    'Main-site model name or provider public model name';
+
+COMMENT ON COLUMN model_paid_quota_rules.group_name IS
+    'Concrete user calling group';
+
+COMMIT;

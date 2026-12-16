@@ -13,7 +13,6 @@ import (
 	"github.com/QuantumNous/new-api/logger"
 	"github.com/QuantumNous/new-api/model"
 	relaycommon "github.com/QuantumNous/new-api/relay/common"
-	"github.com/QuantumNous/new-api/setting/ratio_setting"
 	"github.com/QuantumNous/new-api/types"
 
 	"github.com/bytedance/gopkg/util/gopool"
@@ -718,7 +717,15 @@ func NewBillingSession(c *gin.Context, relayInfo *relaycommon.RelayInfo, preCons
 		return nil, types.NewError(fmt.Errorf("relayInfo is nil"), types.ErrorCodeInvalidRequest, types.ErrOptionWithSkipRetry())
 	}
 	pref := common.NormalizeBillingPreference(relayInfo.UserSetting.BillingPreference)
-	walletPaidOnly := ratio_setting.ModelUsesPaidQuotaOnly(relayInfo.OriginModelName)
+	group := paidQuotaRuleGroup(relayInfo)
+	walletPaidOnly, err := requiresPaidQuota(relayInfo, group)
+	if err != nil {
+		return nil, types.NewError(err, types.ErrorCodeQueryDataError, types.ErrOptionWithSkipRetry())
+	}
+	relayInfo.PaidQuotaPolicyGroup = group
+	if walletPaidOnly && preConsumedQuota < 1 {
+		preConsumedQuota = 1
+	}
 
 	// 钱包路径需要先检查用户额度
 	tryWallet := func() (*BillingSession, *types.NewAPIError) {
@@ -811,6 +818,10 @@ func NewBillingSession(c *gin.Context, relayInfo *relaycommon.RelayInfo, preCons
 			return nil, apiErr
 		}
 		return session, nil
+	}
+
+	if walletPaidOnly {
+		return tryWallet()
 	}
 
 	switch pref {

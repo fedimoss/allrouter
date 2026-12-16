@@ -6010,6 +6010,15 @@
     "Available for all groups": "所有群組可用",
     "Limited to the {{group}} group": "僅限 {{group}} 群組呼叫",
     "Model group": "模型群組",
-    "No group restriction": "不限制群組"
+    "No group restriction": "不限制群組",
+    "Groups requiring recharged balance": "僅儲值餘額群組",
+    "Hidden from the marketplace": "模型廣場隱藏",
+    "Matching calls require recharged balance even when the user has rewards or a subscription.": "符合規則的呼叫只使用儲值餘額，獎勵餘額和訂閱額度均無法抵扣。",
+    "Recharged balance rules": "儲值餘額呼叫規則",
+    "Reconfigure legacy rules by site and group": "請依站點和群組重新設定舊版規則",
+    "Remove the recharged balance requirement?": "移除此模型的儲值餘額限制？",
+    "Require recharged balance": "設為僅儲值餘額",
+    "Select groups available for the actual model": "請選擇實際模型可呼叫的群組",
+    "Unavailable for this model": "此模型在此群組無法使用"
   }
 }

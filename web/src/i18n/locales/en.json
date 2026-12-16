@@ -6067,6 +6067,15 @@
     "Available for all groups": "Available for all groups",
     "Limited to the {{group}} group": "Limited to the {{group}} group",
     "Model group": "Model group",
-    "No group restriction": "No group restriction"
+    "No group restriction": "No group restriction",
+    "Groups requiring recharged balance": "Groups requiring recharged balance",
+    "Hidden from the marketplace": "Hidden from the marketplace",
+    "Matching calls require recharged balance even when the user has rewards or a subscription.": "Matching calls require recharged balance even when the user has rewards or a subscription.",
+    "Recharged balance rules": "Recharged balance rules",
+    "Reconfigure legacy rules by site and group": "Reconfigure legacy rules by site and group",
+    "Remove the recharged balance requirement?": "Remove the recharged balance requirement?",
+    "Require recharged balance": "Require recharged balance",
+    "Select groups available for the actual model": "Select groups available for the actual model",
+    "Unavailable for this model": "Unavailable for this model"
   }
 }

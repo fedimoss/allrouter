@@ -103,9 +103,10 @@ type ProviderModelPricing struct {
 	ConsumeRebateRatioLevel2 float64 `json:"consume_rebate_ratio_level2" gorm:"type:decimal(10,6);not null;default:0"`
 	// BaseBillingMode is response-only metadata populated by the provider
 	// pricing controller and is never persisted in provider rows.
-	BaseBillingMode string `json:"base_billing_mode,omitempty" gorm:"-"`
-	CreatedAt       int64  `json:"created_at" gorm:"bigint"`
-	UpdatedAt       int64  `json:"updated_at" gorm:"bigint"`
+	BaseBillingMode string   `json:"base_billing_mode,omitempty" gorm:"-"`
+	PaidQuotaGroups []string `json:"paid_quota_groups,omitempty" gorm:"-"`
+	CreatedAt       int64    `json:"created_at" gorm:"bigint"`
+	UpdatedAt       int64    `json:"updated_at" gorm:"bigint"`
 }
 
 type ProviderContext struct {
