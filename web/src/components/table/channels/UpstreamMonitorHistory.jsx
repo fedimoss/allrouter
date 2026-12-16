@@ -98,8 +98,9 @@ const MonitorHistory = ({ item, t }) => (
                     {percent(observedMetrics(bucket.metrics).error_rate)}
                   </div>
                   <div>
-                    TTFT P50:{' '}
-                    {latency(observedMetrics(bucket.metrics).ttft?.p50_ms)}
+                    {observedMetrics(bucket.metrics).ttft?.p50_ms != null
+                      ? `TTFT P50: ${latency(observedMetrics(bucket.metrics).ttft?.p50_ms)}`
+                      : `TTFT Avg: ${latency(observedMetrics(bucket.metrics).ttft?.avg_ms)}`}
                   </div>
                 </div>
               }

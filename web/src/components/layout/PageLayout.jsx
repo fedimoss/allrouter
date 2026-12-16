@@ -54,6 +54,7 @@ const PageLayout = () => {
   const cardProPages = [
     '/',
     '/console/channel',
+    '/console/channel-monitor',
     // 问卷管理使用定高表格卡片，登记后不渲染页脚，与渠道页保持一致
     '/console/questionSurvey',
     '/console/provider/questionSurvey',

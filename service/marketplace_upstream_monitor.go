@@ -43,15 +43,91 @@ func fetchMarketplaceMonitor(ctx context.Context, target model.MarketplaceMonito
 }
 
 // FetchMarketplaceMonitors uses the same read-only path for the summary and
-// detail views. Only enabled monitors enter the queue. Keep channel order
-// stable and account for sources still waiting when the deadline expires.
+// detail views. Explicit (model, group) configurations from the admin Channel
+// Monitor page take precedence; uncovered (model, group) pairs fall back to
+// legacy enabled channel monitors.
 func FetchMarketplaceMonitors(ctx context.Context, modelGroups map[string][]string) (map[string][]MarketplaceMonitorObservation, error) {
-	targets, err := model.MarketplaceMonitorTargets(ctx, modelGroups)
+	ctx, cancel := context.WithTimeout(ctx, 20*time.Second)
+	defer cancel()
+
+	byModel := make(map[string][]MarketplaceMonitorObservation)
+	covered := make(map[string]map[string]bool)
+
+	mgConfigs, err := model.ListModelGroupUpstreamMonitorConfigs(ctx)
 	if err != nil {
 		return nil, err
 	}
-	ctx, cancel := context.WithTimeout(ctx, 20*time.Second)
-	defer cancel()
+	type mgJob struct {
+		cfg upstreammonitor.ModelGroupConfig
+	}
+	matchedConfigs := make([]mgJob, 0)
+	for _, cfg := range mgConfigs {
+		if !cfg.Enabled {
+			continue
+		}
+		allowedGroups := modelGroups[cfg.Model]
+		if len(allowedGroups) == 0 || !slices.Contains(allowedGroups, cfg.Group) {
+			continue
+		}
+		if covered[cfg.Model] == nil {
+			covered[cfg.Model] = make(map[string]bool)
+		}
+		covered[cfg.Model][cfg.Group] = true
+		matchedConfigs = append(matchedConfigs, mgJob{cfg: cfg})
+	}
+
+	if len(matchedConfigs) > 0 {
+		type mgResult struct {
+			cfg      upstreammonitor.ModelGroupConfig
+			snapshot upstreammonitor.Snapshot
+			err      error
+		}
+		mgResults := make([]mgResult, len(matchedConfigs))
+		jobs := make(chan int)
+		var workers sync.WaitGroup
+		for range min(4, len(matchedConfigs)) {
+			workers.Go(func() {
+				for i := range jobs {
+					cfg := matchedConfigs[i].cfg
+					snap, fetchErr := FetchModelGroupUpstreamMonitorForMarketplace(ctx, cfg)
+					mgResults[i] = mgResult{cfg: cfg, snapshot: snap, err: fetchErr}
+				}
+			})
+		}
+		for i := range matchedConfigs {
+			jobs <- i
+		}
+		close(jobs)
+		workers.Wait()
+
+		for _, res := range mgResults {
+			obs := MarketplaceMonitorObservation{
+				Groups:   []string{res.cfg.Group},
+				Snapshot: res.snapshot,
+				Failed:   res.err != nil,
+			}
+			byModel[res.cfg.Model] = append(byModel[res.cfg.Model], obs)
+		}
+	}
+
+	// Build remaining uncovered (model, group) pairs for legacy channel monitors.
+	remaining := make(map[string][]string)
+	for base, groups := range modelGroups {
+		for _, g := range groups {
+			if covered[base] != nil && covered[base][g] {
+				continue
+			}
+			remaining[base] = append(remaining[base], g)
+		}
+	}
+	if len(remaining) == 0 {
+		return byModel, nil
+	}
+
+	targets, err := model.MarketplaceMonitorTargets(ctx, remaining)
+	if err != nil {
+		return nil, err
+	}
 	results := make([]marketplaceMonitorFetch, len(targets))
 	jobs := make(chan int)
 	var workers sync.WaitGroup
@@ -68,7 +144,6 @@ func FetchMarketplaceMonitors(ctx context.Context, modelGroups map[string][]stri
 	close(jobs)
 	workers.Wait()
 
-	byModel := make(map[string][]MarketplaceMonitorObservation)
 	for _, result := range results {
 		if result.err == nil && result.channel == nil {
 			continue // Disabled or removed while queued.
@@ -177,6 +252,7 @@ type MarketplaceMonitorStatus struct {
 	SuccessRate       *float64                        `json:"success_rate,omitempty"`
 	AvgTtftMs         *float64                        `json:"avg_ttft_ms,omitempty"`
 	AvgLatencyMs      *float64                        `json:"avg_latency_ms,omitempty"`
+	AvgTps            *float64                        `json:"avg_tps,omitempty"`
 	Buckets           []MarketplaceMonitorBucketPoint `json:"buckets,omitempty"`
 
 	previewSeverity int
@@ -227,14 +303,15 @@ func extractPreviewBuckets(buckets []upstreammonitor.Bucket) []MarketplaceMonito
 
 func (s *MarketplaceMonitorStatus) maybeUpdatePreview(item upstreammonitor.Item) {
 	observed := item.Metrics.HasRequests == nil || *item.Metrics.HasRequests
-	var rate, ttft, latency *float64
+	var rate, ttft, latency, tps *float64
 	if observed {
 		rate = cloneFloatPtr(item.Metrics.SuccessRate)
 		ttft = firstLatencyFloat(item.Metrics.TTFT.AvgMS, item.Metrics.TTFT.P50MS)
 		latency = firstLatencyFloat(item.Metrics.Duration.AvgMS, item.Metrics.Duration.P50MS)
+		tps = cloneFloatPtr(item.Metrics.TPS)
 	}
 	buckets := extractPreviewBuckets(item.Buckets)
-	if rate == nil && ttft == nil && latency == nil && len(buckets) == 0 {
+	if rate == nil && ttft == nil && latency == nil && tps == nil && len(buckets) == 0 {
 		return
 	}
 	severity := monitorSeverity(item.Status)
@@ -247,6 +324,7 @@ func (s *MarketplaceMonitorStatus) maybeUpdatePreview(item upstreammonitor.Item)
 	s.SuccessRate = rate
 	s.AvgTtftMs = ttft
 	s.AvgLatencyMs = latency
+	s.AvgTps = tps
 	s.Buckets = buckets
 	s.previewSeverity = severity
 	s.hasPreview = true

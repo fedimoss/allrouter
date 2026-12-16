@@ -81,12 +81,34 @@ type upstreamMonitorBackoffEntry struct {
 
 type upstreamMonitorResolvedTarget struct {
 	channel   *model.Channel
+	modelName string
+	group     string
 	config    upstreammonitor.Config
 	endpoint  string
 	proxy     string
 	settings  system_setting.FetchSetting
 	fetchKey  [32]byte
 	originKey string
+}
+
+type UpstreamMonitorSyncInfo struct {
+	RedisEnabled        bool `json:"redis_enabled"`
+	SyncEnabled         bool `json:"sync_enabled"`
+	SyncIntervalSeconds int  `json:"sync_interval_seconds"`
+	CacheTTLSeconds     int  `json:"cache_ttl_seconds"`
+	StaleTTLSeconds     int  `json:"stale_ttl_seconds"`
+	OriginPaceMs        int  `json:"origin_pace_ms"`
+}
+
+func GetUpstreamMonitorSyncInfo() UpstreamMonitorSyncInfo {
+	return UpstreamMonitorSyncInfo{
+		RedisEnabled:        upstreamMonitorRedisAvailable(),
+		SyncEnabled:         upstreamMonitorSyncEnabled(),
+		SyncIntervalSeconds: int(upstreamMonitorSyncInterval() / time.Second),
+		CacheTTLSeconds:     int(upstreamMonitorFreshTTL() / time.Second),
+		StaleTTLSeconds:     int(upstreamMonitorStaleTTL() / time.Second),
+		OriginPaceMs:        int(upstreamMonitorOriginPace() / time.Millisecond),
+	}
 }
 
 var upstreamMonitorNow = time.Now
@@ -269,6 +291,54 @@ func resolveUpstreamMonitorTarget(channel *model.Channel, config upstreammonitor
 		fetchKey:  fetchKey,
 		originKey: upstreamMonitorOriginKey(endpoint),
 	}, nil
+}
+
+func resolveModelGroupUpstreamMonitorTarget(cfg upstreammonitor.ModelGroupConfig) (upstreamMonitorResolvedTarget, error) {
+	cfg.Normalize()
+	if err := cfg.Validate(); err != nil {
+		return upstreamMonitorResolvedTarget{}, err
+	}
+	if !cfg.Enabled {
+		return upstreamMonitorResolvedTarget{}, errors.New("Upstream monitoring is disabled")
+	}
+	if cfg.Mode != "upstream" {
+		return upstreamMonitorResolvedTarget{}, errors.New("Monitor is not in upstream mode")
+	}
+	endpoint, err := upstreammonitor.ResolveEndpoint("", cfg.Config.Endpoint)
+	if err != nil {
+		return upstreamMonitorResolvedTarget{}, err
+	}
+	if err := cfg.Config.CheckHeadersOrigin(endpoint); err != nil {
+		return upstreamMonitorResolvedTarget{}, err
+	}
+	settings := *system_setting.GetFetchSetting()
+	fetchKey, err := upstreamMonitorFetchKey(cfg.Config, endpoint, cfg.Proxy, settings)
+	if err != nil {
+		return upstreamMonitorResolvedTarget{}, err
+	}
+	return upstreamMonitorResolvedTarget{
+		modelName: cfg.Model,
+		group:     cfg.Group,
+		config:    cfg.Config,
+		endpoint:  endpoint,
+		proxy:     cfg.Proxy,
+		settings:  settings,
+		fetchKey:  fetchKey,
+		originKey: upstreamMonitorOriginKey(endpoint),
+	}, nil
+}
+
+func projectModelGroupSnapshot(snapshot upstreammonitor.Snapshot, cfg upstreammonitor.ModelGroupConfig, cached bool) upstreammonitor.Snapshot {
+	filtered := upstreammonitor.FilterGroupSelectors(snapshot, cfg.Config.GroupIDs, cfg.UpstreamChannels)
+	targetModel := strings.TrimSpace(cfg.UpstreamModel)
+	if targetModel == "" {
+		targetModel = strings.TrimSpace(cfg.Model)
+	}
+	if targetModel != "" {
+		filtered = matchMonitorModel(filtered, targetModel)
+	}
+	filtered.Cached = cached
+	return filtered
 }
 
 func upstreamMonitorSnapshotRedisKey(fetchKey [32]byte) string {
@@ -748,8 +818,10 @@ func triggerAsyncUpstreamMonitorRefresh(target upstreamMonitorResolvedTarget) {
 	upstreamMonitorAsyncRefresh.inFlight[target.fetchKey] = struct{}{}
 	upstreamMonitorAsyncRefresh.Unlock()
 
-	channelCopy := *target.channel
-	target.channel = &channelCopy
+	if target.channel != nil {
+		channelCopy := *target.channel
+		target.channel = &channelCopy
+	}
 	gopool.Go(func() {
 		defer func() {
 			upstreamMonitorAsyncRefresh.Lock()
@@ -774,6 +846,123 @@ func TriggerChannelUpstreamMonitorWarmup(channel *model.Channel, config upstream
 	}
 	channelCopy := *channel
 	target, err := resolveUpstreamMonitorTarget(&channelCopy, config)
+	if err != nil {
+		return
+	}
+	if _, state := readUpstreamMonitorCache(context.Background(), target.fetchKey); state == upstreamMonitorCacheFresh {
+		return
+	}
+	triggerAsyncUpstreamMonitorRefresh(target)
+}
+
+// FetchModelGroupUpstreamMonitor fetches monitoring data for a (model, group)
+// configuration in direct/admin mode. Manual mode returns immediately without
+// hitting any external service; upstream mode shares the L1/Redis cache, lock,
+// pacing, and 429 backoff with all other monitors pointing at the same URL.
+func FetchModelGroupUpstreamMonitor(ctx context.Context, cfg upstreammonitor.ModelGroupConfig) (upstreammonitor.Snapshot, error) {
+	cfg.Normalize()
+	if err := cfg.Validate(); err != nil {
+		return upstreammonitor.Snapshot{}, err
+	}
+	if !cfg.Enabled {
+		return upstreammonitor.Snapshot{}, errors.New("Upstream monitoring is disabled")
+	}
+	if cfg.Mode == "manual" {
+		return upstreammonitor.BuildManualSnapshot(cfg.Model, cfg.Group, cfg.Manual, upstreamMonitorNow()), nil
+	}
+	target, err := resolveModelGroupUpstreamMonitorTarget(cfg)
+	if err != nil {
+		return upstreammonitor.Snapshot{}, err
+	}
+	entry, state := readUpstreamMonitorCache(ctx, target.fetchKey)
+	if state == upstreamMonitorCacheFresh {
+		return projectModelGroupSnapshot(entry.Snapshot, cfg, true), nil
+	}
+	if _, limited := getUpstreamMonitorBackoff(ctx, upstreamMonitorOriginBackoffScope(target.originKey)); limited {
+		if state == upstreamMonitorCacheStale {
+			return projectModelGroupSnapshot(entry.Snapshot, cfg, true), nil
+		}
+		return upstreammonitor.Snapshot{}, &upstreamMonitorHTTPError{status: http.StatusTooManyRequests}
+	}
+	snapshot, err := coalescedFetchUpstreamMonitor(ctx, target, false, false)
+	if err != nil {
+		var httpErr *upstreamMonitorHTTPError
+		if state == upstreamMonitorCacheStale && errors.As(err, &httpErr) && httpErr.status == http.StatusTooManyRequests {
+			return projectModelGroupSnapshot(entry.Snapshot, cfg, true), nil
+		}
+		return upstreammonitor.Snapshot{}, err
+	}
+	return projectModelGroupSnapshot(snapshot, cfg, snapshot.Cached), nil
+}
+
+// FetchModelGroupUpstreamMonitorForMarketplace reads a (model, group) monitor
+// for model-square views using Stale-While-Revalidate so user traffic never
+// amplifies upstream request rate.
+func FetchModelGroupUpstreamMonitorForMarketplace(ctx context.Context, cfg upstreammonitor.ModelGroupConfig) (upstreammonitor.Snapshot, error) {
+	cfg.Normalize()
+	if err := cfg.Validate(); err != nil {
+		return upstreammonitor.Snapshot{}, err
+	}
+	if !cfg.Enabled {
+		return upstreammonitor.Snapshot{}, errors.New("Upstream monitoring is disabled")
+	}
+	if cfg.Mode == "manual" {
+		return upstreammonitor.BuildManualSnapshot(cfg.Model, cfg.Group, cfg.Manual, upstreamMonitorNow()), nil
+	}
+	target, err := resolveModelGroupUpstreamMonitorTarget(cfg)
+	if err != nil {
+		return upstreammonitor.Snapshot{}, err
+	}
+	entry, state := readUpstreamMonitorCache(ctx, target.fetchKey)
+	switch state {
+	case upstreamMonitorCacheFresh:
+		return projectModelGroupSnapshot(entry.Snapshot, cfg, true), nil
+	case upstreamMonitorCacheStale:
+		triggerAsyncUpstreamMonitorRefresh(target)
+		return projectModelGroupSnapshot(entry.Snapshot, cfg, true), nil
+	}
+	if _, limited := getUpstreamMonitorBackoff(ctx, upstreamMonitorOriginBackoffScope(target.originKey)); limited {
+		return upstreammonitor.Snapshot{}, &upstreamMonitorHTTPError{status: http.StatusTooManyRequests}
+	}
+	if _, cooling := getUpstreamMonitorBackoff(ctx, upstreamMonitorFetchBackoffScope(target.fetchKey)); cooling {
+		return upstreammonitor.Snapshot{}, errors.New("Upstream monitor is temporarily backing off after a recent failure")
+	}
+	snapshot, err := coalescedFetchUpstreamMonitor(ctx, target, false, false)
+	if err != nil {
+		return upstreammonitor.Snapshot{}, err
+	}
+	return projectModelGroupSnapshot(snapshot, cfg, snapshot.Cached), nil
+}
+
+// ReadCachedModelGroupUpstreamMonitor reads only from local/Redis cache (or
+// builds a manual snapshot) without issuing any outbound HTTP request.
+func ReadCachedModelGroupUpstreamMonitor(ctx context.Context, cfg upstreammonitor.ModelGroupConfig) (upstreammonitor.Snapshot, bool) {
+	cfg.Normalize()
+	if !cfg.Enabled || cfg.Validate() != nil {
+		return upstreammonitor.Snapshot{}, false
+	}
+	if cfg.Mode == "manual" {
+		return upstreammonitor.BuildManualSnapshot(cfg.Model, cfg.Group, cfg.Manual, upstreamMonitorNow()), true
+	}
+	target, err := resolveModelGroupUpstreamMonitorTarget(cfg)
+	if err != nil {
+		return upstreammonitor.Snapshot{}, false
+	}
+	entry, state := readUpstreamMonitorCache(ctx, target.fetchKey)
+	if state == upstreamMonitorCacheMiss {
+		return upstreammonitor.Snapshot{}, false
+	}
+	return projectModelGroupSnapshot(entry.Snapshot, cfg, true), true
+}
+
+// TriggerModelGroupUpstreamMonitorWarmup asynchronously warms Redis/L1 after
+// saving an enabled upstream (model, group) configuration.
+func TriggerModelGroupUpstreamMonitorWarmup(cfg upstreammonitor.ModelGroupConfig) {
+	cfg.Normalize()
+	if !cfg.Enabled || cfg.Mode != "upstream" {
+		return
+	}
+	target, err := resolveModelGroupUpstreamMonitorTarget(cfg)
 	if err != nil {
 		return
 	}
@@ -852,7 +1041,13 @@ func coalescedFetchUpstreamMonitor(ctx context.Context, target upstreamMonitorRe
 		if err := paceUpstreamMonitorOrigin(fetchCtx, target.originKey); err != nil {
 			return nil, err
 		}
-		snapshot, effectiveConfig, err := fetchUpstreamMonitorWithRefresh(fetchCtx, target.channel, baseClient, target.endpoint, target.config)
+		var snapshot upstreammonitor.Snapshot
+		var effectiveConfig upstreammonitor.Config
+		if target.channel != nil {
+			snapshot, effectiveConfig, err = fetchUpstreamMonitorWithRefresh(fetchCtx, target.channel, baseClient, target.endpoint, target.config)
+		} else {
+			snapshot, effectiveConfig, err = fetchModelGroupUpstreamMonitorWithRefresh(fetchCtx, target.modelName, target.group, baseClient, target.endpoint, target.proxy, target.config)
+		}
 		if err != nil {
 			var httpErr *upstreamMonitorHTTPError
 			if errors.As(err, &httpErr) && httpErr.status == http.StatusTooManyRequests {

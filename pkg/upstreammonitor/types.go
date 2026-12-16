@@ -34,6 +34,7 @@ type Metrics struct {
 	RawSuccessRate *float64 `json:"raw_success_rate,omitempty"`
 	ErrorRate      *float64 `json:"error_rate,omitempty"`
 	CacheRate      *float64 `json:"cache_rate,omitempty"`
+	TPS            *float64 `json:"tps,omitempty"`
 	TTFT           Latency  `json:"ttft"`
 	Duration       Latency  `json:"duration"`
 }
@@ -97,4 +98,45 @@ type Snapshot struct {
 	TotalItems int       `json:"total_items"`
 	Coverage   *Coverage `json:"coverage,omitempty"`
 	Items      []Item    `json:"items"`
+}
+
+type ManualBucket struct {
+	Time         string   `json:"time,omitempty"`
+	Status       string   `json:"status,omitempty"`
+	SuccessRate  *float64 `json:"success_rate,omitempty"`
+	AvgLatencyMs *float64 `json:"avg_latency_ms,omitempty"`
+	AvgTtftMs    *float64 `json:"avg_ttft_ms,omitempty"`
+}
+
+type ManualMetrics struct {
+	Status        string         `json:"status,omitempty"` // healthy|warning|critical|unknown|auto
+	Score         *float64       `json:"score,omitempty"`
+	SuccessRate   *float64       `json:"success_rate,omitempty"` // 0..1 fraction
+	ErrorRate     *float64       `json:"error_rate,omitempty"`   // 0..1 fraction
+	CacheRate     *float64       `json:"cache_rate,omitempty"`   // 0..1 fraction
+	AvgTtftMs     *float64       `json:"avg_ttft_ms,omitempty"`
+	P50TtftMs     *float64       `json:"p50_ttft_ms,omitempty"`
+	P95TtftMs     *float64       `json:"p95_ttft_ms,omitempty"`
+	AvgLatencyMs  *float64       `json:"avg_latency_ms,omitempty"`
+	P50LatencyMs  *float64       `json:"p50_latency_ms,omitempty"`
+	P95LatencyMs  *float64       `json:"p95_latency_ms,omitempty"`
+	TPS           *float64       `json:"tps,omitempty"`
+	ServingState  string         `json:"serving_state,omitempty"`  // available|unavailable|unknown
+	BucketCount   int            `json:"bucket_count,omitempty"`   // 0 => default 24 when Buckets empty
+	BucketSeconds int            `json:"bucket_seconds,omitempty"` // 0 => default 3600
+	Buckets       []ManualBucket `json:"buckets,omitempty"`
+	UpdatedAt     int64          `json:"updated_at,omitempty"`
+}
+
+type ModelGroupConfig struct {
+	Model            string         `json:"model"`
+	Group            string         `json:"group"`
+	Enabled          bool           `json:"enabled"`
+	Mode             string         `json:"mode"` // "upstream" | "manual"
+	Config           Config         `json:"config"`
+	Proxy            string         `json:"proxy,omitempty"`
+	UpstreamModel    string         `json:"upstream_model,omitempty"`
+	UpstreamChannels []string       `json:"upstream_channels,omitempty"`
+	Manual           *ManualMetrics `json:"manual,omitempty"`
+	UpdatedAt        int64          `json:"updated_at,omitempty"`
 }

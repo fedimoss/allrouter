@@ -2,9 +2,11 @@ package upstreammonitor
 
 import (
 	"errors"
+	"math"
 	"net/url"
 	"strconv"
 	"strings"
+	"time"
 
 	"golang.org/x/net/http/httpguts"
 )
@@ -29,7 +31,7 @@ func (c *Config) Normalize() {
 
 func (c Config) Validate() error {
 	switch c.Adapter {
-	case "auto", "sub2api_matrix", "sub2api_quality", "normalized":
+	case "auto", "sub2api_matrix", "newapi_monitor_stats", "sub2api_quality", "normalized":
 	default:
 		return errors.New("Unsupported upstream monitor format")
 	}
@@ -176,4 +178,316 @@ func ResolveEndpoint(baseURL, endpoint string) (string, error) {
 		}
 	}
 	return u.String(), nil
+}
+
+func (m *ModelGroupConfig) Normalize() {
+	m.Model = strings.TrimSpace(m.Model)
+	m.Group = strings.TrimSpace(m.Group)
+	m.Mode = strings.ToLower(strings.TrimSpace(m.Mode))
+	if m.Mode == "" {
+		m.Mode = "upstream"
+	}
+	m.Proxy = strings.TrimSpace(m.Proxy)
+	m.UpstreamModel = strings.TrimSpace(m.UpstreamModel)
+	seenChannels := make(map[string]bool, len(m.UpstreamChannels))
+	channels := make([]string, 0, len(m.UpstreamChannels))
+	for _, ch := range m.UpstreamChannels {
+		ch = strings.TrimSpace(ch)
+		if ch == "" {
+			continue
+		}
+		key := strings.ToLower(ch)
+		if seenChannels[key] {
+			continue
+		}
+		seenChannels[key] = true
+		channels = append(channels, ch)
+	}
+	m.UpstreamChannels = channels
+	m.Config.Enabled = m.Enabled && m.Mode == "upstream"
+	m.Config.Normalize()
+	if m.Manual != nil {
+		m.Manual.Status = strings.ToLower(strings.TrimSpace(m.Manual.Status))
+		if m.Manual.Status == "" {
+			m.Manual.Status = "auto"
+		}
+		m.Manual.ServingState = strings.ToLower(strings.TrimSpace(m.Manual.ServingState))
+		if m.Manual.ServingState == "" {
+			m.Manual.ServingState = "unknown"
+		}
+	}
+}
+
+func validOptionalFloat(v *float64, minVal, maxVal float64) bool {
+	if v == nil {
+		return true
+	}
+	return !math.IsNaN(*v) && !math.IsInf(*v, 0) && *v >= minVal && *v <= maxVal
+}
+
+func (m ModelGroupConfig) Validate() error {
+	if m.Model == "" || len(m.Model) > 200 {
+		return errors.New("Model name is required")
+	}
+	if m.Group == "" || len(m.Group) > 128 {
+		return errors.New("Group name is required")
+	}
+	if len(m.UpstreamModel) > 200 {
+		return errors.New("Upstream model name is too long")
+	}
+	if len(m.UpstreamChannels) > 50 {
+		return errors.New("Too many upstream channels")
+	}
+	if len(m.Proxy) > 512 {
+		return errors.New("Proxy URL is too long")
+	}
+	switch m.Mode {
+	case "upstream":
+		cfg := m.Config
+		cfg.Enabled = m.Enabled
+		if err := cfg.Validate(); err != nil {
+			return err
+		}
+		if cfg.Endpoint != "" {
+			u, err := url.Parse(cfg.Endpoint)
+			if err != nil || !u.IsAbs() || (u.Scheme != "http" && u.Scheme != "https") || u.Hostname() == "" || u.User != nil {
+				return errors.New("Upstream monitor URL must be a full HTTP(S) URL")
+			}
+		} else if m.Enabled {
+			return errors.New("Upstream monitor URL is required")
+		}
+	case "manual":
+		if m.Manual == nil {
+			if m.Enabled {
+				return errors.New("Manual metrics are required in manual mode")
+			}
+			return nil
+		}
+		switch m.Manual.Status {
+		case "", "auto", "healthy", "warning", "critical", "unknown":
+		default:
+			return errors.New("Invalid manual health status")
+		}
+		switch m.Manual.ServingState {
+		case "", "available", "unavailable", "unknown":
+		default:
+			return errors.New("Invalid manual serving state")
+		}
+		if !validOptionalFloat(m.Manual.Score, 0, 100) ||
+			!validOptionalFloat(m.Manual.SuccessRate, 0, 1) ||
+			!validOptionalFloat(m.Manual.ErrorRate, 0, 1) ||
+			!validOptionalFloat(m.Manual.CacheRate, 0, 1) ||
+			!validOptionalFloat(m.Manual.AvgTtftMs, 0, math.MaxFloat64) ||
+			!validOptionalFloat(m.Manual.P50TtftMs, 0, math.MaxFloat64) ||
+			!validOptionalFloat(m.Manual.P95TtftMs, 0, math.MaxFloat64) ||
+			!validOptionalFloat(m.Manual.AvgLatencyMs, 0, math.MaxFloat64) ||
+			!validOptionalFloat(m.Manual.P50LatencyMs, 0, math.MaxFloat64) ||
+			!validOptionalFloat(m.Manual.P95LatencyMs, 0, math.MaxFloat64) ||
+			!validOptionalFloat(m.Manual.TPS, 0, math.MaxFloat64) {
+			return errors.New("Invalid manual metric value")
+		}
+		if m.Manual.BucketCount < 0 || m.Manual.BucketCount > 48 {
+			return errors.New("Manual bucket count must be between 0 and 48")
+		}
+		if m.Manual.BucketSeconds < 0 || m.Manual.BucketSeconds > 86400 {
+			return errors.New("Manual bucket seconds must be between 0 and 86400")
+		}
+		if len(m.Manual.Buckets) > 48 {
+			return errors.New("Too many manual buckets")
+		}
+		for _, b := range m.Manual.Buckets {
+			if !validOptionalFloat(b.SuccessRate, 0, 1) ||
+				!validOptionalFloat(b.AvgLatencyMs, 0, math.MaxFloat64) ||
+				!validOptionalFloat(b.AvgTtftMs, 0, math.MaxFloat64) {
+				return errors.New("Invalid manual bucket value")
+			}
+			if b.Time != "" {
+				if _, err := time.Parse(time.RFC3339Nano, b.Time); err != nil {
+					return errors.New("Invalid manual bucket timestamp")
+				}
+			}
+		}
+	default:
+		return errors.New("Unsupported monitor mode")
+	}
+	return nil
+}
+
+func cloneFloat(v *float64) *float64 {
+	if v == nil {
+		return nil
+	}
+	cp := *v
+	return &cp
+}
+
+func deriveStatusFromFraction(rate *float64) string {
+	if rate == nil {
+		return "unknown"
+	}
+	switch {
+	case *rate >= 0.99:
+		return "healthy"
+	case *rate >= 0.80:
+		return "warning"
+	default:
+		return "critical"
+	}
+}
+
+// BuildManualSnapshot converts an admin-authored ManualMetrics configuration
+// into a standard Snapshot so model cards, tables, and performance charts
+// render manual metrics with the exact same pipeline as upstream monitors.
+func BuildManualSnapshot(modelName, group string, manual *ManualMetrics, now time.Time) Snapshot {
+	if now.IsZero() {
+		now = time.Now()
+	}
+	if manual == nil {
+		return Snapshot{Adapter: "manual", Kind: "metrics", FetchedAt: now.Unix(), Items: []Item{}}
+	}
+	hasRequests := true
+	errorRate := cloneFloat(manual.ErrorRate)
+	if errorRate == nil && manual.SuccessRate != nil {
+		v := math.Max(0, math.Min(1, 1-*manual.SuccessRate))
+		errorRate = &v
+	}
+	status := normalizeStatus(manual.Status)
+	if manual.Status == "" || manual.Status == "auto" {
+		status = deriveStatusFromFraction(manual.SuccessRate)
+	}
+	bucketSeconds := manual.BucketSeconds
+	if bucketSeconds <= 0 {
+		bucketSeconds = 3600
+	}
+	bucketDuration := time.Duration(bucketSeconds) * time.Second
+	alignedEnd := now.UTC().Truncate(bucketDuration)
+	if alignedEnd.IsZero() {
+		alignedEnd = now.UTC()
+	}
+
+	var buckets []Bucket
+	if len(manual.Buckets) > 0 {
+		count := len(manual.Buckets)
+		for idx, mb := range manual.Buckets {
+			ts := mb.Time
+			if ts == "" {
+				offset := time.Duration(count-1-idx) * bucketDuration
+				ts = alignedEnd.Add(-offset).Format(time.RFC3339)
+			}
+			bRate := cloneFloat(mb.SuccessRate)
+			if bRate == nil {
+				bRate = cloneFloat(manual.SuccessRate)
+			}
+			bErr := (*float64)(nil)
+			if bRate != nil {
+				v := math.Max(0, math.Min(1, 1-*bRate))
+				bErr = &v
+			}
+			bStatus := normalizeStatus(mb.Status)
+			if mb.Status == "" || mb.Status == "auto" {
+				bStatus = deriveStatusFromFraction(bRate)
+			}
+			bLat := cloneFloat(mb.AvgLatencyMs)
+			if bLat == nil {
+				bLat = cloneFloat(manual.AvgLatencyMs)
+			}
+			bTtft := cloneFloat(mb.AvgTtftMs)
+			if bTtft == nil {
+				bTtft = cloneFloat(manual.AvgTtftMs)
+			}
+			buckets = append(buckets, Bucket{
+				Time:   ts,
+				Status: bStatus,
+				Score:  cloneFloat(manual.Score),
+				Metrics: Metrics{
+					HasRequests: &hasRequests,
+					SuccessRate: bRate,
+					ErrorRate:   bErr,
+					CacheRate:   cloneFloat(manual.CacheRate),
+					TPS:         cloneFloat(manual.TPS),
+					TTFT:        Latency{AvgMS: bTtft, P50MS: cloneFloat(manual.P50TtftMs), P95MS: cloneFloat(manual.P95TtftMs)},
+					Duration:    Latency{AvgMS: bLat, P50MS: cloneFloat(manual.P50LatencyMs), P95MS: cloneFloat(manual.P95LatencyMs)},
+				},
+			})
+		}
+	} else {
+		count := manual.BucketCount
+		if count <= 0 {
+			count = 24
+		}
+		buckets = make([]Bucket, 0, count)
+		for idx := range count {
+			offset := time.Duration(count-1-idx) * bucketDuration
+			ts := alignedEnd.Add(-offset).Format(time.RFC3339)
+			buckets = append(buckets, Bucket{
+				Time:   ts,
+				Status: status,
+				Score:  cloneFloat(manual.Score),
+				Metrics: Metrics{
+					HasRequests: &hasRequests,
+					SuccessRate: cloneFloat(manual.SuccessRate),
+					ErrorRate:   cloneFloat(errorRate),
+					CacheRate:   cloneFloat(manual.CacheRate),
+					TPS:         cloneFloat(manual.TPS),
+					TTFT:        Latency{AvgMS: cloneFloat(manual.AvgTtftMs), P50MS: cloneFloat(manual.P50TtftMs), P95MS: cloneFloat(manual.P95TtftMs)},
+					Duration:    Latency{AvgMS: cloneFloat(manual.AvgLatencyMs), P50MS: cloneFloat(manual.P50LatencyMs), P95MS: cloneFloat(manual.P95LatencyMs)},
+				},
+			})
+		}
+	}
+
+	var serving *Serving
+	if manual.ServingState == "available" || manual.ServingState == "unavailable" {
+		checkedAt := now.UTC().Format(time.RFC3339)
+		if manual.UpdatedAt > 0 {
+			checkedAt = time.Unix(manual.UpdatedAt, 0).UTC().Format(time.RFC3339)
+		}
+		serving = &Serving{State: manual.ServingState, CheckedAt: checkedAt}
+	}
+
+	startStr := ""
+	endStr := alignedEnd.Add(bucketDuration).Format(time.RFC3339)
+	if len(buckets) > 0 {
+		startStr = buckets[0].Time
+	}
+	bs := bucketSeconds
+	coverage := &Coverage{
+		RequestedStart: startStr,
+		RequestedEnd:   endStr,
+		CoverageStart:  startStr,
+		DataThrough:    now.UTC().Format(time.RFC3339),
+		ComputedAt:     now.UTC().Format(time.RFC3339),
+		BucketSeconds:  &bs,
+	}
+
+	models := []string{}
+	if modelName != "" {
+		models = []string{modelName}
+	}
+	item := Item{
+		Name:    group,
+		Models:  models,
+		Status:  status,
+		Serving: serving,
+		Score:   cloneFloat(manual.Score),
+		Metrics: Metrics{
+			HasRequests: &hasRequests,
+			SuccessRate: cloneFloat(manual.SuccessRate),
+			ErrorRate:   errorRate,
+			CacheRate:   cloneFloat(manual.CacheRate),
+			TPS:         cloneFloat(manual.TPS),
+			TTFT:        Latency{AvgMS: cloneFloat(manual.AvgTtftMs), P50MS: cloneFloat(manual.P50TtftMs), P95MS: cloneFloat(manual.P95TtftMs)},
+			Duration:    Latency{AvgMS: cloneFloat(manual.AvgLatencyMs), P50MS: cloneFloat(manual.P50LatencyMs), P95MS: cloneFloat(manual.P95LatencyMs)},
+		},
+		Buckets: buckets,
+	}
+	return Snapshot{
+		Adapter:    "manual",
+		Kind:       "metrics",
+		FetchedAt:  now.Unix(),
+		Cached:     false,
+		TotalItems: 1,
+		Coverage:   coverage,
+		Items:      []Item{item},
+	}
 }

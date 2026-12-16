@@ -71,6 +71,7 @@ export default function SettingsSidebarModulesAdmin(props) {
     admin: {
       enabled: true,
       channel: true,
+      channelMonitor: true, // 渠道监控
       douyinCard: true, // 抖音私信卡片
       models: true,
       deployment: true,
@@ -151,6 +152,7 @@ export default function SettingsSidebarModulesAdmin(props) {
       admin: {
         enabled: true,
         channel: true,
+        channelMonitor: true, // 渠道监控
         douyinCard: true, // 抖音私信卡片
         models: true,
         deployment: true,
@@ -243,6 +245,7 @@ export default function SettingsSidebarModulesAdmin(props) {
           admin: {
             enabled: true,
             channel: true,
+            channelMonitor: true, // 渠道监控
             douyinCard: true, // 抖音私信卡片
             models: true,
             deployment: true,
@@ -340,6 +343,11 @@ export default function SettingsSidebarModulesAdmin(props) {
       description: t('系统管理功能'),
       modules: [
         { key: 'channel', title: t('渠道管理'), description: t('API渠道配置') },
+        {
+          key: 'channelMonitor',
+          title: t('渠道监控'),
+          description: t('按模型分组配置上游监控、手动健康指标与系统监控设置'),
+        },
         {
           key: 'douyinCard',
           title: t('抖音私信卡片'),

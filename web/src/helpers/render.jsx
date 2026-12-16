@@ -96,6 +96,7 @@ import {
   AlignEndHorizontal,
   ClipboardPen,
   IdCard,
+  Activity,
 } from 'lucide-react';
 import {
   SiAtlassian,
@@ -159,6 +160,8 @@ export function getLucideIcon(key, selected = false) {
       return <Dock {...commonProps} color={iconColor} />;
     case 'channel':
       return <Layers {...commonProps} color={iconColor} />;
+    case 'channelMonitor':
+      return <Activity {...commonProps} color={iconColor} />;
     case 'douyinCard':
       return <IdCard {...commonProps} color={iconColor} />;
     case 'redemption':

@@ -17,7 +17,7 @@ along with this program. If not, see <https://www.gnu.org/licenses/>.
 For commercial licensing, please contact support@quantumnous.com
 */
 
-import React, { useMemo, useState } from 'react';
+import React, { useMemo } from 'react';
 import { Empty } from '@douyinfe/semi-ui';
 import CardTable from '../../common/ui/CardTable';
 import {
@@ -25,10 +25,8 @@ import {
   IllustrationNoResultDark,
 } from '@douyinfe/semi-illustrations';
 import { getChannelsColumns } from './ChannelsColumnDefs';
-import ChannelUpstreamMonitorModal from './modals/ChannelUpstreamMonitorModal';
 
 const ChannelsTable = (channelsData) => {
-  const [monitorChannel, setMonitorChannel] = useState(null);
   const {
     channels,
     loading,
@@ -91,7 +89,6 @@ const ChannelsTable = (channelsData) => {
       setCurrentMultiKeyChannel,
       openUpstreamUpdateModal,
       detectChannelUpstreamUpdates,
-      openUpstreamMonitor: setMonitorChannel,
     });
   }, [
     t,
@@ -168,10 +165,6 @@ const ChannelsTable = (channelsData) => {
         className='rounded-xl overflow-hidden'
         size='middle'
         loading={loading || searching}
-      />
-      <ChannelUpstreamMonitorModal
-        channel={monitorChannel}
-        onCancel={() => setMonitorChannel(null)}
       />
     </>
   );

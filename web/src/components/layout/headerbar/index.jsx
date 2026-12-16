@@ -97,6 +97,7 @@ const HeaderBar = ({ onMobileMenuToggle, drawerOpen }) => {
     '/console/topup': t('钱包'),
     '/console/personal': t('个人设置'),
     '/console/channel': t('渠道管理'),
+    '/console/channel-monitor': t('渠道监控'),
     '/console/subscription': t('订阅管理'),
     '/console/models': t('模型管理'),
     '/console/deployment': t('模型部署'),

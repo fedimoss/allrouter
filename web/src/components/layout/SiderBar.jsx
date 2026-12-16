@@ -46,6 +46,7 @@ import SidebarUserPanel from './components/SidebarUserPanel';
 const routerMap = {
   home: '/',
   channel: '/console/channel',
+  channelMonitor: '/console/channel-monitor',
   douyinCard: '/console/douyinCard',
   token: '/console/token',
   redemption: '/console/redemption',
@@ -357,6 +358,11 @@ const SiderBar = ({ onNavigate = () => {} }) => {
         text: t('渠道管理'),
         itemKey: 'channel',
         to: '/channel',
+      },
+      {
+        text: t('渠道监控'),
+        itemKey: 'channelMonitor',
+        to: '/console/channel-monitor',
       },
       // 抖音卡片管理：数据在外部服务，本站代理转发（仅管理员，路由用 AdminRoute 守卫）
       {

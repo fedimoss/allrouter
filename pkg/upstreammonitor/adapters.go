@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"math"
 	"sort"
+	"strconv"
 	"strings"
 	"time"
 
@@ -74,18 +75,25 @@ func Parse(adapter string, body []byte) (*Snapshot, error) {
 			adapter = "sub2api_quality"
 		} else {
 			var shape struct {
-				Kind    string          `json:"kind"`
-				Items   json.RawMessage `json:"items"`
-				GroupBy string          `json:"group_by"`
+				Kind        string          `json:"kind"`
+				Items       json.RawMessage `json:"items"`
+				GroupBy     string          `json:"group_by"`
+				Summary     json.RawMessage `json:"summary"`
+				HourlyStats json.RawMessage `json:"hourly_stats"`
+				Stats       json.RawMessage `json:"stats"`
 			}
-			if common.Unmarshal(data, &shape) != nil || len(shape.Items) == 0 {
+			if common.Unmarshal(data, &shape) != nil {
 				return nil, errFormat
 			}
 			switch {
-			case shape.Kind == "metrics" || shape.Kind == "schedule":
+			case len(shape.Items) > 0 && (shape.Kind == "metrics" || shape.Kind == "schedule"):
 				adapter = "normalized"
-			case shape.GroupBy != "":
+			case len(shape.Items) > 0 && shape.GroupBy != "":
 				adapter = "sub2api_matrix"
+			case len(shape.Summary) > 0 || len(shape.HourlyStats) > 0 || len(shape.Stats) > 0:
+				adapter = "newapi_monitor_stats"
+			case looksLikeNewAPIMonitorStatsMap(data):
+				adapter = "newapi_monitor_stats"
 			default:
 				return nil, errFormat
 			}
@@ -96,6 +104,8 @@ func Parse(adapter string, body []byte) (*Snapshot, error) {
 	switch adapter {
 	case "sub2api_matrix":
 		result, err = parseMatrix(data)
+	case "newapi_monitor_stats":
+		result, err = parseNewAPIMonitorStats(data)
 	case "sub2api_quality":
 		result, err = parseQuality(data)
 	case "normalized":
@@ -302,4 +312,382 @@ func FilterGroups(snapshot Snapshot, groupIDs []int) Snapshot {
 	}
 	snapshot.Items = items
 	return snapshot
+}
+
+func FilterItemsByNames(snapshot Snapshot, names []string) Snapshot {
+	if len(names) == 0 {
+		return snapshot
+	}
+	allowed := make(map[string]bool, len(names))
+	for _, name := range names {
+		trimmed := strings.ToLower(strings.TrimSpace(name))
+		if trimmed != "" {
+			allowed[trimmed] = true
+		}
+	}
+	if len(allowed) == 0 {
+		return snapshot
+	}
+	items := make([]Item, 0)
+	for _, item := range snapshot.Items {
+		if allowed[strings.ToLower(strings.TrimSpace(item.Name))] {
+			items = append(items, item)
+		}
+	}
+	snapshot.Items = items
+	return snapshot
+}
+
+// FilterGroupSelectors keeps items matching either an upstream numeric
+// group_id (sub2api) or an upstream group/channel name (new-api, normalized,
+// or sub2api). Numeric selectors also match string names when GroupID == 0.
+func FilterGroupSelectors(snapshot Snapshot, groupIDs []int, groupNames []string) Snapshot {
+	if len(groupIDs) == 0 && len(groupNames) == 0 {
+		return snapshot
+	}
+	allowedIDs := make(map[int]bool, len(groupIDs))
+	allowedIDStrings := make(map[string]bool, len(groupIDs))
+	for _, id := range groupIDs {
+		if id > 0 {
+			allowedIDs[id] = true
+			allowedIDStrings[strconv.Itoa(id)] = true
+		}
+	}
+	allowedNames := make(map[string]bool, len(groupNames))
+	for _, name := range groupNames {
+		trimmed := strings.ToLower(strings.TrimSpace(name))
+		if trimmed != "" {
+			allowedNames[trimmed] = true
+		}
+	}
+	if len(allowedIDs) == 0 && len(allowedNames) == 0 {
+		return snapshot
+	}
+	items := make([]Item, 0)
+	for _, item := range snapshot.Items {
+		trimmedName := strings.TrimSpace(item.Name)
+		if (item.GroupID > 0 && allowedIDs[item.GroupID]) ||
+			(trimmedName != "" && allowedNames[strings.ToLower(trimmedName)]) ||
+			(item.GroupID == 0 && trimmedName != "" && allowedIDStrings[trimmedName]) {
+			items = append(items, item)
+		}
+	}
+	snapshot.Items = items
+	return snapshot
+}
+
+type newAPIMonitorStatRow struct {
+	HourTimestamp int64    `json:"hour_timestamp"`
+	Timestamp     int64    `json:"timestamp"`
+	TotalCount    *int64   `json:"total_count"`
+	Total         *int64   `json:"total"`
+	SuccessCount  *int64   `json:"success_count"`
+	Success       *int64   `json:"success"`
+	FailCount     *int64   `json:"fail_count"`
+	Failed        *int64   `json:"failed"`
+	SuccessRate   *float64 `json:"success_rate"`
+	AvgLatency    *float64 `json:"avg_latency"`
+	CacheHitRate  *float64 `json:"cache_hit_rate"`
+	AvgFirstToken *float64 `json:"avg_first_token"`
+}
+
+type newAPIMonitorGroupStats struct {
+	Stats       []newAPIMonitorStatRow `json:"stats"`
+	HourlyStats []newAPIMonitorStatRow `json:"hourly_stats"`
+	Summary     *newAPIMonitorStatRow  `json:"summary"`
+}
+
+func (r newAPIMonitorStatRow) ts() int64 {
+	if r.HourTimestamp > 0 {
+		return r.HourTimestamp
+	}
+	return r.Timestamp
+}
+
+func (r newAPIMonitorStatRow) total() int64 {
+	if r.TotalCount != nil {
+		return *r.TotalCount
+	}
+	if r.Total != nil {
+		return *r.Total
+	}
+	return 0
+}
+
+func (r newAPIMonitorStatRow) fail() (int64, bool) {
+	if r.FailCount != nil {
+		return *r.FailCount, true
+	}
+	if r.Failed != nil {
+		return *r.Failed, true
+	}
+	return 0, false
+}
+
+func (r newAPIMonitorStatRow) toMetrics() (Metrics, string) {
+	total := r.total()
+	if total <= 0 {
+		hasReq := false
+		return Metrics{HasRequests: &hasReq}, "unknown"
+	}
+	hasReq := true
+	reqCount := total
+	var successRate *float64
+	if r.SuccessRate != nil && !math.IsNaN(*r.SuccessRate) && !math.IsInf(*r.SuccessRate, 0) {
+		v := math.Max(0, math.Min(1, *r.SuccessRate/100.0))
+		successRate = &v
+	}
+	var errorRate *float64
+	if fails, ok := r.fail(); ok && fails >= 0 && total > 0 {
+		v := math.Max(0, math.Min(1, float64(fails)/float64(total)))
+		errorRate = &v
+	} else if successRate != nil {
+		v := math.Max(0, math.Min(1, 1.0-*successRate))
+		errorRate = &v
+	}
+	var cacheRate *float64
+	if r.CacheHitRate != nil && !math.IsNaN(*r.CacheHitRate) && !math.IsInf(*r.CacheHitRate, 0) {
+		v := math.Max(0, math.Min(1, *r.CacheHitRate/100.0))
+		cacheRate = &v
+	}
+	var durationMs *float64
+	if r.AvgLatency != nil && !math.IsNaN(*r.AvgLatency) && !math.IsInf(*r.AvgLatency, 0) && *r.AvgLatency >= 0 {
+		v := *r.AvgLatency * 1000.0
+		durationMs = &v
+	}
+	var ttftMs *float64
+	if r.AvgFirstToken != nil && !math.IsNaN(*r.AvgFirstToken) && !math.IsInf(*r.AvgFirstToken, 0) && *r.AvgFirstToken >= 0 {
+		v := *r.AvgFirstToken * 1000.0
+		ttftMs = &v
+	}
+	return Metrics{
+		HasRequests:  &hasReq,
+		RequestCount: &reqCount,
+		SuccessRate:  successRate,
+		ErrorRate:    errorRate,
+		CacheRate:    cacheRate,
+		TTFT:         Latency{AvgMS: ttftMs},
+		Duration:     Latency{AvgMS: durationMs},
+	}, deriveStatusFromFraction(successRate)
+}
+
+func isNewAPIGroupStatsObject(raw json.RawMessage) bool {
+	trimmed := bytes.TrimSpace(raw)
+	if len(trimmed) == 0 || trimmed[0] != '{' {
+		return false
+	}
+	var probe struct {
+		Stats       json.RawMessage `json:"stats"`
+		HourlyStats json.RawMessage `json:"hourly_stats"`
+		Summary     json.RawMessage `json:"summary"`
+	}
+	if common.Unmarshal(trimmed, &probe) != nil {
+		return false
+	}
+	return len(probe.Stats) > 0 || len(probe.HourlyStats) > 0 || len(probe.Summary) > 0
+}
+
+func looksLikeNewAPIMonitorStatsMap(data []byte) bool {
+	if len(data) == 0 || data[0] != '{' {
+		return false
+	}
+	var top map[string]json.RawMessage
+	if common.Unmarshal(data, &top) != nil || len(top) == 0 {
+		return false
+	}
+	for _, rawVal := range top {
+		if isNewAPIGroupStatsObject(rawVal) {
+			return true
+		}
+		trimmed := bytes.TrimSpace(rawVal)
+		if len(trimmed) > 0 && trimmed[0] == '{' {
+			var nested map[string]json.RawMessage
+			if common.Unmarshal(trimmed, &nested) == nil {
+				for _, inner := range nested {
+					if isNewAPIGroupStatsObject(inner) {
+						return true
+					}
+				}
+			}
+		}
+	}
+	return false
+}
+
+func buildNewAPIMonitorItem(modelName, groupName string, entry newAPIMonitorGroupStats, minTs, maxTs *int64) Item {
+	var metrics Metrics
+	status := "unknown"
+	if entry.Summary != nil {
+		metrics, status = entry.Summary.toMetrics()
+	}
+	rows := entry.Stats
+	if len(rows) == 0 {
+		rows = entry.HourlyStats
+	}
+	buckets := make([]Bucket, 0, len(rows))
+	for _, row := range rows {
+		ts := row.ts()
+		if ts <= 0 {
+			continue
+		}
+		if *minTs == 0 || ts < *minTs {
+			*minTs = ts
+		}
+		if ts > *maxTs {
+			*maxTs = ts
+		}
+		bMetrics, bStatus := row.toMetrics()
+		buckets = append(buckets, Bucket{
+			Time:    time.Unix(ts, 0).UTC().Format(time.RFC3339),
+			Status:  bStatus,
+			Metrics: bMetrics,
+		})
+	}
+	var models []string
+	if strings.TrimSpace(modelName) != "" {
+		models = []string{strings.TrimSpace(modelName)}
+	}
+	name := strings.TrimSpace(groupName)
+	if name == "" {
+		name = "default"
+	}
+	return Item{
+		Name:    name,
+		Models:  models,
+		Status:  status,
+		Metrics: metrics,
+		Buckets: buckets,
+	}
+}
+
+func sortNewAPIMonitorItems(items []Item) {
+	sort.SliceStable(items, func(i, j int) bool {
+		var mi, mj string
+		if len(items[i].Models) > 0 {
+			mi = items[i].Models[0]
+		}
+		if len(items[j].Models) > 0 {
+			mj = items[j].Models[0]
+		}
+		if mi != mj {
+			return mi < mj
+		}
+		var ri, rj int64
+		if items[i].Metrics.RequestCount != nil {
+			ri = *items[i].Metrics.RequestCount
+		}
+		if items[j].Metrics.RequestCount != nil {
+			rj = *items[j].Metrics.RequestCount
+		}
+		if ri != rj {
+			return ri > rj
+		}
+		return items[i].Name < items[j].Name
+	})
+}
+
+// parseNewAPIMonitorStats parses the new-api /api/monitor/stats/model protocol:
+//   - Shape A (full): { "<model>": { "<group>": { "stats": [...], "summary": {...} } } }
+//   - Shape B (single-model map): { "<group>": { "stats": [...], "summary": {...} } }
+//   - Shape C (single-entry object): { "model": "...", "channel": "...", "summary": {...}, "hourly_stats": [...] }
+func parseNewAPIMonitorStats(data []byte) (*Snapshot, error) {
+	if len(data) == 0 || data[0] != '{' {
+		return nil, errFormat
+	}
+	var minTs, maxTs int64
+	items := make([]Item, 0)
+
+	// Shape C: single-entry object with top-level summary/stats/hourly_stats.
+	if isNewAPIGroupStatsObject(data) {
+		var single struct {
+			Model       string                 `json:"model"`
+			Channel     string                 `json:"channel"`
+			Group       string                 `json:"group"`
+			Summary     *newAPIMonitorStatRow  `json:"summary"`
+			Stats       []newAPIMonitorStatRow `json:"stats"`
+			HourlyStats []newAPIMonitorStatRow `json:"hourly_stats"`
+		}
+		if common.Unmarshal(data, &single) != nil {
+			return nil, errFormat
+		}
+		groupName := single.Channel
+		if groupName == "" {
+			groupName = single.Group
+		}
+		items = append(items, buildNewAPIMonitorItem(single.Model, groupName, newAPIMonitorGroupStats{
+			Stats:       single.Stats,
+			HourlyStats: single.HourlyStats,
+			Summary:     single.Summary,
+		}, &minTs, &maxTs))
+	} else {
+		var top map[string]json.RawMessage
+		if common.Unmarshal(data, &top) != nil || len(top) == 0 {
+			return nil, errFormat
+		}
+		topKeys := make([]string, 0, len(top))
+		hasNamedModel := false
+		for k := range top {
+			topKeys = append(topKeys, k)
+			if strings.TrimSpace(k) != "" {
+				hasNamedModel = true
+			}
+		}
+		sort.Strings(topKeys)
+
+		for _, topKey := range topKeys {
+			rawVal := top[topKey]
+			// Shape B: direct group -> {stats, summary}
+			if isNewAPIGroupStatsObject(rawVal) {
+				var entry newAPIMonitorGroupStats
+				if common.Unmarshal(rawVal, &entry) != nil {
+					continue
+				}
+				items = append(items, buildNewAPIMonitorItem("", topKey, entry, &minTs, &maxTs))
+				continue
+			}
+			// Shape A: model -> { group -> {stats, summary} }
+			if strings.TrimSpace(topKey) == "" && hasNamedModel {
+				continue
+			}
+			var groupsMap map[string]newAPIMonitorGroupStats
+			if common.Unmarshal(rawVal, &groupsMap) != nil || len(groupsMap) == 0 {
+				continue
+			}
+			groupKeys := make([]string, 0, len(groupsMap))
+			for gk := range groupsMap {
+				groupKeys = append(groupKeys, gk)
+			}
+			sort.Strings(groupKeys)
+			for _, gk := range groupKeys {
+				entry := groupsMap[gk]
+				if entry.Summary == nil && len(entry.Stats) == 0 && len(entry.HourlyStats) == 0 {
+					continue
+				}
+				items = append(items, buildNewAPIMonitorItem(topKey, gk, entry, &minTs, &maxTs))
+			}
+		}
+	}
+
+	if len(items) == 0 {
+		return nil, errFormat
+	}
+	sortNewAPIMonitorItems(items)
+	var coverage *Coverage
+	if minTs > 0 && maxTs > 0 {
+		bucketSec := 3600
+		startStr := time.Unix(minTs, 0).UTC().Format(time.RFC3339)
+		endStr := time.Unix(maxTs+int64(bucketSec), 0).UTC().Format(time.RFC3339)
+		coverage = &Coverage{
+			RequestedStart: startStr,
+			RequestedEnd:   endStr,
+			CoverageStart:  startStr,
+			DataThrough:    endStr,
+			BucketSeconds:  &bucketSec,
+		}
+	}
+	return &Snapshot{
+		Kind:     "metrics",
+		Coverage: coverage,
+		Items:    items,
+	}, nil
 }

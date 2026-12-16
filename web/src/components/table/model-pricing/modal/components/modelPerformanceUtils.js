@@ -48,12 +48,19 @@ const asPercentage = (rate) =>
 // Matrix rates are fractions. Local rates and chart axes use percentages.
 const upstreamValues = (metrics) => {
   const sample = observedMetrics(metrics);
+  const tps = performanceValue(sample.tps);
   return {
-    avg_ttft_ms: performanceValue(sample.ttft?.avg_ms),
-    avg_latency_ms: performanceValue(sample.duration?.avg_ms),
+    avg_ttft_ms:
+      performanceValue(sample.ttft?.avg_ms) ??
+      performanceValue(sample.ttft?.p50_ms),
+    avg_latency_ms:
+      performanceValue(sample.duration?.avg_ms) ??
+      performanceValue(sample.duration?.p50_ms),
     success_rate: asPercentage(sample.success_rate),
     cache_rate: asPercentage(sample.cache_rate),
     error_rate: asPercentage(sample.error_rate),
+    avg_tps: tps,
+    has_tps: tps !== null,
   };
 };
 

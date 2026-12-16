@@ -347,6 +347,18 @@ func SetApiRouter(router *gin.Engine) {
 			ratioSyncRoute.GET("/channels", controller.GetSyncableChannels)
 			ratioSyncRoute.POST("/fetch", controller.FetchUpstreamRatios)
 		}
+		channelMonitorRoute := apiRouter.Group("/channel-monitor")
+		channelMonitorRoute.Use(middleware.AdminAuth())
+		{
+			channelMonitorRoute.GET("/catalog", controller.GetChannelMonitorCatalog)
+			channelMonitorRoute.PUT("/config", controller.SaveChannelMonitorConfig)
+			channelMonitorRoute.DELETE("/config", controller.DeleteChannelMonitorConfig)
+			channelMonitorRoute.GET("/preview", controller.PreviewChannelMonitorConfig)
+			channelMonitorRoute.POST("/sync", controller.SyncChannelMonitorsNow)
+			channelMonitorRoute.POST("/legacy/:channel_id/migrate", controller.MigrateLegacyChannelMonitor)
+			channelMonitorRoute.DELETE("/legacy/:channel_id", controller.DeleteLegacyChannelMonitor)
+		}
+
 		channelRoute := apiRouter.Group("/channel")
 		channelRoute.Use(middleware.AdminOrModuleAuth("channel"))
 		{

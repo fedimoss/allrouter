@@ -58,42 +58,68 @@ func StartUpstreamMonitorSyncTask() {
 	})
 }
 
+// TriggerUpstreamMonitorSyncNow executes one immediate deduplicated sync pass
+// across all enabled upstream monitors and returns how many unique upstream
+// endpoints were queued. Respects 429 origin backoff and Redis locks.
+func TriggerUpstreamMonitorSyncNow(ctx context.Context) (int, error) {
+	return runUpstreamMonitorSync(ctx, true)
+}
+
 func runUpstreamMonitorSyncOnce(ctx context.Context) {
+	_, _ = runUpstreamMonitorSync(ctx, false)
+}
+
+func runUpstreamMonitorSync(ctx context.Context, forceNow bool) (int, error) {
 	if !upstreamMonitorSyncRunning.CompareAndSwap(false, true) {
-		return
+		return 0, nil
 	}
 	defer upstreamMonitorSyncRunning.Store(false)
 
-	records, err := model.ListEnabledChannelUpstreamMonitors(ctx)
-	if err != nil {
-		logger.LogError(ctx, fmt.Sprintf("upstream monitor sync: list enabled channels failed: %v", err))
-		return
-	}
-	if len(records) == 0 {
-		return
-	}
+	unique := make([]upstreamMonitorResolvedTarget, 0)
+	indexByKey := make(map[[32]byte]int)
 
-	// Deduplicate across channels that share the exact same upstream endpoint,
-	// adapter, credentials, proxy, and fetch policy. When multiple channels
-	// share a fetchKey, prefer one with a refresh token configured.
-	unique := make([]upstreamMonitorResolvedTarget, 0, len(records))
-	indexByKey := make(map[[32]byte]int, len(records))
-	for _, record := range records {
-		target, err := resolveUpstreamMonitorTarget(record.Channel, record.Config)
-		if err != nil {
-			continue
-		}
+	addTarget := func(target upstreamMonitorResolvedTarget) {
 		if idx, exists := indexByKey[target.fetchKey]; exists {
 			if unique[idx].config.RefreshToken == "" && target.config.RefreshToken != "" {
 				unique[idx] = target
 			}
-			continue
+			return
 		}
 		indexByKey[target.fetchKey] = len(unique)
 		unique = append(unique, target)
 	}
+
+	mgConfigs, err := model.ListModelGroupUpstreamMonitorConfigs(ctx)
+	if err != nil {
+		logger.LogError(ctx, fmt.Sprintf("upstream monitor sync: list model-group configs failed: %v", err))
+	} else {
+		for _, cfg := range mgConfigs {
+			if !cfg.Enabled || cfg.Mode != "upstream" {
+				continue
+			}
+			target, err := resolveModelGroupUpstreamMonitorTarget(cfg)
+			if err != nil {
+				continue
+			}
+			addTarget(target)
+		}
+	}
+
+	records, err := model.ListEnabledChannelUpstreamMonitors(ctx)
+	if err != nil {
+		logger.LogError(ctx, fmt.Sprintf("upstream monitor sync: list enabled channels failed: %v", err))
+	} else {
+		for _, record := range records {
+			target, err := resolveUpstreamMonitorTarget(record.Channel, record.Config)
+			if err != nil {
+				continue
+			}
+			addTarget(target)
+		}
+	}
+
 	if len(unique) == 0 {
-		return
+		return 0, nil
 	}
 
 	jobs := make(chan upstreamMonitorResolvedTarget)
@@ -102,7 +128,7 @@ func runUpstreamMonitorSyncOnce(ctx context.Context) {
 	for range workerCount {
 		workers.Go(func() {
 			for target := range jobs {
-				syncUpstreamMonitorTarget(ctx, target)
+				syncUpstreamMonitorTarget(ctx, target, forceNow)
 			}
 		})
 	}
@@ -114,24 +140,30 @@ func runUpstreamMonitorSyncOnce(ctx context.Context) {
 	}
 	close(jobs)
 	workers.Wait()
+	return len(unique), nil
 }
 
-func syncUpstreamMonitorTarget(ctx context.Context, target upstreamMonitorResolvedTarget) {
+func syncUpstreamMonitorTarget(ctx context.Context, target upstreamMonitorResolvedTarget, forceNow ...bool) {
 	if ctx.Err() != nil {
 		return
 	}
+	force := len(forceNow) > 0 && forceNow[0]
 	now := upstreamMonitorNow()
-	if entry, state := readUpstreamMonitorCache(ctx, target.fetchKey); state == upstreamMonitorCacheFresh {
-		minAge := min(upstreamMonitorSyncInterval()/2, upstreamMonitorFreshTTL()/2)
-		if entry.CachedAt > 0 && now.Unix()-entry.CachedAt < int64(minAge/time.Second) {
-			return
+	if !force {
+		if entry, state := readUpstreamMonitorCache(ctx, target.fetchKey); state == upstreamMonitorCacheFresh {
+			minAge := min(upstreamMonitorSyncInterval()/2, upstreamMonitorFreshTTL()/2)
+			if entry.CachedAt > 0 && now.Unix()-entry.CachedAt < int64(minAge/time.Second) {
+				return
+			}
 		}
 	}
 	if _, limited := getUpstreamMonitorBackoff(ctx, upstreamMonitorOriginBackoffScope(target.originKey)); limited {
 		return
 	}
-	if _, cooling := getUpstreamMonitorBackoff(ctx, upstreamMonitorFetchBackoffScope(target.fetchKey)); cooling {
-		return
+	if !force {
+		if _, cooling := getUpstreamMonitorBackoff(ctx, upstreamMonitorFetchBackoffScope(target.fetchKey)); cooling {
+			return
+		}
 	}
 	if upstreamMonitorRedisAvailable() {
 		opCtx, cancel := context.WithTimeout(ctx, upstreamMonitorRedisOpTimeout)
@@ -151,6 +183,10 @@ func syncUpstreamMonitorTarget(ctx context.Context, target upstreamMonitorResolv
 	syncCtx, cancel := context.WithTimeout(ctx, timeout)
 	defer cancel()
 	if _, err := coalescedFetchUpstreamMonitor(syncCtx, target, true, true); err != nil {
-		logger.LogWarn(ctx, fmt.Sprintf("upstream monitor sync failed for channel %d: %v", target.channel.Id, err))
+		label := fmt.Sprintf("model=%s group=%s", target.modelName, target.group)
+		if target.channel != nil {
+			label = fmt.Sprintf("channel=%d", target.channel.Id)
+		}
+		logger.LogWarn(ctx, fmt.Sprintf("upstream monitor sync failed for %s: %v", label, err))
 	}
 }

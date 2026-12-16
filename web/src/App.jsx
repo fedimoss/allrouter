@@ -47,6 +47,7 @@ import { StatusContext } from './context/Status';
 import PasswordResetForm from './components/auth/PasswordResetForm';
 import PasswordResetConfirm from './components/auth/PasswordResetConfirm';
 import Channel from './pages/Channel';
+import ChannelMonitor from './pages/ChannelMonitor';
 import DouyinCard from './pages/DouyinCard';
 import Token from './pages/Token';
 import Redemption from './pages/Redemption';
@@ -359,6 +360,14 @@ function App() {
             <AdminOrPermissionRoute module='channel'>
               <Channel />
             </AdminOrPermissionRoute>
+          }
+        />
+        <Route
+          path='/console/channel-monitor'
+          element={
+            <AdminRoute>
+              <ChannelMonitor />
+            </AdminRoute>
           }
         />
         <Route

@@ -52,6 +52,68 @@ func fetchUpstreamMonitorWithRefresh(ctx context.Context, channel *model.Channel
 	return snapshot, updated, err
 }
 
+func fetchModelGroupUpstreamMonitorWithRefresh(ctx context.Context, modelName, group string, client *http.Client, endpoint, proxy string, config upstreammonitor.Config) (upstreammonitor.Snapshot, upstreammonitor.Config, error) {
+	if config.RefreshToken == "" {
+		snapshot, err := fetchUpstreamMonitor(ctx, client, endpoint, config)
+		return snapshot, config, err
+	}
+	var snapshot upstreammonitor.Snapshot
+	var err error
+	if config.Authorization() != "" {
+		snapshot, err = fetchUpstreamMonitor(ctx, client, endpoint, config)
+		var httpError *upstreamMonitorHTTPError
+		if !errors.As(err, &httpError) || !httpError.canRefresh {
+			return snapshot, config, err
+		}
+	}
+
+	lockIdx := sha256.Sum256([]byte(modelName + "\x00" + group))
+	lock := upstreamMonitorRefreshLocks[uint(lockIdx[0])%uint(len(upstreamMonitorRefreshLocks))]
+	select {
+	case lock <- struct{}{}:
+		defer func() { <-lock }()
+	case <-ctx.Done():
+		return upstreammonitor.Snapshot{}, config, errors.New("Unable to refresh upstream monitor authentication")
+	}
+
+	updatedRecord, err := model.RotateModelGroupUpstreamMonitorSession(ctx, modelName, group, config.RefreshSessionID, func(current upstreammonitor.ModelGroupConfig) (string, string, error) {
+		resolved, err := upstreammonitor.ResolveEndpoint("", current.Config.Endpoint)
+		if err != nil || resolved != endpoint || current.Proxy != proxy {
+			return "", "", model.ErrUpstreamMonitorSessionChanged
+		}
+		if err := current.Config.CheckHeadersOrigin(resolved); err != nil {
+			return "", "", err
+		}
+		preview := current.Config
+		preview.SetAccessToken("validation", current.Config.RefreshTokenOrigin)
+		if err := preview.Validate(); err != nil {
+			return "", "", err
+		}
+		oldCopy, currentCopy := config, current.Config
+		oldCopy.SetAccessToken("comparison", "")
+		currentCopy.SetAccessToken("comparison", "")
+		oldCopy.RefreshToken, currentCopy.RefreshToken = "", ""
+		oldBytes, _ := common.Marshal(oldCopy)
+		currentBytes, _ := common.Marshal(currentCopy)
+		if sha256.Sum256(oldBytes) != sha256.Sum256(currentBytes) {
+			return "", "", model.ErrUpstreamMonitorSessionChanged
+		}
+		if current.Config.RefreshToken != config.RefreshToken || current.Config.Authorization() != config.Authorization() {
+			return "", "", nil
+		}
+		refreshClient, err := NewProxyHttpClient(current.Proxy)
+		if err != nil {
+			return "", "", errors.New("Invalid channel proxy configuration")
+		}
+		return exchangeUpstreamMonitorToken(ctx, refreshClient, resolved, current.Config)
+	})
+	if err != nil {
+		return upstreammonitor.Snapshot{}, config, err
+	}
+	snapshot, err = fetchUpstreamMonitor(ctx, client, endpoint, updatedRecord.Config)
+	return snapshot, updatedRecord.Config, err
+}
+
 func refreshUpstreamMonitorSession(ctx context.Context, channel *model.Channel, endpoint string, expected upstreammonitor.Config) (upstreammonitor.Config, error) {
 	lock := upstreamMonitorRefreshLocks[uint(channel.Id)%uint(len(upstreamMonitorRefreshLocks))]
 	select {

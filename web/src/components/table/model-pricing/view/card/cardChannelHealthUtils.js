@@ -98,6 +98,7 @@ const normalizeUpstreamHealth = (entry) => {
   const avgLatency = finiteNonNegative(entry.avg_latency_ms);
   const avgTtft = finiteNonNegative(entry.avg_ttft_ms);
   const latencyMs = avgLatency ?? avgTtft;
+  const tps = finiteNonNegative(entry.avg_tps) > 0 ? entry.avg_tps : null;
   const rawBuckets = Array.isArray(entry.buckets)
     ? entry.buckets.slice(-MAX_CARD_HEALTH_BARS)
     : [];
@@ -110,7 +111,12 @@ const normalizeUpstreamHealth = (entry) => {
       successRate: fractionToPercent(bucket?.success_rate),
     };
   });
-  if (successRate === null && latencyMs === null && buckets.length === 0) {
+  if (
+    successRate === null &&
+    latencyMs === null &&
+    tps === null &&
+    buckets.length === 0
+  ) {
     return null;
   }
   return {
@@ -120,7 +126,7 @@ const normalizeUpstreamHealth = (entry) => {
     successRate,
     latencyMs,
     ttftMs: avgTtft,
-    tps: null,
+    tps,
     buckets,
   };
 };
