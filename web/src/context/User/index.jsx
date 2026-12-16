@@ -21,6 +21,7 @@ import React, { useEffect } from 'react';
 import { useTranslation } from 'react-i18next';
 import { reducer, initialState } from './reducer';
 import { normalizeLanguage } from '../../i18n/language';
+import { resolveUserStorageAction } from '../../helpers/authSession';
 
 export const UserContext = React.createContext({
   state: initialState,
@@ -48,6 +49,24 @@ export const UserProvider = ({ children }) => {
       }
     }
   }, [state.user?.setting, i18n]);
+
+  // Sync login state across browser tabs via localStorage storage events.
+  useEffect(() => {
+    const handleStorage = (event) => {
+      if (event.storageArea && event.storageArea !== window.localStorage) {
+        return;
+      }
+      if (event.key === null) {
+        dispatch({ type: 'logout' });
+        return;
+      }
+      if (event.key !== 'user') return;
+      dispatch(resolveUserStorageAction(event.newValue));
+    };
+
+    window.addEventListener('storage', handleStorage);
+    return () => window.removeEventListener('storage', handleStorage);
+  }, []);
 
   return (
     <UserContext.Provider value={[state, dispatch]}>

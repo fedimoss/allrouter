@@ -120,6 +120,7 @@ func TestBuildSubscriptionPriceOffersSkipsAdminOnlyPlans(t *testing.T) {
 		{
 			Id:            2,
 			Title:         "public",
+			Subtitle:      "公开副标题",
 			Enabled:       true,
 			AllowPurchase: 1,
 			PriceAmount:   10,
@@ -129,6 +130,10 @@ func TestBuildSubscriptionPriceOffersSkipsAdminOnlyPlans(t *testing.T) {
 			TotalAmount:   quotaUnits(20),
 			ModelLimits:   "gpt-4o, gpt-4o",
 			UpgradeGroup:  " vip ",
+			// 支付和限购信息属于充值页，不应随公开模型广场返回。
+			StripePriceId:      "price_secret_should_not_be_exposed",
+			TotalPurchaseLimit: 5,
+			ReservedCount:      2,
 		},
 	}
 	offers := BuildSubscriptionPriceOffers(plans)
@@ -137,4 +142,16 @@ func TestBuildSubscriptionPriceOffersSkipsAdminOnlyPlans(t *testing.T) {
 	require.Equal(t, []string{"gpt-4o"}, offers[0].ModelLimits)
 	require.Equal(t, "vip", offers[0].UpgradeGroup)
 	require.InDelta(t, 0.5, offers[0].Factor, 1e-9)
+	// 公开响应只需要套餐售价、有效期和额度窗口，与充值页展示字段一致。
+	require.InDelta(t, 10, offers[0].Plan.PriceAmount, 1e-9)
+	require.Equal(t, "USD", offers[0].Plan.Currency)
+	require.Equal(t, SubscriptionDurationMonth, offers[0].Plan.DurationUnit)
+	require.Equal(t, 1, offers[0].Plan.DurationValue)
+	require.Equal(t, quotaUnits(20), offers[0].Plan.TotalAmount)
+	encoded, err := common.Marshal(offers[0])
+	require.NoError(t, err)
+	require.Contains(t, string(encoded), `"plan"`)
+	require.NotContains(t, string(encoded), "price_secret_should_not_be_exposed")
+	require.NotContains(t, string(encoded), "stripe_price_id")
+	require.NotContains(t, string(encoded), "reserved_count")
 }

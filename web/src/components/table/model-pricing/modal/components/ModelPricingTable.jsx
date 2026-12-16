@@ -17,16 +17,28 @@ along with this program. If not, see <https://www.gnu.org/licenses/>.
 For commercial licensing, please contact support@quantumnous.com
 */
 
-import React from 'react';
-import { Card, Avatar, Typography, Table, Tag } from '@douyinfe/semi-ui';
+import React, { useContext } from 'react';
+import { Button, Card, Avatar, Typography, Table, Tag, Tooltip } from '@douyinfe/semi-ui';
 import { IconCoinMoneyStroked } from '@douyinfe/semi-icons';
 import {
   calculateModelPrice,
   getModelPriceItems,
   parseTierTimeWindows,
   parseTiersFromExpr,
+  renderQuota,
 } from '../../../../../helpers';
+import {
+  formatSubscriptionDuration,
+  formatSubscriptionResetPeriod,
+  formatSubscriptionWindowType,
+  getSubscriptionQuotaWindowMode,
+  getSubscriptionQuotaWindows,
+  getSubscriptionWeeklyAmount,
+} from '../../../../../helpers/subscriptionFormat';
+import { formatDisplayMoney } from '../../../../../helpers/currency';
+import { StatusContext } from '../../../../../context/Status';
 import DynamicPricingBreakdown from './DynamicPricingBreakdown';
+import { useModelSubscriptionPurchase } from './useModelSubscriptionPurchase';
 
 const { Text } = Typography;
 
@@ -224,6 +236,47 @@ const ModelPricingTable = ({
     ? modelData.enable_groups
     : [];
   const autoChain = autoGroups.filter((g) => modelEnableGroups.includes(g));
+  // 售价跟随广场当前的币种切换，直接使用页面已有的全局配置。
+  const [statusState] = useContext(StatusContext);
+  const usdExchangeRate = Number(statusState?.status?.usd_exchange_rate || 1);
+  const customCurrencySymbol = statusState?.status?.custom_currency_symbol || '¤';
+  const customExchangeRate = Number(statusState?.status?.custom_currency_exchange_rate || 1);
+  const formatPlanPrice = (price) => {
+    const amount = Number(price || 0);
+    if (currency === 'CNY') return formatDisplayMoney(amount * usdExchangeRate, '¥');
+    if (currency === 'CUSTOM') return formatDisplayMoney(amount * customExchangeRate, customCurrencySymbol);
+    return formatDisplayMoney(amount, '$');
+  };
+  const renderSubscriptionPlanInfo = (line) => {
+    const plan = line?.plan || {};
+    const mode = getSubscriptionQuotaWindowMode(plan);
+    const windows = getSubscriptionQuotaWindows(plan);
+    const totalAmount = ['weekly', 'daily', 'monthly', 'yearly', 'custom', 'dual'].includes(mode)
+      ? getSubscriptionWeeklyAmount(plan)
+      : Number(plan.total_amount || 0);
+    // 直接按充值页的字段生成简短文案，不引入购买页组件。
+    const benefits = [
+      `${t('有效期')}: ${formatSubscriptionDuration(plan, t)}`,
+      ...(mode === 'legacy' && formatSubscriptionResetPeriod(plan, t) !== t('不重置')
+        ? [`${t('额度重置')}: ${formatSubscriptionResetPeriod(plan, t)}`]
+        : []),
+      ...(mode === 'legacy'
+        ? [`${t('总额度')}: ${totalAmount > 0 ? renderQuota(totalAmount) : t('不限')}`]
+        : windows.map((window) => `${formatSubscriptionWindowType(window.type, t)}: ${window.limit > 0 ? renderQuota(window.limit) : t('不限')}`)),
+    ];
+    return (
+      <div className='subscription-month-plan'>
+        <div className='subscription-month-plan-benefits'>
+          {benefits.map((label) => (
+            <div key={label} className='subscription-month-plan-benefit'>
+              <span className='subscription-month-plan-benefit-dot' />
+              <span>{label}</span>
+            </div>
+          ))}
+        </div>
+      </div>
+    );
+  };
   const renderGroupPriceTable = () => {
     // 仅展示模型可用的分组：模型 enable_groups 与用户可用分组的交集
 
@@ -424,15 +477,20 @@ const ModelPricingTable = ({
         }).subscriptionPrices
       : []
   ) || [];
+  // 只有表格真的渲染时才加载购买配置，所有套餐行共用一套购买弹窗。
+  const subscriptionPurchase = useModelSubscriptionPurchase(
+    t,
+    subscriptionPrices.length > 0,
+  );
 
-  // 套餐固定在左侧且不换行。价格摘要占剩余宽度，里面的分档表超出时只在这一列横向滚动。
-  // 升级分组不再单独成列：有 upgrade_group 的套餐，价格本身就按该分组重算过了。
+  // 六列依次展示名称、描述、价格摘要、信息、售价和购买入口。
+  // 信息列只展示有效期和额度，购买资格和支付配置来自登录后的套餐接口。
   const subscriptionColumns = [
     {
-      title: <span style={{ whiteSpace: 'nowrap' }}>{t('套餐')}</span>,
+      title: <span style={{ whiteSpace: 'nowrap' }}>{t('名称')}</span>,
       dataIndex: 'title',
-      width: 160,
-      // 套餐名在行高较高（阶梯模型有多行档位）时纵向居中，和右侧价格块对齐。
+      width: 140,
+      // 名称列纵向居中，和同排其他列对齐。
       onCell: () => ({ style: { whiteSpace: 'nowrap', verticalAlign: 'middle' } }),
       render: (text) => (
         <Tag color='white' size='small' shape='circle'>
@@ -441,15 +499,81 @@ const ModelPricingTable = ({
       ),
     },
     {
+      title: <span style={{ whiteSpace: 'nowrap' }}>{t('描述')}</span>,
+      dataIndex: 'subtitle',
+      width: 180,
+      onCell: () => ({ style: { verticalAlign: 'top' } }),
+      render: (_, line) => (
+        <div className='subscription-month-plan-description'>
+          {line.subtitle || '-'}
+        </div>
+      ),
+    },
+    {
       title: <span style={{ whiteSpace: 'nowrap' }}>{t('价格摘要')}</span>,
       // maxWidth: 0 让这一列吃掉剩余宽度，而不是被里面的分档表撑开到表格外面。
-      onCell: () => ({ style: { verticalAlign: 'top', width: '100%', maxWidth: 0 } }),
+      // 价格摘要内容纵向居中，和名称、售价、购买列保持同一视觉中线。
+      onCell: () => ({ style: { verticalAlign: 'middle', width: '100%', maxWidth: 0 } }),
       render: (_, line) => (
         // 宽度锁在这一列里。分档表自己带 scroll.x，超出时只出现这一列的横向滚动条。
         <div style={{ width: '100%', maxWidth: '100%' }}>
           {renderSubscriptionPriceSummary(line, t)}
         </div>
       ),
+    },
+    {
+      title: <span style={{ whiteSpace: 'nowrap' }}>{t('信息')}</span>,
+      dataIndex: 'plan',
+      width: 180,
+      onCell: () => ({ style: { verticalAlign: 'top' } }),
+      render: (_, line) => renderSubscriptionPlanInfo(line),
+    },
+    {
+      title: <span style={{ whiteSpace: 'nowrap' }}>{t('售价')}</span>,
+      dataIndex: 'price',
+      width: 110,
+      // 售价单独成列，与套餐名称、购买按钮保持纵向居中。
+      onCell: () => ({ style: { whiteSpace: 'nowrap', verticalAlign: 'middle' } }),
+      render: (_, line) => (
+        <div className='subscription-month-plan-price'>
+          {formatPlanPrice(line?.plan?.price_amount)}
+        </div>
+      ),
+    },
+    {
+      title: <span style={{ whiteSpace: 'nowrap' }}>{t('购买')}</span>,
+      dataIndex: 'id',
+      width: 120,
+      // 与套餐名称列一样纵向居中，避免长套餐信息把按钮挤到视觉上边缘。
+      onCell: () => ({ style: { whiteSpace: 'nowrap', verticalAlign: 'middle' } }),
+      render: (_, line) => {
+        const buttonState = subscriptionPurchase.getButtonState(line);
+        const opening =
+          subscriptionPurchase.openingId != null &&
+          Number(subscriptionPurchase.openingId) === Number(line.id);
+        const button = (
+          <Button
+            size='small'
+            theme='solid'
+            type='primary'
+            block
+            loading={opening}
+            disabled={buttonState.disabled || opening}
+            className='subscription-month-buy-button'
+            onClick={() => subscriptionPurchase.openPurchase(line)}
+          >
+            {buttonState.label}
+          </Button>
+        );
+        // 禁用时沿用充值页的 Tooltip 文案，说明具体不能购买的原因。
+        return buttonState.tip ? (
+          <Tooltip content={buttonState.tip} position='top'>
+            {button}
+          </Tooltip>
+        ) : (
+          button
+        );
+      },
     },
   ];
 
@@ -510,6 +634,7 @@ const ModelPricingTable = ({
         />
       </Card>
     )}
+    {subscriptionPrices.length > 0 && subscriptionPurchase.overlays}
     </>
   );
 };

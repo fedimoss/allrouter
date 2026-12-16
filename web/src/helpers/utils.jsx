@@ -35,6 +35,7 @@ import {
   MAIN_PERMISSION_KEYS,
   PROVIDER_PERMISSION_KEYS,
 } from './permissionModules';
+import { expireStoredSessionIfCurrent, getStoredUserId } from './authSession';
 
 const DEFAULT_PUBLIC_BASE_URL = 'https://allrouter.ai';
 const DEFAULT_DOCS_BRAND_NAME_PATTERN = /AllRouter(?:\.AI)?/g;
@@ -257,10 +258,7 @@ export function replaceAllRouterBrandName(
 }
 
 export function getUserIdFromLocalStorage() {
-  let user = localStorage.getItem('user');
-  if (!user) return -1;
-  user = JSON.parse(user);
-  return user.id;
+  return getStoredUserId() ?? -1;
 }
 
 export function getFooterHTML() {
@@ -321,12 +319,14 @@ export function showError(error) {
   console.error(error);
   if (error.message) {
     if (error.name === 'AxiosError') {
-      switch (error.response.status) {
+      switch (error.response?.status) {
         case 401:
-          // 清除用户状态
-          localStorage.removeItem('user');
-          // toast.error('错误：未登录或登录已过期，请重新登录！', showErrorOptions);
-          window.location.href = '/login?expired=true';
+          // 只清理当前用户的失效会话，忽略切换账号前发出的迟到请求。
+          if (expireStoredSessionIfCurrent(error)) {
+            if (window.location.pathname !== '/login') {
+              window.location.href = '/login?expired=true';
+            }
+          }
           break;
         case 429:
           Toast.error('错误：请求次数过多，请稍后再试！');
@@ -832,7 +832,10 @@ function subscriptionOfferApplies(offer, modelName) {
   return limits.includes(modelName);
 }
 
-function formatSubscriptionTokenPrice(priceUSD, { tokenUnit, displayPrice, currency }) {
+function formatSubscriptionTokenPrice(
+  priceUSD,
+  { tokenUnit, displayPrice, currency },
+) {
   const unitDivisor = tokenUnit === 'K' ? 1000 : 1;
   const unitLabel = tokenUnit === 'K' ? 'K' : 'M';
   let symbol = '$';
@@ -884,6 +887,8 @@ function buildSubscriptionPriceLine(offer, priced, groupLabel, formatCtx) {
     subtitle: offer.subtitle || '',
     chipBgColor: offer.chip_bg_color || '',
     chipTextColor: offer.chip_text_color || '',
+    // 保留后端单独裁剪的公开套餐说明，供详情侧栏展示售价、有效期和额度窗口。
+    plan: offer.plan || {},
     unlimited,
     groupLabel: groupLabel || '',
     factor: Number.isFinite(factor) ? factor : null,

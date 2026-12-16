@@ -35,6 +35,7 @@ import {
   setStatusData,
   applyThemeColors,
   extractThemeColors,
+  parseStoredUser,
 } from '../../helpers';
 import { UserContext } from '../../context/User';
 import { StatusContext } from '../../context/Status';
@@ -129,9 +130,8 @@ const PageLayout = () => {
   }, [isMobile, drawerOpen, collapsed, setCollapsed]);
 
   const loadUser = () => {
-    let user = localStorage.getItem('user');
-    if (user) {
-      let data = JSON.parse(user);
+    const data = parseStoredUser(localStorage.getItem('user'));
+    if (data) {
       userDispatch({ type: 'login', payload: data });
     }
   };

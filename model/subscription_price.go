@@ -11,17 +11,36 @@ import (
 // Factor 只乘「当前这个站点已经展示出来的价格」，不是第二套标价，也不改变扣费。
 // 主站（provider_id = 0）和每个分站各用各的套餐、各用各的模型价，不能串。
 type SubscriptionPriceOffer struct {
-	ID                int      `json:"id"`
-	Title             string   `json:"title"`
-	Subtitle          string   `json:"subtitle"` // 套餐副标题，广场胶囊悬停时展示
-	ChipBgColor       string   `json:"chip_bg_color"`
-	ChipTextColor     string   `json:"chip_text_color"`
-	SortOrder         int      `json:"sort_order"`
-	Factor            float64  `json:"factor"`                        // 无量纲系数，见 SubscriptionPlanPriceFactor
-	Unlimited         bool     `json:"unlimited"`                     // true 时没有单价，前端写「不限量」
-	ModelLimits       []string `json:"model_limits"`                  // 空数组表示全部模型都适用
-	UpgradeGroup      string   `json:"upgrade_group"`                 // 空字符串表示不升级分组
-	UpgradeGroupRatio *float64 `json:"upgrade_group_ratio,omitempty"` // 升级分组的倍率，前端用它重算这一行
+	ID            int    `json:"id"`
+	Title         string `json:"title"`
+	Subtitle      string `json:"subtitle"` // 套餐副标题，广场胶囊悬停时展示
+	ChipBgColor   string `json:"chip_bg_color"`
+	ChipTextColor string `json:"chip_text_color"`
+	// 套餐基础信息，供详情页展示售价、有效期和额度；不要放支付字段。
+	Plan              SubscriptionPricePlanInfo `json:"plan"`
+	SortOrder         int                       `json:"sort_order"`
+	Factor            float64                   `json:"factor"`                        // 无量纲系数，见 SubscriptionPlanPriceFactor
+	Unlimited         bool                      `json:"unlimited"`                     // true 时没有单价，前端写「不限量」
+	ModelLimits       []string                  `json:"model_limits"`                  // 空数组表示全部模型都适用
+	UpgradeGroup      string                    `json:"upgrade_group"`                 // 空字符串表示不升级分组
+	UpgradeGroupRatio *float64                  `json:"upgrade_group_ratio,omitempty"` // 升级分组的倍率，前端用它重算这一行
+}
+
+// SubscriptionPricePlanInfo 只放展示需要的套餐基础字段。
+type SubscriptionPricePlanInfo struct {
+	PriceAmount             float64                     `json:"price_amount"`               // 套餐售价
+	Currency                string                      `json:"currency"`                   // 售价币种
+	DurationUnit            string                      `json:"duration_unit"`              // 有效期单位
+	DurationValue           int                         `json:"duration_value"`             // 有效期数值
+	CustomSeconds           int64                       `json:"custom_seconds"`             // 自定义有效期秒数
+	TotalAmount             int64                       `json:"total_amount"`               // 总额度（0 表示不限）
+	QuotaResetPeriod        string                      `json:"quota_reset_period"`         // 额度重置周期
+	QuotaResetCustomSeconds int64                       `json:"quota_reset_custom_seconds"` // 自定义重置周期秒数
+	QuotaWindowMode         string                      `json:"quota_window_mode"`          // 额度窗口模式
+	FiveHourAmount          int64                       `json:"five_hour_amount"`           // 5 小时额度
+	FiveHourWindowSeconds   int64                       `json:"five_hour_window_seconds"`   // 5 小时窗口秒数
+	WeeklyAmount            int64                       `json:"weekly_amount"`              // 每周额度
+	QuotaWindows            SubscriptionQuotaWindowList `json:"quota_windows"`              // 每月、每周等额度窗口列表
 }
 
 // SubscriptionPlanPriceFactor 把套餐售价和有效期内能花掉的额度，折成一个无量纲系数。
@@ -229,17 +248,40 @@ func BuildSubscriptionPriceOffers(plans []SubscriptionPlan) []SubscriptionPriceO
 		if limits == nil {
 			limits = []string{}
 		}
+		// 上面的系数计算已确认套餐有效；这里再次规范化一个副本供充值页格式化函数使用。
+		normalized := plan
+		normalized.NormalizeQuotaWindows()
+		currency := strings.ToUpper(strings.TrimSpace(normalized.Currency))
+		if currency == "" {
+			currency = "USD"
+		}
 		offers = append(offers, SubscriptionPriceOffer{
 			ID:            plan.Id,
 			Title:         plan.Title,
 			Subtitle:      plan.Subtitle,
 			ChipBgColor:   strings.TrimSpace(plan.ChipBgColor),
 			ChipTextColor: strings.TrimSpace(plan.ChipTextColor),
-			SortOrder:     plan.SortOrder,
-			Factor:        factor,
-			Unlimited:     unlimited,
-			ModelLimits:   limits,
-			UpgradeGroup:  strings.TrimSpace(plan.UpgradeGroup),
+			// 使用规范化后的副本，兼容旧版窗口别名，但不要在公开响应中混入支付配置。
+			Plan: SubscriptionPricePlanInfo{
+				PriceAmount:             normalized.PriceAmount,
+				Currency:                currency,
+				DurationUnit:            normalized.DurationUnit,
+				DurationValue:           normalized.DurationValue,
+				CustomSeconds:           normalized.CustomSeconds,
+				TotalAmount:             normalized.TotalAmount,
+				QuotaResetPeriod:        normalized.QuotaResetPeriod,
+				QuotaResetCustomSeconds: normalized.QuotaResetCustomSeconds,
+				QuotaWindowMode:         normalized.QuotaWindowMode,
+				FiveHourAmount:          normalized.FiveHourAmount,
+				FiveHourWindowSeconds:   normalized.FiveHourWindowSeconds,
+				WeeklyAmount:            normalized.WeeklyAmount,
+				QuotaWindows:            normalized.QuotaWindows,
+			},
+			SortOrder:    plan.SortOrder,
+			Factor:       factor,
+			Unlimited:    unlimited,
+			ModelLimits:  limits,
+			UpgradeGroup: strings.TrimSpace(plan.UpgradeGroup),
 		})
 	}
 	return offers

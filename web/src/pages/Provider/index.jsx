@@ -56,6 +56,7 @@ import {
   API,
   DEFAULT_THEME_PRIMARY_COLOR,
   DEFAULT_THEME_SECONDARY_COLOR,
+  expireStoredSessionIfCurrent,
   getUserIdFromLocalStorage,
   isAdmin,
   hasUserPermission,
@@ -1721,8 +1722,9 @@ const ProviderPage = () => {
       }
     } catch (error) {
       if (error?.response?.status === 401) {
-        localStorage.removeItem('user');
-        window.location.href = '/login?expired=true';
+        if (expireStoredSessionIfCurrent(error)) {
+          window.location.href = '/login?expired=true';
+        }
         return;
       }
       // Use a credential-free message so a failed SMTP save does not copy the

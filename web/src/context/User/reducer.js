@@ -17,14 +17,22 @@ along with this program. If not, see <https://www.gnu.org/licenses/>.
 For commercial licensing, please contact support@quantumnous.com
 */
 
+import { parseStoredUser, usersEqual } from '../../helpers/authSession';
+
 export const reducer = (state, action) => {
   switch (action.type) {
     case 'login':
+      if (usersEqual(state.user, action.payload)) {
+        return state;
+      }
       return {
         ...state,
         user: action.payload,
       };
     case 'logout':
+      if (state.user === undefined) {
+        return state;
+      }
       return {
         ...state,
         user: undefined,
@@ -37,8 +45,7 @@ export const reducer = (state, action) => {
 
 function loadCachedUser() {
   try {
-    const cached = localStorage.getItem('user');
-    return cached ? JSON.parse(cached) : undefined;
+    return parseStoredUser(localStorage.getItem('user')) ?? undefined;
   } catch {
     return undefined;
   }

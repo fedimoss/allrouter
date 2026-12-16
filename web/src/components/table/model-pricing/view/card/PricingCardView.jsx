@@ -49,6 +49,24 @@ import { useIsMobile } from '../../../../../hooks/common/useIsMobile';
 
 const getModelKey = (model) => model.key ?? model.model_name ?? model.id;
 
+// 桌面卡片只保留折算系数最小的套餐；系数相同则保持套餐原有的排序。
+const getLowestDiscountSubscription = (subscriptionPrices) => {
+  if (!Array.isArray(subscriptionPrices) || subscriptionPrices.length === 0) {
+    return null;
+  }
+  // 不限量没有可比较的折数；若没有带折数的套餐，仍保留原来的第一个套餐。
+  const comparablePrices = subscriptionPrices.filter((line) => {
+    const factor = Number(line?.factor);
+    return !line?.unlimited && Number.isFinite(factor) && factor >= 0;
+  });
+  if (comparablePrices.length === 0) {
+    return subscriptionPrices[0];
+  }
+  return comparablePrices.reduce((lowest, line) => (
+    Number(line.factor) < Number(lowest.factor) ? line : lowest
+  ));
+};
+
 const estimateContext = (modelName = '') => {
   const name = String(modelName).toLowerCase();
   if (name.includes('claude')) return '200k';
@@ -243,6 +261,8 @@ const PricingCardView = ({
           const priceItems = buildPrimaryPriceItems(priceData, t, siteDisplayType);
           const priceBoardItems = [...priceItems, { key: 'detail', label: t('详情'), isAction: true }];
           const priceGridStyle = { gridTemplateColumns: `repeat(${Math.max(priceBoardItems.length, 1)}, minmax(0, 1fr))` };
+          // 折扣胶囊仅在桌面卡片展示，侧栏仍展示全部套餐的月卡价格。
+          const lowestDiscountSubscription = getLowestDiscountSubscription(priceData.subscriptionPrices);
 
           if (isMobile) {
             return (
@@ -329,10 +349,10 @@ const PricingCardView = ({
                     {getModelIcon(model)}
                     <div className='pricing-market-desktop-card-title-wrap'>
                       <h3>{model.model_name}</h3>
-                      {/* 每个适用订阅套餐一个胶囊：套餐名 + 折扣（系数 × 10 折）。 */}
-                      {Array.isArray(priceData.subscriptionPrices) && priceData.subscriptionPrices.length > 0 && (
+                      {/* 卡片只显示折扣最低的一个套餐：套餐名 + 折扣（系数 × 10 折）。 */}
+                      {lowestDiscountSubscription && (
                         <div className='pricing-market-route-chips'>
-                          {priceData.subscriptionPrices.map((line) => {
+                          {[lowestDiscountSubscription].map((line) => {
                             const discount = formatSubscriptionDiscount(line, t);
                             const chipStyle = {};
                             // 配置了底色/字体颜色时覆盖默认渐变，套餐名、圆点、折扣共用字体颜色。

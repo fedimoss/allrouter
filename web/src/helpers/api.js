@@ -17,23 +17,35 @@ along with this program. If not, see <https://www.gnu.org/licenses/>.
 For commercial licensing, please contact support@quantumnous.com
 */
 
-import {
-  getUserIdFromLocalStorage,
-  showError,
-  formatMessageForAPI,
-  isValidMessage,
-} from './utils';
+import { showError, formatMessageForAPI, isValidMessage } from './utils';
+import { AUTH_USER_ID_CONFIG_KEY, getStoredUserId } from './authSession';
 import { getRegistrationTimezone } from './timezone';
 import i18n from '../i18n/i18n';
 import axios from 'axios';
 import { MESSAGE_ROLES } from '../constants/playground.constants';
 
-export let API = axios.create({
+function setRequestHeader(config, name, value) {
+  if (typeof config.headers?.set === 'function') {
+    config.headers.set(name, value);
+    return;
+  }
+  if (!config.headers || typeof config.headers !== 'object') {
+    config.headers = {};
+  }
+  const lowerName = name.toLowerCase();
+  Object.keys(config.headers).forEach((key) => {
+    if (key.toLowerCase() === lowerName) {
+      delete config.headers[key];
+    }
+  });
+  config.headers[name] = value;
+}
+
+export const API = axios.create({
   baseURL: import.meta.env.VITE_REACT_APP_SERVER_URL
     ? import.meta.env.VITE_REACT_APP_SERVER_URL
     : '',
   headers: {
-    'New-API-User': getUserIdFromLocalStorage(),
     'Cache-Control': 'no-store',
   },
 });
@@ -50,13 +62,15 @@ function redirectToOAuthUrl(url, options = {}) {
   window.location.assign(targetUrl);
 }
 
+let clearInFlightGetRequests = () => {};
+
 function patchAPIInstance(instance) {
   const originalGet = instance.get.bind(instance);
   const inFlightGetRequests = new Map();
 
   const genKey = (url, config = {}) => {
     const params = config.params ? JSON.stringify(config.params) : '{}';
-    return `${url}?${params}`;
+    return `${getStoredUserId() ?? '-'}|${url}?${params}`;
   };
 
   instance.get = (url, config = {}) => {
@@ -70,29 +84,33 @@ function patchAPIInstance(instance) {
     }
 
     const reqPromise = originalGet(url, config).finally(() => {
-      inFlightGetRequests.delete(key);
+      if (inFlightGetRequests.get(key) === reqPromise) {
+        inFlightGetRequests.delete(key);
+      }
     });
 
     inFlightGetRequests.set(key, reqPromise);
     return reqPromise;
   };
+
+  clearInFlightGetRequests = () => {
+    inFlightGetRequests.clear();
+  };
 }
 
 patchAPIInstance(API);
 
-export function updateAPI() {
-  API = axios.create({
-    baseURL: import.meta.env.VITE_REACT_APP_SERVER_URL
-      ? import.meta.env.VITE_REACT_APP_SERVER_URL
-      : '',
-    headers: {
-      'New-API-User': getUserIdFromLocalStorage(),
-      'Cache-Control': 'no-store',
-    },
-  });
-
-  patchAPIInstance(API);
-}
+API.interceptors.request.use((config) => {
+  // 每次发请求都读取当前本地用户，避免登录/退出/切换账号后沿用旧快照。
+  const userId = getStoredUserId();
+  setRequestHeader(
+    config,
+    'New-API-User',
+    userId == null ? '-1' : String(userId),
+  );
+  config[AUTH_USER_ID_CONFIG_KEY] = userId;
+  return config;
+});
 
 API.interceptors.response.use(
   (response) => response,
@@ -105,6 +123,11 @@ API.interceptors.response.use(
     return Promise.reject(error);
   },
 );
+
+export function updateAPI() {
+  // 保持同一个实例，拦截器不会丢失；仅清掉可能属于旧账号的在途 GET 去重。
+  clearInFlightGetRequests();
+}
 
 // playground
 

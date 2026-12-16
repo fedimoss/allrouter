@@ -1607,7 +1607,7 @@ html.dark .pricing-market-mobile-card .semi-button {
   color: #cbd5e1 !important;
 }
 
-/* 月卡价格表：前两列按给定宽度不换行，价格摘要吃掉剩余宽度。
+/* 月卡价格表：套餐名称、套餐信息与购买列固定宽度，右侧价格摘要吃掉剩余宽度。
    只锁外层表，不要作用到单元格里的分档表。 */
 .subscription-month-table
   > .semi-spin
@@ -1628,4 +1628,61 @@ html.dark .pricing-market-mobile-card .semi-button {
   > .semi-table-row
   > .semi-table-row-head {
   white-space: nowrap;
+}
+
+.subscription-month-buy-button {
+  white-space: nowrap;
+}
+
+.subscription-month-plan-price {
+  color: var(--semi-color-primary);
+  font-size: 20px;
+  font-weight: 700;
+  line-height: 1.4;
+  white-space: nowrap;
+}
+
+.subscription-month-plan-description {
+  color: var(--semi-color-text-2);
+  font-size: 12px;
+  line-height: 1.6;
+  white-space: pre-line;
+  overflow-wrap: anywhere;
+}
+
+.subscription-month-plan-benefits {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  color: var(--semi-color-text-2);
+  font-size: 12px;
+  line-height: 1.6;
+}
+
+.subscription-month-plan-benefit {
+  display: flex;
+  align-items: baseline;
+  gap: 7px;
+}
+
+.subscription-month-plan-benefit-dot {
+  flex: 0 0 4px;
+  width: 4px;
+  height: 4px;
+  border-radius: 50%;
+  background: var(--semi-color-text-3);
+  transform: translateY(-2px);
+}
+
+/* 窄屏保证六列内容不被挤压，超出时横向滚动。 */
+@media (max-width: 960px) {
+  .subscription-month-table
+    > .semi-spin
+    > .semi-spin-children
+    > .semi-table-small
+    > .semi-table-container
+    > .semi-table-body
+    > table {
+    min-width: 960px;
+  }
 }
