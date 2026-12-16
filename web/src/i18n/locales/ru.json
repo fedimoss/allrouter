@@ -6058,6 +6058,15 @@
     "Available for all groups": "Доступно во всех группах",
     "Limited to the {{group}} group": "Доступно только для группы {{group}}",
     "Model group": "Группа моделей",
-    "No group restriction": "Без ограничения группы"
+    "No group restriction": "Без ограничения группы",
+    "Groups requiring recharged balance": "Группы с оплатой только пополненным балансом",
+    "Hidden from the marketplace": "Скрыта в каталоге моделей",
+    "Matching calls require recharged balance even when the user has rewards or a subscription.": "Для вызовов, подпадающих под правило, нужен пополненный баланс, даже если у пользователя есть бонусы или подписка.",
+    "Recharged balance rules": "Правила пополненного баланса",
+    "Reconfigure legacy rules by site and group": "Настройте прежние правила заново для каждого сайта и группы",
+    "Remove the recharged balance requirement?": "Снять ограничение на оплату пополненным балансом?",
+    "Require recharged balance": "Требовать пополненный баланс",
+    "Select groups available for the actual model": "Выберите группы, доступные для используемой модели",
+    "Unavailable for this model": "Недоступно для этой модели"
   }
 }

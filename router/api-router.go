@@ -268,6 +268,9 @@ func SetApiRouter(router *gin.Engine) {
 			optionRoute.GET("/", controller.GetOptions)
 			optionRoute.PUT("/", controller.UpdateOption)
 			optionRoute.PUT("/billing", controller.UpdateBillingOptionsBulk)
+			optionRoute.GET("/model_paid_quota_rules", controller.ListMainModelPaidQuotaRules)
+			optionRoute.GET("/model_paid_quota_rules/models", controller.ListMainPaidQuotaRuleGroupModels)
+			optionRoute.PUT("/model_paid_quota_rules", controller.UpdateMainModelPaidQuotaRule)
 			optionRoute.GET("/channel_affinity_cache", controller.GetChannelAffinityCacheStats)
 			optionRoute.DELETE("/channel_affinity_cache", controller.ClearChannelAffinityCache)
 			optionRoute.POST("/rest_model_ratio", controller.ResetModelRatio)
@@ -504,6 +507,7 @@ func SetApiRouter(router *gin.Engine) {
 			// 服务商所有者管理其私有订阅套餐：模型候选列表、套餐增改、启停。
 			// 与 Admin 订阅接口并行，但 provider_id 被强制绑定到当前服务商，仅能操作自有套餐。
 			providerRoute.GET("/subscription/models", controller.ProviderListSubscriptionPlanModels)
+			providerRoute.GET("/subscription/groups", controller.ProviderListSubscriptionPlanGroups)
 			providerRoute.GET("/subscription/plan_group_models", controller.ListSubscriptionPlanGroupModels)
 			providerRoute.GET("/subscription/plans", controller.ProviderListSubscriptionPlans)
 			providerRoute.POST("/subscription/plans", controller.ProviderCreateSubscriptionPlan)
@@ -568,6 +572,7 @@ func SetApiRouter(router *gin.Engine) {
 			providerAdminRoute.PUT("/:id/model_pricing/sync_config", controller.AdminUpdateProviderModelPricingSyncConfig)
 			providerAdminRoute.POST("/:id/model_pricing/sync", controller.AdminSyncProviderModelPricing)
 			providerAdminRoute.GET("/:id/model_pricing", controller.AdminListProviderModelPricing)
+			providerAdminRoute.GET("/:id/model_pricing/paid_quota_groups", middleware.RootAuth(), controller.ListProviderPaidQuotaRuleGroups)
 			providerAdminRoute.POST("/:id/model_pricing", controller.AdminUpsertProviderModelPricing)
 			providerAdminRoute.PUT("/:id/model_pricing", controller.AdminUpsertProviderModelPricing)
 			providerAdminRoute.DELETE("/:id/model_pricing/:pricing_id", controller.AdminDeleteProviderModelPricing)

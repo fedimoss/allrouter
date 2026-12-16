@@ -43,7 +43,6 @@ const EMPTY_MODEL = {
   billingExpr: '',
   requestRuleExpr: '',
   defaultResolution: '768P',
-  walletPaidOnly: false,
   resolutionPrices: [{ resolution: '768P', price: '' }],
   rawRatios: {
     modelRatio: '',
@@ -135,7 +134,6 @@ const buildModelState = (name, sourceMaps) => {
     return {
       ...EMPTY_MODEL,
       name,
-      walletPaidOnly: Boolean(sourceMaps.ModelPaidQuotaOnly?.[name]),
       billingMode: 'per-second',
       defaultResolution: config.default_resolution || rows[0]?.resolution || '768P',
       resolutionPrices: rows.length > 0 ? rows : [{ resolution: '768P', price: '' }],
@@ -150,7 +148,6 @@ const buildModelState = (name, sourceMaps) => {
     return {
       ...EMPTY_MODEL,
       name,
-      walletPaidOnly: Boolean(sourceMaps.ModelPaidQuotaOnly?.[name]),
       billingMode: 'tiered_expr',
       billingExpr,
       requestRuleExpr,
@@ -182,7 +179,6 @@ const buildModelState = (name, sourceMaps) => {
   return {
     ...EMPTY_MODEL,
     name,
-    walletPaidOnly: Boolean(sourceMaps.ModelPaidQuotaOnly?.[name]),
     billingMode: hasValue(fixedPrice) ? 'per-request' : 'per-token',
     fixedPrice,
     inputPrice,
@@ -680,7 +676,6 @@ export function useModelPricingEditorState({
     const sourceMaps = {
       ModelPrice: parseOptionJSON(options.ModelPrice),
       ModelRatio: parseOptionJSON(options.ModelRatio),
-      ModelPaidQuotaOnly: parseOptionJSON(options.ModelPaidQuotaOnly),
       CompletionRatio: parseOptionJSON(options.CompletionRatio),
       CompletionRatioMeta: parseOptionJSON(options.CompletionRatioMeta),
       CacheRatio: parseOptionJSON(options.CacheRatio),
@@ -697,7 +692,6 @@ export function useModelPricingEditorState({
       ...candidateModelNames,
       ...Object.keys(sourceMaps.ModelPrice),
       ...Object.keys(sourceMaps.ModelRatio),
-      ...Object.keys(sourceMaps.ModelPaidQuotaOnly),
       ...Object.keys(sourceMaps.CompletionRatio),
       ...Object.keys(sourceMaps.CompletionRatioMeta),
       ...Object.keys(sourceMaps.CacheRatio),
@@ -928,13 +922,6 @@ export function useModelPricingEditorState({
     });
   };
 
-  const handleWalletPaidOnlyChange = (enabled) => {
-    if (!selectedModel) return;
-    upsertModel(selectedModel.name, (model) => ({
-      ...model,
-      walletPaidOnly: Boolean(enabled),
-    }));
-  };
 
   const handleBillingExprChange = (newExpr) => {
     if (!selectedModel) return;
@@ -1057,7 +1044,6 @@ export function useModelPricingEditorState({
           audioOutputPrice: selectedModel.audioOutputPrice,
           billingExpr: selectedModel.billingExpr || '',
           requestRuleExpr: selectedModel.requestRuleExpr || '',
-          walletPaidOnly: Boolean(selectedModel.walletPaidOnly),
           defaultResolution: selectedModel.defaultResolution,
           resolutionPrices: selectedModel.resolutionPrices.map((item) => ({ ...item })),
         };
@@ -1113,7 +1099,6 @@ export function useModelPricingEditorState({
       const output = {
         ModelPrice: {},
         ModelRatio: {},
-        ModelPaidQuotaOnly: {},
         CompletionRatio: {},
         CacheRatio: {},
         CreateCacheRatio: {},
@@ -1129,10 +1114,7 @@ export function useModelPricingEditorState({
       };
 
       for (const model of models) {
-        if (model.walletPaidOnly) {
-          output.ModelPaidQuotaOnly[model.name] = true;
-        }
-        if (model.billingMode === 'tiered_expr') {
+if (model.billingMode === 'tiered_expr') {
           if (!model.billingExpr?.trim()) {
             throw new Error(
               t('{{model}} 的计费表达式为空，请检查档位和时段配置。', {
@@ -1247,7 +1229,6 @@ export function useModelPricingEditorState({
     handleOptionalFieldToggle,
     handleNumericFieldChange,
     handleBillingModeChange,
-    handleWalletPaidOnlyChange,
     handleBillingExprChange,
     handleDefaultResolutionChange,
     handleResolutionPriceChange,

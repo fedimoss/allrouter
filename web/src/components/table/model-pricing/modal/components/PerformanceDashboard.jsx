@@ -153,9 +153,9 @@ const PerformanceTable = ({ groups, selected, upstream, t }) => {
           </tr>
         </thead>
         <tbody className='block md:table-row-group'>
-          {groups.map((row) => (
+          {groups.map((row, index) => (
             <tr
-              key={row.group}
+              key={upstream ? index : row.group}
               className={`block md:table-row p-3 border-t first:border-t-0 md:first:border-t border-[var(--semi-color-border)] ${groups.length > 1 && row === selected ? 'bg-[var(--semi-color-primary-light-default)]' : ''}`}
             >
               {columns.map(({ title, render }) => (

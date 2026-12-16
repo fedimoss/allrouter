@@ -38,7 +38,7 @@ func fetchMarketplaceMonitor(ctx context.Context, target model.MarketplaceMonito
 		return result
 	}
 	result.channel = channel
-	result.snapshot, result.err = FetchChannelUpstreamMonitor(ctx, channel, config)
+	result.snapshot, result.err = FetchChannelUpstreamMonitorForMarketplace(ctx, channel, config)
 	return result
 }
 

@@ -73,8 +73,11 @@ const Schedules = ({ schedules, t }) => {
       </Typography.Text>
       <Table
         columns={scheduleColumns}
-        dataSource={schedules}
-        rowKey='source_index'
+        dataSource={schedules.map((source, index) => ({
+          ...source,
+          key: index,
+        }))}
+        rowKey='key'
         size='small'
         pagination={false}
         scroll={{ x: 610 }}
@@ -142,12 +145,13 @@ const UpstreamDetails = ({ source, t }) => {
 
 const ModelUpstreamMonitor = ({ sources }) => {
   const { t } = useTranslation('upstreamMonitor');
-  const [selected, setSelected] = useState(null);
+  const [selected, setSelected] = useState(0);
   const metrics = sources.filter((s) => s.kind === 'metrics');
   const schedules = sources.filter((s) => s.kind === 'schedule');
-  const source = metrics.find((s) => s.source_index === selected) || metrics[0];
+  const selectedIndex = metrics[selected] ? selected : 0;
+  const source = metrics[selectedIndex];
   const rows = metrics.map(upstreamPerformance);
-  const active = rows[metrics.indexOf(source)];
+  const active = rows[selectedIndex];
 
   return (
     <section className='space-y-3' data-testid='model-upstream-monitor'>
@@ -165,12 +169,12 @@ const ModelUpstreamMonitor = ({ sources }) => {
                 <Select
                   aria-label={t('Monitoring source')}
                   size='small'
-                  value={source.source_index}
+                  value={selectedIndex}
                   onChange={setSelected}
                   style={{ maxWidth: '100%' }}
-                  optionList={metrics.map((entry, i) => ({
-                    value: entry.source_index,
-                    label: rows[i].group,
+                  optionList={rows.map((row, i) => ({
+                    value: i,
+                    label: row.group,
                   }))}
                 />
               )
@@ -179,7 +183,7 @@ const ModelUpstreamMonitor = ({ sources }) => {
           />
           <details className='text-sm'>
             <summary className='cursor-pointer mb-2'>
-              {t('Upstream health history')} · #{source.source_index}
+              {t('Upstream health history')}
             </summary>
             <MonitorHistory item={source} t={t} />
           </details>

@@ -4,19 +4,105 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"sort"
+	"strconv"
+	"strings"
 
 	"github.com/QuantumNous/new-api/common"
 	"github.com/QuantumNous/new-api/pkg/upstreammonitor"
+	"github.com/samber/lo"
 	"gorm.io/gorm"
 	"gorm.io/gorm/clause"
 	"gorm.io/gorm/logger"
 )
 
+const (
+	channelUpstreamMonitorOptionPrefix = "ChannelUpstreamMonitor:"
+	channelUpstreamMonitorOptionSuffix = ":Secret"
+)
+
+// EnabledChannelUpstreamMonitor pairs an enabled channel with its enabled
+// upstream monitor configuration for background cache synchronization.
+type EnabledChannelUpstreamMonitor struct {
+	Channel *Channel
+	Config  upstreammonitor.Config
+}
+
 // The Secret suffix keeps the entire configuration, including authentication
 // headers, out of the generic options API. This uses the existing TEXT store and
 // avoids coupling upstream monitoring to the channel schema or typed settings.
 func channelUpstreamMonitorOptionKey(channelID int) string {
-	return fmt.Sprintf("ChannelUpstreamMonitor:%d:Secret", channelID)
+	return fmt.Sprintf("%s%d%s", channelUpstreamMonitorOptionPrefix, channelID, channelUpstreamMonitorOptionSuffix)
+}
+
+func parseChannelUpstreamMonitorOptionKey(key string) (int, bool) {
+	if !strings.HasPrefix(key, channelUpstreamMonitorOptionPrefix) || !strings.HasSuffix(key, channelUpstreamMonitorOptionSuffix) {
+		return 0, false
+	}
+	rawID := key[len(channelUpstreamMonitorOptionPrefix) : len(key)-len(channelUpstreamMonitorOptionSuffix)]
+	id, err := strconv.Atoi(rawID)
+	if err != nil || id <= 0 {
+		return 0, false
+	}
+	return id, true
+}
+
+// ListEnabledChannelUpstreamMonitors returns enabled channels that have a valid,
+// enabled upstream monitor configuration. Credentials are read through the
+// silent DB session so SQL logs never expose tokens or headers.
+func ListEnabledChannelUpstreamMonitors(ctx context.Context) ([]EnabledChannelUpstreamMonitor, error) {
+	if DB == nil {
+		return nil, nil
+	}
+	var options []Option
+	err := upstreamMonitorSecretDB(DB).WithContext(ctx).
+		Where(clause.Like{Column: clause.Column{Name: "key"}, Value: channelUpstreamMonitorOptionPrefix + "%" + channelUpstreamMonitorOptionSuffix}).
+		Find(&options).Error
+	if err != nil {
+		return nil, err
+	}
+	configsByID := make(map[int]upstreammonitor.Config, len(options))
+	ids := make([]int, 0, len(options))
+	for _, option := range options {
+		channelID, ok := parseChannelUpstreamMonitorOptionKey(option.Key)
+		if !ok {
+			continue
+		}
+		var config upstreammonitor.Config
+		if common.UnmarshalJsonStr(option.Value, &config) != nil {
+			continue
+		}
+		config.Normalize()
+		if !config.Enabled || config.Validate() != nil {
+			continue
+		}
+		configsByID[channelID] = config
+		ids = append(ids, channelID)
+	}
+	if len(ids) == 0 {
+		return nil, nil
+	}
+	sort.Ints(ids)
+	results := make([]EnabledChannelUpstreamMonitor, 0, len(ids))
+	for _, chunk := range lo.Chunk(ids, 300) {
+		var channels []*Channel
+		if err := DB.WithContext(ctx).
+			Select("id", "type", "base_url", "setting", "status").
+			Where("status = ? AND id IN ?", common.ChannelStatusEnabled, chunk).
+			Order("id asc").
+			Find(&channels).Error; err != nil {
+			return nil, err
+		}
+		for _, ch := range channels {
+			if cfg, ok := configsByID[ch.Id]; ok {
+				results = append(results, EnabledChannelUpstreamMonitor{
+					Channel: ch,
+					Config:  cfg,
+				})
+			}
+		}
+	}
+	return results, nil
 }
 
 func GetChannelUpstreamMonitorConfig(channelID int) (upstreammonitor.Config, error) {

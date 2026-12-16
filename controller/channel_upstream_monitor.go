@@ -78,6 +78,9 @@ func SaveChannelUpstreamMonitorConfig(c *gin.Context) {
 		common.ApiError(c, err)
 		return
 	}
+	if config.Enabled && channel.Status == common.ChannelStatusEnabled {
+		service.TriggerChannelUpstreamMonitorWarmup(channel, config)
+	}
 	c.Header("Cache-Control", "no-store")
 	c.JSON(http.StatusOK, gin.H{"success": true, "data": upstreamMonitorConfigView(config)})
 }

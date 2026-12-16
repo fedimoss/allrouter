@@ -5988,6 +5988,15 @@
     "Available for all groups": "すべてのグループで利用可能",
     "Limited to the {{group}} group": "{{group}} グループ専用",
     "Model group": "モデルグループ",
-    "No group restriction": "グループ制限なし"
+    "No group restriction": "グループ制限なし",
+    "Groups requiring recharged balance": "チャージ残高が必要なグループ",
+    "Hidden from the marketplace": "マーケットプレイスで非表示",
+    "Matching calls require recharged balance even when the user has rewards or a subscription.": "ルールに該当する呼び出しには、報酬残高やサブスクリプションがあってもチャージ残高が必要です。",
+    "Recharged balance rules": "チャージ残高ルール",
+    "Reconfigure legacy rules by site and group": "旧ルールをサイトとグループごとに再設定してください",
+    "Remove the recharged balance requirement?": "チャージ残高の制限を解除しますか？",
+    "Require recharged balance": "チャージ残高を必須にする",
+    "Select groups available for the actual model": "実際に使うモデルを利用できるグループを選択してください",
+    "Unavailable for this model": "このモデルでは利用できません"
   }
 }

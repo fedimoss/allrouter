@@ -4,6 +4,7 @@ import (
 	"errors"
 	"net/http"
 	"regexp"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -1473,8 +1474,20 @@ func listProviderModelPricing(c *gin.Context, providerId int, exposeImportPriceR
 		common.ApiError(c, err)
 		return
 	}
+	groupsByModel := make(map[string][]string)
+	if len(rows) > 0 {
+		rules, err := model.ListModelPaidQuotaRules(providerId)
+		if err != nil {
+			common.ApiError(c, err)
+			return
+		}
+		for _, rule := range rules {
+			groupsByModel[rule.ModelName] = append(groupsByModel[rule.ModelName], rule.GroupName)
+		}
+	}
 	pricingMap := getPricingByModelName()
 	for i := range rows {
+		rows[i].PaidQuotaGroups = groupsByModel[rows[i].PublicModelName]
 		rows[i].ConsumeRebateRatioLevel2 = 0
 		if !exposeImportPriceRatio {
 			rows[i].ImportPriceRatio = nil
@@ -1573,9 +1586,18 @@ func listProviderBaseModels(c *gin.Context, providerId int) {
 }
 
 func upsertProviderModelPricing(c *gin.Context, providerId int, allowImportPriceRatio bool) {
-	var req model.ProviderModelPricing
-	if err := c.ShouldBindJSON(&req); err != nil {
+	var payload struct {
+		model.ProviderModelPricing
+		PaidQuotaGroups *[]string `json:"paid_quota_groups"`
+	}
+	if err := common.DecodeJson(c.Request.Body, &payload); err != nil {
 		common.ApiError(c, err)
+		return
+	}
+	req := payload.ProviderModelPricing
+	paidQuotaGroups := payload.PaidQuotaGroups
+	if paidQuotaGroups != nil && (!allowImportPriceRatio || !canManageModelPaidQuotaRules(c)) {
+		c.AbortWithStatus(http.StatusForbidden)
 		return
 	}
 	req.ProviderId = providerId
@@ -1617,13 +1639,23 @@ func upsertProviderModelPricing(c *gin.Context, providerId int, allowImportPrice
 		common.ApiErrorI18n(c, i18n.MsgProviderMainModelUnavailable)
 		return
 	}
-	if req.Id == 0 {
-		if err := model.DB.Create(&req).Error; err != nil {
+	var groups []string
+	if paidQuotaGroups != nil && len(*paidQuotaGroups) > 0 {
+		validGroups, err := providerPaidQuotaRuleGroups(req.BaseModelName)
+		if err != nil {
 			common.ApiError(c, err)
 			return
 		}
-		common.ApiSuccess(c, req)
-		return
+		for _, group := range *paidQuotaGroups {
+			group = strings.TrimSpace(group)
+			if !slices.Contains(validGroups, group) {
+				common.ApiErrorMsg(c, "该模型在所选分组下没有启用的渠道")
+				return
+			}
+			if !slices.Contains(groups, group) {
+				groups = append(groups, group)
+			}
+		}
 	}
 	updates := map[string]interface{}{
 		"public_model_name":           req.PublicModelName,
@@ -1649,10 +1681,37 @@ func upsertProviderModelPricing(c *gin.Context, providerId int, allowImportPrice
 			updates["import_price_ratio_by_group"] = string(data)
 		}
 	}
-	if err := model.DB.Model(&model.ProviderModelPricing{}).
-		Where("id = ? AND provider_id = ?", req.Id, providerId).
-		Updates(updates).Error; err != nil {
+	create := req.Id == 0
+	if err := model.DB.Transaction(func(tx *gorm.DB) error {
+		var oldName string
+		if create {
+			if err := tx.Create(&req).Error; err != nil {
+				return err
+			}
+		} else {
+			query := tx.Model(&model.ProviderModelPricing{}).Where("id = ? AND provider_id = ?", req.Id, providerId)
+			if paidQuotaGroups != nil {
+				var current model.ProviderModelPricing
+				if err := query.Session(&gorm.Session{}).Clauses(clause.Locking{Strength: "UPDATE"}).First(&current).Error; err != nil {
+					return err
+				}
+				oldName = current.PublicModelName
+			}
+			if err := query.Updates(updates).Error; err != nil {
+				return err
+			}
+		}
+		if paidQuotaGroups != nil {
+			return model.ReplaceProviderModelPaidQuotaGroups(tx, providerId, oldName, req.PublicModelName, groups)
+		}
+		return nil
+	}); err != nil {
 		common.ApiError(c, err)
+		return
+	}
+	if create {
+		req.PaidQuotaGroups = groups
+		common.ApiSuccess(c, req)
 		return
 	}
 	common.ApiSuccess(c, nil)

@@ -59,6 +59,7 @@ const (
 	ContextKeyProviderPublicModel      ContextKey = "provider_public_model"
 	ContextKeyProviderBaseModel        ContextKey = "provider_base_model"
 	ContextKeyProviderPricingId        ContextKey = "provider_pricing_id"
+	ContextKeyProviderRelayPricing     ContextKey = "provider_relay_pricing"
 	ContextKeyProviderPricingType      ContextKey = "provider_pricing_type"
 	ContextKeyProviderPricingRatio     ContextKey = "provider_pricing_ratio"
 	ContextKeyProviderDeltaRatio       ContextKey = "provider_delta_model_ratio"

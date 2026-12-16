@@ -59,6 +59,7 @@ import {
   expireStoredSessionIfCurrent,
   getUserIdFromLocalStorage,
   isAdmin,
+  isRoot,
   hasUserPermission,
   getProviderId,
   isProviderAgentPartnerEnabled,
@@ -468,6 +469,7 @@ const ProviderPage = () => {
   // 管理员视角仅在主站域名生效；服务商域名下属主即使身兼主站管理员也走属主模式
   const adminMode =
     getProviderId() === 0 && (isAdmin() || grantedProviderModule);
+  const canEditPaidQuotaGroups = adminMode && isRoot();
   // This cache flag is account-scoped and is only suitable for deciding
   // whether the main-site owner fallback should load /api/provider/self.
   const accountProviderOwner = isProviderOwner();
@@ -538,6 +540,8 @@ const ProviderPage = () => {
   const [baseModels, setBaseModels] = useState([]);
   const [baseModelProviderId, setBaseModelProviderId] = useState(null);
   const [selectedBaseModel, setSelectedBaseModel] = useState('');
+  const [paidQuotaGroups, setPaidQuotaGroups] = useState([]);
+  const [paidQuotaGroupOptions, setPaidQuotaGroupOptions] = useState(null);
   const [baseModelsLoading, setBaseModelsLoading] = useState(false);
   const [pricingType, setPricingType] = useState(emptyPricing.pricing_type);
   const [configColors, setConfigColors] = useState({
@@ -1127,10 +1131,56 @@ const ProviderPage = () => {
   const openPricingModal = (pricing = null) => {
     setEditingPricing(pricing);
     setSelectedBaseModel(pricing?.base_model_name || '');
+    setPaidQuotaGroups(pricing?.paid_quota_groups || []);
+    setPaidQuotaGroupOptions(null);
     setPricingType(pricing?.pricing_type || emptyPricing.pricing_type);
     setPricingModalVisible(true);
     fetchBaseModels(currentProvider);
   };
+
+  const paidQuotaProviderId = currentProvider?.id;
+  useEffect(() => {
+    if (
+      !canEditPaidQuotaGroups ||
+      !pricingModalVisible ||
+      !paidQuotaProviderId ||
+      !selectedBaseModel
+    )
+      return;
+    const request = new AbortController();
+    API.get(
+      `/api/provider/admin/${paidQuotaProviderId}/model_pricing/paid_quota_groups`,
+      {
+        params: { base_model_name: selectedBaseModel },
+        signal: request.signal,
+      },
+    )
+      .then(({ data }) => {
+        if (request.signal.aborted) return;
+        if (data.success) {
+          setPaidQuotaGroupOptions({
+            model: selectedBaseModel,
+            groups: data.data,
+          });
+        } else {
+          showError(data.message);
+        }
+      })
+      .catch((error) => {
+        if (!request.signal.aborted) showError(error);
+      });
+    return () => request.abort();
+  }, [
+    canEditPaidQuotaGroups,
+    pricingModalVisible,
+    paidQuotaProviderId,
+    selectedBaseModel,
+  ]);
+
+  const availablePaidQuotaGroups =
+    paidQuotaGroupOptions?.model === selectedBaseModel
+      ? paidQuotaGroupOptions.groups
+      : null;
 
   const openOwnerModal = () => {
     setOwnerModalVisible(true);
@@ -1209,6 +1259,7 @@ const ProviderPage = () => {
 
   const handleBaseModelChange = (value) => {
     setSelectedBaseModel(value || '');
+    if (value !== selectedBaseModel) setPaidQuotaGroupOptions(null);
     const values = pricingFormRef.current?.getValues?.() || {};
     if (!values.public_model_name) {
       pricingFormRef.current?.setValue?.('public_model_name', value);
@@ -1745,12 +1796,33 @@ const ProviderPage = () => {
       values.pricing_type || pricingType || emptyPricing.pricing_type;
     const submitValues = { ...values };
     delete submitValues.markup_percent;
+    const savedPaidQuotaGroups = editingPricing?.paid_quota_groups || [];
+    const updatePaidQuotaGroups =
+      canEditPaidQuotaGroups &&
+      (paidQuotaGroups.length !== savedPaidQuotaGroups.length ||
+        paidQuotaGroups.some(
+          (group) => !savedPaidQuotaGroups.includes(group),
+        ) ||
+        (paidQuotaGroups.length > 0 &&
+          (values.public_model_name.trim() !==
+            editingPricing?.public_model_name ||
+            values.base_model_name !== editingPricing?.base_model_name)));
+    if (
+      updatePaidQuotaGroups &&
+      paidQuotaGroups.some(
+        (group) => !availablePaidQuotaGroups?.includes(group),
+      )
+    ) {
+      showError(t('Select groups available for the actual model'));
+      return;
+    }
     const markupPercent = values.markup_percent;
     const payload = {
       ...submitValues,
       id: editingPricing?.id || 0,
       enabled: values.enabled !== false,
       pricing_type: nextPricingType,
+      ...(updatePaidQuotaGroups ? { paid_quota_groups: paidQuotaGroups } : {}),
       ratio:
         nextPricingType === 'ratio' ? markupPercentToRatio(markupPercent) : 1,
       ...(adminMode
@@ -2126,6 +2198,20 @@ const ProviderPage = () => {
     { title: 'ID', dataIndex: 'id', width: 70 },
     { title: t('展示模型'), dataIndex: 'public_model_name' },
     { title: t('实际模型'), dataIndex: 'base_model_name' },
+    {
+      title: t('Groups requiring recharged balance'),
+      dataIndex: 'paid_quota_groups',
+      render: (groups) =>
+        groups?.length ? (
+          <Space wrap>
+            {groups.map((group) => (
+              <Tag key={group}>{group}</Tag>
+            ))}
+          </Space>
+        ) : (
+          '—'
+        ),
+    },
     ...(adminMode
       ? [
           {
@@ -3032,6 +3118,39 @@ const ProviderPage = () => {
               '这里只能选择主站当前已启用渠道支持的模型，避免手动填写错误导致服务商用户调用失败。',
             )}
           </Text>
+          {canEditPaidQuotaGroups && (
+            <Space
+              vertical
+              align='start'
+              style={{ display: 'flex', marginTop: 12 }}
+            >
+              <Text strong>{t('Groups requiring recharged balance')}</Text>
+              <Select
+                aria-label={t('Groups requiring recharged balance')}
+                multiple
+                filter
+                showClear
+                style={{ width: '100%' }}
+                disabled={!selectedBaseModel && !paidQuotaGroups.length}
+                placeholder={t('选择分组')}
+                optionList={Array.from(
+                  new Set([
+                    ...(availablePaidQuotaGroups || []),
+                    ...paidQuotaGroups,
+                  ]),
+                ).map((group) => ({
+                  label:
+                    availablePaidQuotaGroups &&
+                    !availablePaidQuotaGroups.includes(group)
+                      ? `${group} (${t('Unavailable for this model')})`
+                      : group,
+                  value: group,
+                }))}
+                value={paidQuotaGroups}
+                onChange={setPaidQuotaGroups}
+              />
+            </Space>
+          )}
           <div style={{ marginTop: 12, marginBottom: 12 }}>
             {/* 实际模型已被主站下架：显示告警，且下方“启用”开关会被禁用 */}
             {selectedBaseModelUnavailable ? (

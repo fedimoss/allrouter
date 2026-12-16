@@ -14,11 +14,8 @@ import (
 // Only publish local group names and measurements. Channel identity,
 // upstream group IDs, names, model mappings and credentials stay private.
 type marketplaceUpstreamMonitorSource struct {
-	SourceIndex    int                             `json:"source_index"`
 	Kind           string                          `json:"kind"`
-	Adapter        string                          `json:"adapter"`
 	Groups         []string                        `json:"groups"`
-	Platform       string                          `json:"platform,omitempty"`
 	Status         string                          `json:"status"`
 	Serving        *upstreammonitor.Serving        `json:"serving,omitempty"`
 	Score          *float64                        `json:"score,omitempty"`
@@ -78,11 +75,8 @@ func GetMarketplaceUpstreamMonitor(c *gin.Context) {
 		snapshot := obs.Snapshot
 		for _, item := range snapshot.Items {
 			response.Sources = append(response.Sources, marketplaceUpstreamMonitorSource{
-				SourceIndex:    len(response.Sources) + 1,
 				Groups:         obs.Groups,
 				Kind:           snapshot.Kind,
-				Adapter:        snapshot.Adapter,
-				Platform:       item.Platform,
 				Status:         item.Status,
 				Serving:        item.Serving,
 				Score:          item.Score,

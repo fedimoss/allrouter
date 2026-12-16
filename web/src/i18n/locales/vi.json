@@ -6508,6 +6508,15 @@
     "Available for all groups": "Dùng được với tất cả các nhóm",
     "Limited to the {{group}} group": "Chỉ dành cho nhóm {{group}}",
     "Model group": "Nhóm mô hình",
-    "No group restriction": "Không giới hạn nhóm"
+    "No group restriction": "Không giới hạn nhóm",
+    "Groups requiring recharged balance": "Nhóm yêu cầu số dư đã nạp",
+    "Hidden from the marketplace": "Ẩn khỏi danh mục mô hình",
+    "Matching calls require recharged balance even when the user has rewards or a subscription.": "Lượt gọi khớp quy tắc yêu cầu số dư đã nạp ngay cả khi người dùng có số dư thưởng hoặc gói đăng ký.",
+    "Recharged balance rules": "Quy tắc số dư đã nạp",
+    "Reconfigure legacy rules by site and group": "Cấu hình lại quy tắc cũ theo trang và nhóm",
+    "Remove the recharged balance requirement?": "Gỡ yêu cầu dùng số dư đã nạp?",
+    "Require recharged balance": "Yêu cầu số dư đã nạp",
+    "Select groups available for the actual model": "Chọn các nhóm có thể gọi mô hình thực tế",
+    "Unavailable for this model": "Không khả dụng cho mô hình này"
   }
 }
