@@ -107,7 +107,7 @@
     "Too many upstream monitor headers": "监控请求头过多",
     "Unable to fetch upstream monitor data; check URL, authentication and network": "无法获取上游监控数据，请检查地址、认证和网络",
     "Unable to load model performance": "无法加载模型性能数据",
-    "Unable to load upstream monitoring": "无法加载上游监控",
+    "Unable to load upstream monitoring": "无法加载监控",
     "Unable to read upstream monitor response": "无法读取上游监控响应",
     "Unable to refresh upstream monitor authentication": "无法续期上游监控认证",
     "Unable to refresh upstream monitor authentication; update the refresh token or sign in again": "无法续期上游监控认证，请更新刷新令牌或重新登录上游",

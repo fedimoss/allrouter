@@ -107,7 +107,7 @@
     "Too many upstream monitor headers": "監視ヘッダーが多すぎます",
     "Unable to fetch upstream monitor data; check URL, authentication and network": "監視データを取得できません。URL、認証、ネットワークを確認してください",
     "Unable to load model performance": "モデルのパフォーマンスを読み込めません",
-    "Unable to load upstream monitoring": "上流モニタリングを読み込めません",
+    "Unable to load upstream monitoring": "モニタリングを読み込めません",
     "Unable to read upstream monitor response": "上流監視レスポンスを読み取れません",
     "Unable to refresh upstream monitor authentication": "上流監視の認証を更新できません",
     "Unable to refresh upstream monitor authentication; update the refresh token or sign in again": "上流監視の認証を更新できません。更新トークンを変更するか、上流サイトに再ログインしてください",

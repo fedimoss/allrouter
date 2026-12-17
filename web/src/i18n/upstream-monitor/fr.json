@@ -107,7 +107,7 @@
     "Too many upstream monitor headers": "Trop d’en-têtes de surveillance",
     "Unable to fetch upstream monitor data; check URL, authentication and network": "Impossible de récupérer les données ; vérifiez l’URL, l’authentification et le réseau",
     "Unable to load model performance": "Impossible de charger les performances du modèle",
-    "Unable to load upstream monitoring": "Impossible de charger la surveillance en amont",
+    "Unable to load upstream monitoring": "Impossible de charger la surveillance",
     "Unable to read upstream monitor response": "Impossible de lire la réponse de surveillance",
     "Unable to refresh upstream monitor authentication": "Impossible de renouveler l’authentification de surveillance amont",
     "Unable to refresh upstream monitor authentication; update the refresh token or sign in again": "Impossible de renouveler l’authentification de surveillance amont ; remplacez le jeton de renouvellement ou reconnectez-vous au site amont",

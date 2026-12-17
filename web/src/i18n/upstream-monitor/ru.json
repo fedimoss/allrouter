@@ -107,7 +107,7 @@
     "Too many upstream monitor headers": "Слишком много заголовков мониторинга",
     "Unable to fetch upstream monitor data; check URL, authentication and network": "Не удалось получить данные; проверьте URL, аутентификацию и сеть",
     "Unable to load model performance": "Не удалось загрузить показатели модели",
-    "Unable to load upstream monitoring": "Не удалось загрузить мониторинг сервиса",
+    "Unable to load upstream monitoring": "Не удалось загрузить мониторинг",
     "Unable to read upstream monitor response": "Не удалось прочитать ответ мониторинга",
     "Unable to refresh upstream monitor authentication": "Не удалось обновить аутентификацию мониторинга upstream",
     "Unable to refresh upstream monitor authentication; update the refresh token or sign in again": "Не удалось обновить аутентификацию мониторинга upstream; замените токен обновления или снова войдите на сайт upstream",

@@ -107,7 +107,7 @@
     "Too many upstream monitor headers": "Quá nhiều header giám sát",
     "Unable to fetch upstream monitor data; check URL, authentication and network": "Không thể lấy dữ liệu; hãy kiểm tra URL, xác thực và mạng",
     "Unable to load model performance": "Không thể tải hiệu suất mô hình",
-    "Unable to load upstream monitoring": "Không thể tải giám sát thượng nguồn",
+    "Unable to load upstream monitoring": "Không thể tải giám sát",
     "Unable to read upstream monitor response": "Không thể đọc phản hồi giám sát",
     "Unable to refresh upstream monitor authentication": "Không thể làm mới xác thực giám sát upstream",
     "Unable to refresh upstream monitor authentication; update the refresh token or sign in again": "Không thể làm mới xác thực giám sát upstream; hãy thay mã làm mới hoặc đăng nhập lại trang upstream",

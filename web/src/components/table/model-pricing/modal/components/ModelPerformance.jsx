@@ -103,9 +103,11 @@ const ModelPerformance = ({ modelName, group = 'all' }) => {
     version,
   );
   const monitor = upstream?.data;
-  const hasLocal = local?.data?.groups.length > 0;
-  const hasUpstream = monitor?.sources.length > 0;
-  const upstreamError = upstream?.error || monitor?.failed_sources > 0;
+  const localError = Boolean(local?.error);
+  const upstreamError = Boolean(upstream?.error || monitor?.failed_sources > 0);
+  const hasLoadError = localError || upstreamError;
+  const hasLocal = !hasLoadError && local?.data?.groups.length > 0;
+  const hasUpstream = !hasLoadError && monitor?.sources.length > 0;
   const loading = !local || !upstream;
   const showUpstream = hasUpstream && (!hasLocal || source === 'upstream');
 
@@ -167,12 +169,12 @@ const ModelPerformance = ({ modelName, group = 'all' }) => {
           description={t('Unable to load upstream monitoring')}
         />
       )}
-      {!hasUpstream && !upstreamError && monitor?.configured_sources > 0 && (
+      {!hasLoadError && !hasUpstream && monitor?.configured_sources > 0 && (
         <div className='text-sm text-[var(--semi-color-text-2)]'>
           {t('No matching upstream monitoring data')}
         </div>
       )}
-      {showUpstream ? (
+      {hasLoadError ? null : showUpstream ? (
         <ModelUpstreamMonitor sources={monitor.sources} />
       ) : hasLocal ? (
         <LocalPerformance data={local.data} t={t} />
@@ -180,7 +182,7 @@ const ModelPerformance = ({ modelName, group = 'all' }) => {
         <div className='py-10 text-center'>
           <Spin />
         </div>
-      ) : !local.error && !upstreamError && !monitor?.configured_sources ? (
+      ) : !monitor?.configured_sources ? (
         <div className='rounded-2xl border border-[var(--semi-color-border)] p-6 text-center text-sm text-[var(--semi-color-text-2)]'>
           {t('No local request samples for this model in the last 24 hours.')}
         </div>

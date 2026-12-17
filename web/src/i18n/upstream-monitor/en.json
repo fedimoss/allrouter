@@ -107,7 +107,7 @@
     "Too many upstream monitor headers": "Too many upstream monitor headers",
     "Unable to fetch upstream monitor data; check URL, authentication and network": "Unable to fetch upstream monitor data; check URL, authentication and network",
     "Unable to load model performance": "Unable to load model performance",
-    "Unable to load upstream monitoring": "Unable to load upstream monitoring",
+    "Unable to load upstream monitoring": "Unable to load monitoring",
     "Unable to read upstream monitor response": "Unable to read upstream monitor response",
     "Unable to refresh upstream monitor authentication": "Unable to refresh upstream monitor authentication",
     "Unable to refresh upstream monitor authentication; update the refresh token or sign in again": "Unable to refresh upstream monitor authentication; update the refresh token or sign in again",
