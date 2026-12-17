@@ -50,14 +50,14 @@ const renderSubscriptionPriceSummary = (line, t) => {
     return (
       <div className='space-y-1'>
         <div>
-          <div className='font-semibold text-orange-600'>
+          <div className='font-semibold text-orange-600 whitespace-nowrap'>
             {t('输入价格')} {line.inputPrice}
           </div>
           <div className='text-xs text-gray-500'>{suffix}</div>
         </div>
         {line.completionPrice ? (
           <div>
-            <div className='font-semibold text-orange-600'>
+            <div className='font-semibold text-orange-600 whitespace-nowrap'>
               {t('补全价格')} {line.completionPrice}
             </div>
             <div className='text-xs text-gray-500'>{suffix}</div>
@@ -69,7 +69,7 @@ const renderSubscriptionPriceSummary = (line, t) => {
   if (line.kind === 'call') {
     return (
       <div>
-        <div className='font-semibold text-orange-600'>
+        <div className='font-semibold text-orange-600 whitespace-nowrap'>
           {t('模型价格')} {line.callPrice}
         </div>
         <div className='text-xs text-gray-500'> / {t('次')}</div>
@@ -81,7 +81,7 @@ const renderSubscriptionPriceSummary = (line, t) => {
       <div className='space-y-1'>
         {(line.resolutionPrices || []).map((item) => (
           <div key={item.resolution}>
-            <div className='font-semibold text-orange-600'>
+            <div className='font-semibold text-orange-600 whitespace-nowrap'>
               {item.resolution} {item.price}
             </div>
             <div className='text-xs text-gray-500'> / {t('秒')}</div>
@@ -483,7 +483,7 @@ const ModelPricingTable = ({
     subscriptionPrices.length > 0,
   );
 
-  // 六列依次展示名称、描述、价格摘要、信息、售价和购买入口。
+  // 七列依次展示名称、适用分组、描述、价格摘要、信息、售价和购买入口。
   // 信息列只展示有效期和额度，购买资格和支付配置来自登录后的套餐接口。
   const subscriptionColumns = [
     {
@@ -499,9 +499,20 @@ const ModelPricingTable = ({
       ),
     },
     {
+      title: <span style={{ whiteSpace: 'nowrap' }}>{t('适用分组')}</span>,
+      dataIndex: 'modelGroup',
+      width: 96,
+      onCell: () => ({ style: { whiteSpace: 'nowrap', verticalAlign: 'middle' } }),
+      render: (group) => (
+        <Tag color='white' size='small' shape='circle'>
+          {group || t('不限制')}
+        </Tag>
+      ),
+    },
+    {
       title: <span style={{ whiteSpace: 'nowrap' }}>{t('描述')}</span>,
       dataIndex: 'subtitle',
-      width: 180,
+      width: 140,
       onCell: () => ({ style: { verticalAlign: 'top' } }),
       render: (_, line) => (
         <div className='subscription-month-plan-description'>
@@ -543,7 +554,7 @@ const ModelPricingTable = ({
     {
       title: <span style={{ whiteSpace: 'nowrap' }}>{t('购买')}</span>,
       dataIndex: 'id',
-      width: 120,
+      width: 100,
       // 与套餐名称列一样纵向居中，避免长套餐信息把按钮挤到视觉上边缘。
       onCell: () => ({ style: { whiteSpace: 'nowrap', verticalAlign: 'middle' } }),
       render: (_, line) => {

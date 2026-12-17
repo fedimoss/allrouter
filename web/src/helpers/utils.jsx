@@ -825,11 +825,31 @@ export const selectFilter = (input, option) => {
   return valueText.includes(keyword) || labelText.includes(keyword);
 };
 
-function subscriptionOfferApplies(offer, modelName) {
+function modelEnabledInGroup(enableGroups, modelGroup) {
+  if (!Array.isArray(enableGroups) || !modelGroup) return false;
+  // enable_groups 里的 all 表示这个模型对每个分组都启用。
+  return enableGroups.includes(modelGroup) || enableGroups.includes('all');
+}
+
+// 套餐能不能出现在这张卡片上，只看分组和适用模型这两种配置：
+// 不限分组、不选模型：任何分组视图都适用。
+// 不限分组、选了模型：只看模型名，左侧选哪个分组都适用。
+// 限制分组、不选模型：这个分组里启用的模型都适用；左侧选了别的分组则不适用。
+// 限制分组、选了模型：模型名必须在名单里，且左侧没有选成别的分组。
+// 同时命中多个套餐时，卡片只取其中折扣最低的一个。
+function subscriptionOfferApplies(offer, modelName, selectedGroup, enableGroups) {
   if (!offer) return false;
-  const limits = offer.model_limits;
-  if (!Array.isArray(limits) || limits.length === 0) return true;
-  return limits.includes(modelName);
+  const limits = Array.isArray(offer.model_limits) ? offer.model_limits : [];
+  const named = limits.length > 0;
+  if (named && !limits.includes(modelName)) return false;
+
+  const modelGroup = String(offer.model_group || '').trim();
+  if (!modelGroup) return true;
+
+  const viewingAll = !selectedGroup || selectedGroup === 'all';
+  if (!viewingAll && selectedGroup !== modelGroup) return false;
+  if (named) return true;
+  return modelEnabledInGroup(enableGroups, modelGroup);
 }
 
 function formatSubscriptionTokenPrice(
@@ -890,6 +910,7 @@ function buildSubscriptionPriceLine(offer, priced, groupLabel, formatCtx) {
     // 保留后端单独裁剪的公开套餐说明，供详情侧栏展示售价、有效期和额度窗口。
     plan: offer.plan || {},
     unlimited,
+    modelGroup: String(offer.model_group || '').trim(),
     groupLabel: groupLabel || '',
     factor: Number.isFinite(factor) ? factor : null,
     kind: '',
@@ -997,7 +1018,16 @@ export const calculateModelPrice = ({
     }
     const lines = [];
     for (const offer of subscriptionOffers) {
-      if (!subscriptionOfferApplies(offer, sourceRecord?.model_name)) continue;
+      if (
+        !subscriptionOfferApplies(
+          offer,
+          sourceRecord?.model_name,
+          selectedGroup,
+          sourceRecord?.enable_groups,
+        )
+      ) {
+        continue;
+      }
       let priced = result;
       let groupLabel = '';
       const upgrade = String(offer.upgrade_group || '').trim();

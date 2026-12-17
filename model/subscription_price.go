@@ -22,6 +22,7 @@ type SubscriptionPriceOffer struct {
 	Factor            float64                   `json:"factor"`                        // 无量纲系数，见 SubscriptionPlanPriceFactor
 	Unlimited         bool                      `json:"unlimited"`                     // true 时没有单价，前端写「不限量」
 	ModelLimits       []string                  `json:"model_limits"`                  // 空数组表示全部模型都适用
+	ModelGroup        string                    `json:"model_group"`                   // 空字符串表示不限分组
 	UpgradeGroup      string                    `json:"upgrade_group"`                 // 空字符串表示不升级分组
 	UpgradeGroupRatio *float64                  `json:"upgrade_group_ratio,omitempty"` // 升级分组的倍率，前端用它重算这一行
 }
@@ -281,6 +282,7 @@ func BuildSubscriptionPriceOffers(plans []SubscriptionPlan) []SubscriptionPriceO
 			Factor:       factor,
 			Unlimited:    unlimited,
 			ModelLimits:  limits,
+			ModelGroup:   strings.TrimSpace(plan.ModelGroup),
 			UpgradeGroup: strings.TrimSpace(plan.UpgradeGroup),
 		})
 	}

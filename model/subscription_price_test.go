@@ -129,6 +129,7 @@ func TestBuildSubscriptionPriceOffersSkipsAdminOnlyPlans(t *testing.T) {
 			DurationValue: 1,
 			TotalAmount:   quotaUnits(20),
 			ModelLimits:   "gpt-4o, gpt-4o",
+			ModelGroup:    " svip ",
 			UpgradeGroup:  " vip ",
 			// 支付和限购信息属于充值页，不应随公开模型广场返回。
 			StripePriceId:      "price_secret_should_not_be_exposed",
@@ -140,6 +141,7 @@ func TestBuildSubscriptionPriceOffersSkipsAdminOnlyPlans(t *testing.T) {
 	require.Len(t, offers, 1)
 	require.Equal(t, 2, offers[0].ID)
 	require.Equal(t, []string{"gpt-4o"}, offers[0].ModelLimits)
+	require.Equal(t, "svip", offers[0].ModelGroup)
 	require.Equal(t, "vip", offers[0].UpgradeGroup)
 	require.InDelta(t, 0.5, offers[0].Factor, 1e-9)
 	// 公开响应只需要套餐售价、有效期和额度窗口，与充值页展示字段一致。
