@@ -376,11 +376,18 @@ func Relay(c *gin.Context, relayFormat types.RelayFormat) {
 
 	for ; retryParam.GetRetry() <= common.RetryTimes; retryParam.IncreaseRetry() {
 		relayInfo.RetryIndex = retryParam.GetRetry()
+		previousGroup := relayInfo.UsingGroup
 		channel, channelErr := getChannel(c, relayInfo, retryParam)
 		if channelErr != nil {
 			logger.LogError(c, channelErr.Error())
 			newAPIError = channelErr
 			break
+		}
+		if relayInfo.UsingGroup != previousGroup {
+			if err := helper.RefreshUserModelDiscount(relayInfo); err != nil {
+				newAPIError = types.NewError(err, types.ErrorCodeQueryDataError, types.ErrOptionWithSkipRetry())
+				break
+			}
 		}
 
 		addUsedChannel(c, channel.Id)

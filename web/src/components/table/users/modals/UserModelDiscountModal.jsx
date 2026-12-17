@@ -17,7 +17,7 @@ along with this program. If not, see <https://www.gnu.org/licenses/>.
 For commercial licensing, please contact support@quantumnous.com
 */
 
-import React, { useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import {
   Banner,
   Button,
@@ -35,12 +35,7 @@ import {
   IllustrationNoResult,
   IllustrationNoResultDark,
 } from '@douyinfe/semi-illustrations';
-import {
-  API,
-  selectFilter,
-  showError,
-  showSuccess,
-} from '../../../../helpers';
+import { API, selectFilter, showError, showSuccess } from '../../../../helpers';
 import { useIsMobile } from '../../../../hooks/common/useIsMobile';
 import CardTable from '../../../common/ui/CardTable';
 
@@ -51,49 +46,120 @@ function formatTs(ts) {
   return new Date(ts * 1000).toLocaleString();
 }
 
-// 用户模型专属折扣：仅余额支付生效；只折扣输入输出 token（缓存不参与）；
-// 按次计费与阶梯表达式计费的模型不支持；与分组倍率叠加；范围 (0, 1]
-const UserModelDiscountModal = ({ visible, onCancel, user, apiPrefix = '/api/user', t }) => {
+const UserModelDiscountModal = ({
+  visible,
+  onCancel,
+  user,
+  apiPrefix = '/api/user',
+  t,
+}) => {
   const normalizedApiPrefix = apiPrefix.replace(/\/$/, '');
+  const discountsUrl =
+    user?.id && `${normalizedApiPrefix}/${user.id}/model_discounts`;
   const isMobile = useIsMobile();
   const [loading, setLoading] = useState(false);
+  const [loadingGroups, setLoadingGroups] = useState(false);
   const [saving, setSaving] = useState(false);
   const [records, setRecords] = useState([]);
   const [modelOptions, setModelOptions] = useState([]);
   const [modelName, setModelName] = useState('');
+  const [groups, setGroups] = useState(null);
+  const [groupName, setGroupName] = useState('');
   const [discount, setDiscount] = useState(0.8);
+  const viewRequest = useRef(null);
 
-  const loadRecords = async () => {
-    if (!user?.id) return;
-    setLoading(true);
-    try {
-      const res = await API.get(`${normalizedApiPrefix}/${user.id}/model_discounts`);
-      if (res.data?.success) {
-        const data = res.data.data || {};
-        const nextRecords = Array.isArray(data) ? data : data.discounts || [];
-        const candidates = Array.isArray(data) ? [] : data.models || [];
-        setRecords(nextRecords);
-        setModelOptions(
-          Array.from(new Set(candidates.filter(Boolean)))
-            .sort((a, b) => a.localeCompare(b))
-            .map((name) => ({ label: name, value: name })),
-        );
-      } else {
-        showError(res.data?.message || t('加载失败'));
+  const loadRecords = useCallback(
+    async (signal) => {
+      if (!discountsUrl || signal.aborted) return;
+      setLoading(true);
+      try {
+        const res = await API.get(discountsUrl, {
+          signal,
+          disableDuplicate: true,
+          skipErrorHandler: true,
+        });
+        if (signal.aborted) return;
+        if (res.data?.success) {
+          const data = res.data.data || {};
+          const nextRecords = Array.isArray(data) ? data : data.discounts || [];
+          const candidates = Array.isArray(data) ? [] : data.models || [];
+          setRecords(nextRecords);
+          setModelOptions(
+            Array.from(new Set(candidates.filter(Boolean)))
+              .sort((a, b) => a.localeCompare(b))
+              .map((name) => ({ label: name, value: name })),
+          );
+        } else {
+          showError(res.data?.message || t('加载失败'));
+        }
+      } catch {
+        if (!signal.aborted) showError(t('请求失败'));
+      } finally {
+        if (!signal.aborted) setLoading(false);
       }
-    } catch (e) {
-      showError(t('请求失败'));
-    } finally {
-      setLoading(false);
+    },
+    [discountsUrl, t],
+  );
+
+  const selectModel = (name) => {
+    if (name !== modelName) {
+      setGroups(null);
+      setLoadingGroups(Boolean(name));
     }
+    setModelName(name);
+    setGroupName('');
   };
 
   useEffect(() => {
     if (!visible) return;
     setModelName('');
+    setModelOptions([]);
+    setGroups(null);
+    setGroupName('');
+    setRecords([]);
+    setLoadingGroups(false);
+    setSaving(false);
     setDiscount(0.8);
-    loadRecords();
-  }, [visible]);
+    const controller = new AbortController();
+    viewRequest.current = controller;
+    loadRecords(controller.signal);
+    return () => controller.abort();
+  }, [visible, loadRecords]);
+
+  useEffect(() => {
+    if (!visible || !discountsUrl || !modelName) return;
+    const controller = new AbortController();
+    const { signal } = controller;
+    const loadGroups = async () => {
+      setLoadingGroups(true);
+      try {
+        const res = await API.get(discountsUrl, {
+          params: { model_name: modelName },
+          signal,
+          disableDuplicate: true,
+          skipErrorHandler: true,
+        });
+        if (signal.aborted) return;
+        if (res.data?.success) {
+          setGroups(res.data.data || []);
+        } else {
+          showError(res.data?.message || t('加载失败'));
+        }
+      } catch {
+        if (!signal.aborted) showError(t('请求失败'));
+      } finally {
+        if (!signal.aborted) setLoadingGroups(false);
+      }
+    };
+
+    loadGroups();
+    return () => controller.abort();
+  }, [visible, discountsUrl, modelName, t]);
+
+  const groupOptions = (groups || []).map((group) => ({
+    label: group,
+    value: group,
+  }));
 
   const upsertDiscount = async () => {
     if (!user?.id) {
@@ -105,54 +171,65 @@ const UserModelDiscountModal = ({ visible, onCancel, user, apiPrefix = '/api/use
       showError(t('请选择模型'));
       return;
     }
+    if (!groupName) {
+      showError(t('请选择分组'));
+      return;
+    }
     const value = Number(discount);
     if (!(value > 0 && value <= 1)) {
       showError(t('折扣范围必须在 (0, 1] 之间（1 表示不打折）'));
       return;
     }
+    const signal = viewRequest.current.signal;
     setSaving(true);
     try {
-      const res = await API.put(`${normalizedApiPrefix}/${user.id}/model_discounts`, {
+      const res = await API.put(discountsUrl, {
         model_name: name,
+        group_name: groupName,
         discount: value,
       });
+      if (signal.aborted) return;
       if (res.data?.success) {
         showSuccess(t('保存成功'));
-        setModelName('');
-        await loadRecords();
+        selectModel('');
+        await loadRecords(signal);
       } else {
         showError(res.data?.message || t('保存失败'));
       }
-    } catch (e) {
-      showError(t('请求失败'));
+    } catch {
+      if (!signal.aborted) showError(t('请求失败'));
     } finally {
-      setSaving(false);
+      if (!signal.aborted) setSaving(false);
     }
   };
 
   const deleteDiscount = (record) => {
+    const signal = viewRequest.current.signal;
     Modal.confirm({
       title: t('确认删除'),
-      content: t('删除后该模型将恢复原价。是否继续？'),
+      content: t('确认删除此折扣？'),
       centered: true,
       okType: 'danger',
       okText: t('确定'),
       cancelText: t('取消'),
       onOk: async () => {
+        if (signal.aborted) return;
         try {
-          const res = await API.delete(
-            `${normalizedApiPrefix}/${user.id}/model_discounts?model_name=${encodeURIComponent(
-              record?.model_name || '',
-            )}`,
-          );
+          const res = await API.delete(discountsUrl, {
+            params: {
+              model_name: record.model_name,
+              group_name: record.group_name ?? '',
+            },
+          });
+          if (signal.aborted) return;
           if (res.data?.success) {
             showSuccess(t('已删除'));
-            await loadRecords();
+            await loadRecords(signal);
           } else {
             showError(res.data?.message || t('删除失败'));
           }
-        } catch (e) {
-          showError(t('请求失败'));
+        } catch {
+          if (!signal.aborted) showError(t('请求失败'));
         }
       },
     });
@@ -168,6 +245,13 @@ const UserModelDiscountModal = ({ visible, onCancel, user, apiPrefix = '/api/use
           {text || '-'}
         </div>
       ),
+    },
+    {
+      title: t('分组'),
+      dataIndex: 'group_name',
+      width: 130,
+      render: (group) =>
+        group || <Tag color='orange'>{t('旧折扣 · 未生效')}</Tag>,
     },
     {
       title: t('折扣'),
@@ -202,6 +286,7 @@ const UserModelDiscountModal = ({ visible, onCancel, user, apiPrefix = '/api/use
           type='danger'
           theme='light'
           icon={<IconDelete />}
+          disabled={saving}
           onClick={() => deleteDiscount(record)}
         >
           {t('删除')}
@@ -237,20 +322,33 @@ const UserModelDiscountModal = ({ visible, onCancel, user, apiPrefix = '/api/use
           closeIcon={null}
           className='mb-4'
           message={t(
-            '专属折扣仅在使用账户余额支付时生效；只作用于输入输出 token，缓存部分不打折；按次计费与阶梯表达式计费的模型不支持；折扣与分组倍率叠加，范围 (0, 1]。',
+            '专属折扣仅在使用账户余额支付且实际调用分组匹配时生效，适用于非缓存输入和输出 token。未分组的旧折扣不参与计费。',
           )}
         />
 
         {/* 顶部操作栏：新增折扣 */}
-        <div className='flex flex-col md:flex-row md:items-center gap-3 mb-4'>
+        <div className='flex flex-col md:flex-row md:flex-wrap md:items-center gap-3 mb-4'>
           <Select
             placeholder={t('请选择模型')}
             optionList={modelOptions}
             value={modelName}
-            onChange={setModelName}
-            style={{ width: isMobile ? '100%' : 280 }}
+            onChange={(name) => selectModel(name || '')}
+            style={{ width: isMobile ? '100%' : 240 }}
             loading={loading}
+            disabled={saving}
             filter={selectFilter}
+            searchable
+            showClear
+            emptyContent={t('暂无数据')}
+          />
+          <Select
+            placeholder={t('请选择分组')}
+            optionList={groupOptions}
+            value={groupName}
+            onChange={(name) => setGroupName(name || '')}
+            style={{ width: isMobile ? '100%' : 155 }}
+            loading={loadingGroups}
+            disabled={!modelName || loadingGroups || saving}
             searchable
             showClear
             emptyContent={t('暂无数据')}
@@ -262,23 +360,39 @@ const UserModelDiscountModal = ({ visible, onCancel, user, apiPrefix = '/api/use
             precision={6}
             value={discount}
             onChange={setDiscount}
-            style={{ width: isMobile ? '100%' : 160 }}
+            disabled={saving}
+            style={{ width: isMobile ? '100%' : 120 }}
           />
           <Button
             type='primary'
             theme='solid'
             icon={<IconPlusCircle />}
             loading={saving}
+            disabled={
+              !modelName ||
+              loading ||
+              loadingGroups ||
+              !groupOptions.some(({ value }) => value === groupName)
+            }
             onClick={upsertDiscount}
           >
             {t('保存折扣')}
           </Button>
         </div>
 
+        {modelName && !loadingGroups && groups?.length === 0 && (
+          <Banner
+            type='warning'
+            closeIcon={null}
+            className='mb-4'
+            message={t('该模型当前没有此用户可用的调用分组。')}
+          />
+        )}
+
         <CardTable
           columns={columns}
           dataSource={records}
-          rowKey={(row) => row?.id || row?.model_name}
+          rowKey='id'
           loading={loading}
           scroll={{ x: 'max-content' }}
           hidePagination={true}

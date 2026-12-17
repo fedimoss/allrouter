@@ -154,7 +154,7 @@ func ModelPriceHelper(c *gin.Context, info *relaycommon.RelayInfo, promptTokens 
 		}
 	}
 
-	// 用户模型专属折扣：仅按 token 倍率计费的模型支持（按次/阶梯表达式计费不支持）。
+	// 用户模型专属折扣：按 token 倍率计费时加载，阶梯表达式在其独立路径加载。
 	// 折扣与分组倍率叠加；只作用于输入输出 token 部分，缓存不参与；
 	// 结算时仅当资金来源为账户余额（非订阅）时生效。预扣额度按原价计算，结算时多退少补。
 	userDiscount, err := loadUserModelDiscount(info, !usePrice)
@@ -197,11 +197,25 @@ func loadUserModelDiscount(info *relaycommon.RelayInfo, supported bool) (float64
 	if info.ProviderId > 0 && strings.TrimSpace(info.ProviderPublicModel) != "" {
 		discountModel = info.ProviderPublicModel
 	}
-	discount, err := model.GetUserModelDiscount(info.UserId, discountModel)
+	discount, err := model.GetUserModelDiscount(info.UserId, discountModel, info.UsingGroup)
 	if err != nil {
 		return model.UserModelDiscountNone, fmt.Errorf("failed to load user model discount: %w", err)
 	}
 	return discount, nil
+}
+
+// RefreshUserModelDiscount applies the pricing for the new group after a channel retry switches groups.
+func RefreshUserModelDiscount(info *relaycommon.RelayInfo) error {
+	discount, err := loadUserModelDiscount(info, !info.PriceData.UsePrice)
+	if err != nil {
+		return err
+	}
+	info.PriceData.UserDiscount = discount
+	if snapshot := info.TieredBillingSnapshot; snapshot != nil {
+		snapshot.UserDiscount = discount
+		snapshot.GroupRatio = info.PriceData.GroupRatioInfo.GroupRatio
+	}
+	return nil
 }
 
 // ModelPriceHelperPerCall 按次/按量计费的 PriceHelper (MJ、Task)

@@ -192,7 +192,7 @@ func SetApiRouter(router *gin.Engine) {
 				adminRoute.DELETE("/:id", controller.DeleteUser)
 				adminRoute.DELETE("/:id/reset_passkey", controller.AdminResetPasskey)
 
-				// 用户模型专属折扣：仅余额支付生效；只折扣输入输出 token，缓存/按次/阶梯表达式计费不参与
+				// 用户模型专属折扣按调用分组配置，仅用于余额支付的输入输出 token。
 				adminRoute.GET("/:id/model_discounts", controller.AdminGetUserModelDiscounts)
 				adminRoute.PUT("/:id/model_discounts", controller.AdminUpsertUserModelDiscount)
 				adminRoute.DELETE("/:id/model_discounts", controller.AdminDeleteUserModelDiscount)

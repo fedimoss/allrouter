@@ -7514,3 +7514,25 @@ COMMENT ON COLUMN model_paid_quota_rules.group_name IS
     'Concrete user calling group';
 
 COMMIT;
+
+
+
+-- 用户专属折扣改为按分组，模型，用户三个条件and
+BEGIN;
+
+ALTER TABLE user_model_discounts
+    ADD COLUMN IF NOT EXISTS group_name VARCHAR(64) NOT NULL DEFAULT '';
+
+CREATE UNIQUE INDEX IF NOT EXISTS uq_user_model_discounts_user_model_group
+    ON user_model_discounts (user_id, model_name, group_name);
+
+ALTER TABLE user_model_discounts
+DROP CONSTRAINT IF EXISTS uq_user_model_discounts_user_model,
+    DROP CONSTRAINT IF EXISTS idx_user_model_discount_unique;
+DROP INDEX IF EXISTS uq_user_model_discounts_user_model;
+DROP INDEX IF EXISTS idx_user_model_discount_unique;
+
+COMMENT ON COLUMN user_model_discounts.group_name IS
+    'Actual calling group. Empty marks an inactive legacy discount awaiting group assignment.';
+
+COMMIT;

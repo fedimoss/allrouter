@@ -1,7 +1,7 @@
 package controller
 
 import (
-	"net/http"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -9,6 +9,7 @@ import (
 	"github.com/QuantumNous/new-api/common"
 	"github.com/QuantumNous/new-api/i18n"
 	"github.com/QuantumNous/new-api/model"
+	"github.com/QuantumNous/new-api/service"
 
 	"github.com/gin-gonic/gin"
 )
@@ -56,10 +57,9 @@ func resolveProviderManagedUserId(c *gin.Context) (int, bool) {
 }
 
 type userModelDiscountRequest struct {
-	// ModelName 支持一次提交一个模型；前端逐条维护
-	ModelName string `json:"model_name"`
-	// Discount 折扣，范围 (0, 1]
-	Discount float64 `json:"discount"`
+	ModelName string  `json:"model_name"`
+	GroupName string  `json:"group_name"`
+	Discount  float64 `json:"discount"`
 }
 
 type userModelDiscountListResponse struct {
@@ -119,16 +119,35 @@ func getUserModelDiscountCandidates(userId int) ([]string, error) {
 
 func isUserModelDiscountModelAllowed(userId int, modelName string) (bool, error) {
 	models, err := getUserModelDiscountCandidates(userId)
-	if err != nil {
-		return false, err
+	return slices.Contains(models, modelName), err
+}
+
+func getUserModelDiscountGroups(userId int, modelName string) ([]string, error) {
+	groups := make([]string, 0)
+	allowed, err := isUserModelDiscountModelAllowed(userId, modelName)
+	if err != nil || !allowed {
+		return groups, err
 	}
-	for _, candidate := range models {
-		if candidate == modelName {
-			return true, nil
+	target, err := model.GetUserById(userId, false)
+	if err != nil {
+		return nil, err
+	}
+	baseModel := modelName
+	if target.ProviderId > 0 {
+		pricing, err := model.GetProviderModelPricing(target.ProviderId, modelName)
+		if err != nil {
+			return nil, err
+		}
+		baseModel = pricing.BaseModelName
+	}
+	usableGroups := service.GetUserUsableGroups(target.Group)
+	for _, group := range model.GetModelEnableGroups(baseModel) {
+		if _, usable := usableGroups[group]; usable && group != "" && group != "auto" {
+			groups = append(groups, group)
 		}
 	}
-
-	return false, nil
+	sort.Strings(groups)
+	return groups, nil
 }
 
 func getUserModelDiscountListResponse(userId int) (*userModelDiscountListResponse, error) {
@@ -149,75 +168,43 @@ func AdminGetUserModelDiscounts(c *gin.Context) {
 	if !ok {
 		return
 	}
-	data, err := getUserModelDiscountListResponse(userId)
-	if err != nil {
-		common.ApiError(c, err)
-		return
-	}
-	c.JSON(http.StatusOK, gin.H{
-		"success": true,
-		"message": "",
-		"data":    data,
-	})
+	respondUserModelDiscounts(c, userId)
 }
 
-// AdminUpsertUserModelDiscount 设置/更新某用户某模型的专属折扣
+// AdminUpsertUserModelDiscount 设置指定分组的模型专属折扣。
 func AdminUpsertUserModelDiscount(c *gin.Context) {
 	userId, ok := resolveManagedUserId(c)
 	if !ok {
 		return
 	}
-	var req userModelDiscountRequest
-	if err := common.DecodeJson(c.Request.Body, &req); err != nil {
-		common.ApiErrorI18n(c, i18n.MsgInvalidParams)
-		return
-	}
-	req.ModelName = strings.TrimSpace(req.ModelName)
-	if req.ModelName == "" {
-		common.ApiErrorI18n(c, i18n.MsgInvalidParams)
-		return
-	}
-	if req.Discount <= 0 || req.Discount > 1 {
-		common.ApiErrorMsg(c, "折扣范围必须在 (0, 1] 之间（1 表示不打折）")
-		return
-	}
-	allowed, err := isUserModelDiscountModelAllowed(userId, req.ModelName)
-	if err != nil {
-		common.ApiError(c, err)
-		return
-	}
-	if !allowed {
-		common.ApiErrorI18n(c, i18n.MsgModelUnavailable)
-		return
-	}
-	if err := model.UpsertUserModelDiscount(userId, req.ModelName, req.Discount); err != nil {
-		common.ApiError(c, err)
-		return
-	}
-	common.ApiSuccess(c, nil)
+	upsertUserModelDiscount(c, userId)
 }
 
-// AdminDeleteUserModelDiscount 删除某用户某模型的专属折扣（恢复原价）
+// AdminDeleteUserModelDiscount 删除指定分组的模型专属折扣。
 func AdminDeleteUserModelDiscount(c *gin.Context) {
 	userId, ok := resolveManagedUserId(c)
 	if !ok {
 		return
 	}
-	modelName := strings.TrimSpace(c.Query("model_name"))
-	if modelName == "" {
-		common.ApiErrorI18n(c, i18n.MsgInvalidParams)
-		return
-	}
-	if err := model.DeleteUserModelDiscount(userId, modelName); err != nil {
-		common.ApiError(c, err)
-		return
-	}
-	common.ApiSuccess(c, nil)
+	deleteUserModelDiscount(c, userId)
 }
 
 func ProviderGetUserModelDiscounts(c *gin.Context) {
 	userId, ok := resolveProviderManagedUserId(c)
 	if !ok {
+		return
+	}
+	respondUserModelDiscounts(c, userId)
+}
+
+func respondUserModelDiscounts(c *gin.Context, userId int) {
+	if modelName := strings.TrimSpace(c.Query("model_name")); modelName != "" {
+		groups, err := getUserModelDiscountGroups(userId, modelName)
+		if err != nil {
+			common.ApiError(c, err)
+			return
+		}
+		common.ApiSuccess(c, groups)
 		return
 	}
 	data, err := getUserModelDiscountListResponse(userId)
@@ -233,26 +220,31 @@ func ProviderUpsertUserModelDiscount(c *gin.Context) {
 	if !ok {
 		return
 	}
+	upsertUserModelDiscount(c, userId)
+}
+
+func upsertUserModelDiscount(c *gin.Context, userId int) {
 	var req userModelDiscountRequest
 	if err := common.DecodeJson(c.Request.Body, &req); err != nil {
 		common.ApiErrorI18n(c, i18n.MsgInvalidParams)
 		return
 	}
 	req.ModelName = strings.TrimSpace(req.ModelName)
-	if req.ModelName == "" || req.Discount <= 0 || req.Discount > 1 {
+	req.GroupName = strings.TrimSpace(req.GroupName)
+	if req.ModelName == "" || req.GroupName == "" || req.Discount <= 0 || req.Discount > 1 {
 		common.ApiErrorI18n(c, i18n.MsgInvalidParams)
 		return
 	}
-	allowed, err := isUserModelDiscountModelAllowed(userId, req.ModelName)
+	groups, err := getUserModelDiscountGroups(userId, req.ModelName)
 	if err != nil {
 		common.ApiError(c, err)
 		return
 	}
-	if !allowed {
+	if !slices.Contains(groups, req.GroupName) {
 		common.ApiErrorI18n(c, i18n.MsgModelUnavailable)
 		return
 	}
-	if err := model.UpsertUserModelDiscount(userId, req.ModelName, req.Discount); err != nil {
+	if err := model.UpsertUserModelDiscount(userId, req.ModelName, req.GroupName, req.Discount); err != nil {
 		common.ApiError(c, err)
 		return
 	}
@@ -264,12 +256,17 @@ func ProviderDeleteUserModelDiscount(c *gin.Context) {
 	if !ok {
 		return
 	}
+	deleteUserModelDiscount(c, userId)
+}
+
+func deleteUserModelDiscount(c *gin.Context, userId int) {
 	modelName := strings.TrimSpace(c.Query("model_name"))
-	if modelName == "" {
+	groupName, hasGroup := c.GetQuery("group_name")
+	if modelName == "" || !hasGroup {
 		common.ApiErrorI18n(c, i18n.MsgInvalidParams)
 		return
 	}
-	if err := model.DeleteUserModelDiscount(userId, modelName); err != nil {
+	if err := model.DeleteUserModelDiscount(userId, modelName, strings.TrimSpace(groupName)); err != nil {
 		common.ApiError(c, err)
 		return
 	}
