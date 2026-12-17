@@ -222,11 +222,15 @@ const PricingSidebar = ({
 
       <Section title={t('可用与使用分组')}>
         {groupItems.map((item) => (
-          <label key={item.value} className='pricing-market-filter-row'>
-            <Checkbox checked={filterGroup === item.value} onChange={() => handleGroupClick(item.value)} />
+          <div
+            key={item.value}
+            className='pricing-market-filter-row cursor-pointer'
+            onClick={() => handleGroupClick(item.value)}
+          >
+            <Checkbox checked={filterGroup === item.value} />
             <span className='flex-1'>{item.label}</span>
             <div>{item.ratio ? String(item.ratio) + 'x' : item.count}</div>
-          </label>
+          </div>
         ))}
       </Section>
 
