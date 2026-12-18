@@ -326,9 +326,9 @@ func deriveStatusFromFraction(rate *float64) string {
 		return "unknown"
 	}
 	switch {
-	case *rate >= 0.99:
+	case *rate >= 0.90:
 		return "healthy"
-	case *rate >= 0.80:
+	case *rate >= 0.70:
 		return "warning"
 	default:
 		return "critical"

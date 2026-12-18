@@ -40,8 +40,8 @@ const percentValue = (value) => {
 const deriveStatusFromRate = (rate) => {
   const pct = percentValue(rate);
   if (pct === null) return 'unknown';
-  if (pct >= 99) return 'healthy';
-  if (pct >= 80) return 'warning';
+  if (pct >= 90) return 'healthy';
+  if (pct >= 70) return 'warning';
   return 'critical';
 };
 
@@ -64,17 +64,18 @@ export const formatCardTps = (tps) => {
 
 export const healthBarTone = (bucket) => {
   if (!bucket) return 'idle';
-  if (bucket.status === 'critical' || bucket.status === 'warning') {
-    return bucket.status;
-  }
   const pct = percentValue(bucket.successRate);
   if (pct !== null) {
     return deriveStatusFromRate(pct);
   }
-  if (bucket.status === 'healthy') {
-    return 'healthy';
+  switch (bucket.status) {
+    case 'healthy':
+    case 'warning':
+    case 'critical':
+      return bucket.status;
+    default:
+      return 'idle';
   }
-  return 'idle';
 };
 
 export const healthRateTone = (status, rate) => {
@@ -122,7 +123,10 @@ const normalizeUpstreamHealth = (entry) => {
   return {
     source: 'upstream',
     group: DEFAULT_HEALTH_GROUP,
-    status: entry.status || deriveStatusFromRate(successRate),
+    status:
+      successRate !== null
+        ? deriveStatusFromRate(successRate)
+        : entry.status || 'unknown',
     successRate,
     latencyMs,
     ttftMs: avgTtft,

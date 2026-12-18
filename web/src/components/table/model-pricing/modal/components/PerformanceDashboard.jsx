@@ -49,7 +49,7 @@ const SectionTitle = ({ icon: Icon, title, description, accent }) => (
 const rateColor = (rate) => {
   if (performanceValue(rate) === null || rate > 100)
     return 'var(--semi-color-text-2)';
-  return rate >= 99 ? '#0ab981' : rate >= 80 ? '#ed8a19' : '#e95252';
+  return rate >= 90 ? '#0ab981' : rate >= 70 ? '#ed8a19' : '#e95252';
 };
 
 const MetricCard = ({ icon: Icon, label, value, color, hint }) => (

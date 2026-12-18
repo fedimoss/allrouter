@@ -280,9 +280,9 @@ const ChannelMonitorConfigModal = ({
         ? manualStatus
         : rateFrac === undefined
           ? 'unknown'
-          : rateFrac >= 0.99
+          : rateFrac >= 0.9
             ? 'healthy'
-            : rateFrac >= 0.8
+            : rateFrac >= 0.7
               ? 'warning'
               : 'critical';
     const count = Math.min(24, Math.max(1, Number(bucketCount) || 24));
