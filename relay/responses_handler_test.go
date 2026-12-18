@@ -466,3 +466,112 @@ func TestResponsesChatChannelChatRequestHandledAsOpenAI(t *testing.T) {
 	require.Contains(t, sent, "messages")
 	require.NotContains(t, sent, "input")
 }
+
+func TestResponsesHelperPreservesClientMetadataForOpenAIChannel(t *testing.T) {
+	// 启用 gin 测试模式，避免输出调试日志
+	gin.SetMode(gin.TestMode)
+	// 初始化测试用 HTTP 客户端，确保请求可以发往本地 httptest 上游
+	service.InitHttpClient()
+
+	// 保存全局请求体透传开关，测试结束后恢复
+	originalPassThrough := model_setting.GetGlobalSettings().PassThroughRequestEnabled
+	// 关闭全局请求体透传，确保走的是 DTO 重新序列化路径而不是原始请求体透传
+	model_setting.GetGlobalSettings().PassThroughRequestEnabled = false
+	// 注册清理函数，避免污染其他测试
+	t.Cleanup(func() {
+		model_setting.GetGlobalSettings().PassThroughRequestEnabled = originalPassThrough
+	})
+
+	// 记录上游收到的请求路径和请求体
+	var upstreamPath string
+	var upstreamBody []byte
+	// 启动本地模拟上游服务，用于捕获网关实际发出的请求
+	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		// 记录请求路径
+		upstreamPath = r.URL.Path
+		// 读取完整请求体
+		var err error
+		upstreamBody, err = io.ReadAll(r.Body)
+		require.NoError(t, err)
+		// 返回 400，让 ResponsesHelper 直接进入错误处理分支，避免后续计费逻辑
+		http.Error(w, "captured", http.StatusBadRequest)
+	}))
+	// 测试结束时关闭模拟上游服务
+	defer upstream.Close()
+
+	// 构造模拟 Codex CLI 发出的 Responses 请求体，包含 web_search 内置工具和 client_metadata
+	rawBody := []byte(`{
+		"model":"deepseek-v4.1-flash-1214",
+		"input":"hi",
+		"tools":[{"type":"web_search","external_web_access":false}],
+		"parallel_tool_calls":true,
+		"reasoning":{"effort":"high"},
+		"store":false,
+		"client_metadata":{"x-codex-installation-id":"install-1","turn_id":"turn-1"}
+	}`)
+
+	// 将请求体解析为 DTO，模拟网关收到请求后的解析过程
+	var responsesReq dto.OpenAIResponsesRequest
+	require.NoError(t, common.Unmarshal(rawBody, &responsesReq))
+
+	// 创建测试响应记录器
+	recorder := httptest.NewRecorder()
+	// 创建测试用的 gin 上下文
+	ctx, _ := gin.CreateTestContext(recorder)
+	// 构造 POST /v1/responses 请求
+	ctx.Request = httptest.NewRequest(http.MethodPost, "/v1/responses", bytes.NewReader(rawBody))
+	// 设置请求头为 JSON
+	ctx.Request.Header.Set("Content-Type", "application/json")
+	// 设置渠道类型为 OpenAI 渠道
+	common.SetContextKey(ctx, constant.ContextKeyChannelType, constant.ChannelTypeOpenAI)
+	// 设置渠道 ID（与线上出错的 #109 保持一致）
+	common.SetContextKey(ctx, constant.ContextKeyChannelId, 109)
+	// 设置渠道上游地址为本地模拟上游
+	common.SetContextKey(ctx, constant.ContextKeyChannelBaseUrl, upstream.URL)
+	// 设置渠道密钥，供请求头构造使用
+	common.SetContextKey(ctx, constant.ContextKeyChannelKey, "test-key")
+	// 设置原始模型名
+	common.SetContextKey(ctx, constant.ContextKeyOriginalModel, "deepseek-v4.1-flash-1214")
+
+	// 构造中继上下文的初始信息
+	info := &relaycommon.RelayInfo{
+		// 挂载已解析的 Responses 请求对象
+		Request: &responsesReq,
+		// 指定中继模式为 Responses
+		RelayMode: relayconstant.RelayModeResponses,
+		// 指定中继格式为 OpenAI Responses
+		RelayFormat: types.RelayFormatOpenAIResponses,
+		// 指定请求路径为 /v1/responses
+		RequestURLPath: "/v1/responses",
+		// 指定原始模型名
+		OriginModelName: "deepseek-v4.1-flash-1214",
+	}
+
+	// 调用 ResponsesHelper，执行真实的 Responses 转发逻辑
+	relayErr := ResponsesHelper(ctx, info)
+	// 上游返回 400，预期会得到一个中继错误
+	require.NotNil(t, relayErr)
+	// 断言网关请求的上游路径为 /v1/responses
+	require.Equal(t, "/v1/responses", upstreamPath)
+
+	// 解析上游实际收到的请求体
+	var sent map[string]any
+	require.NoError(t, common.Unmarshal(upstreamBody, &sent))
+	// 断言上游收到的请求体包含 client_metadata 对象
+	clientMetadata, ok := sent["client_metadata"].(map[string]any)
+	require.True(t, ok)
+	// 断言 installation id 被原样保留
+	require.Equal(t, "install-1", clientMetadata["x-codex-installation-id"])
+	// 断言 turn id 被原样保留
+	require.Equal(t, "turn-1", clientMetadata["turn_id"])
+
+	// 断言上游收到的请求体仍包含原 tools 数组
+	tools, ok := sent["tools"].([]any)
+	require.True(t, ok)
+	// 断言 tools 数量为 1
+	require.Len(t, tools, 1)
+	// 取出第一个工具并断言为 web_search 内置工具
+	firstTool, ok := tools[0].(map[string]any)
+	require.True(t, ok)
+	require.Equal(t, "web_search", firstTool["type"])
+}
