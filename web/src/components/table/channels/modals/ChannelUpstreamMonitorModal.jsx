@@ -47,6 +47,9 @@ import {
   getUpstreamMonitorFreshness,
   MATRIX_PATH,
   matrixEndpoint,
+  monitorErrorMessage,
+  monitorRefreshHint,
+  monitorRefreshSchedule,
   observedMetrics,
 } from '../../../../hooks/channels/upstreamMonitorUtils';
 
@@ -55,12 +58,6 @@ const DEFAULT_CONFIG = {
   adapter: 'auto',
   endpoint: '',
   group_ids: [],
-};
-const errorMessage = (error, t) => {
-  const status = /^Upstream monitor HTTP (\d+)$/.exec(error);
-  return status
-    ? t('Upstream monitor HTTP {{status}}', { status: status[1] })
-    : t(error);
 };
 
 const ChannelUpstreamMonitorModal = ({ channel, onCancel }) => {
@@ -91,7 +88,7 @@ const ChannelUpstreamMonitorModal = ({ channel, onCancel }) => {
     return () => clearInterval(timer);
   }, [channelID]);
 
-  const fetchData = async (id, version) => {
+  const fetchData = async (id, version, saved = config) => {
     setLoading(true);
     setError('');
     setSnapshot(null);
@@ -106,6 +103,28 @@ const ChannelUpstreamMonitorModal = ({ channel, onCancel }) => {
           response.data?.message || t('Unable to load upstream monitoring'),
         );
       setSnapshot(response.data.data);
+      if (
+        saved.refresh_token_configured &&
+        (!saved.refresh_at || saved.refresh_at * 1000 <= Date.now())
+      ) {
+        // Only refresh the server-managed fields, never an in-progress edit.
+        const updated = await API.get(
+          `/api/channel/${id}/upstream_monitor/config`,
+          {
+            skipErrorHandler: true,
+            disableDuplicate: true,
+          },
+        ).catch(() => null);
+        if (generation.current === version && updated?.data?.success) {
+          const latest = updated.data.data;
+          setConfig((prev) => ({
+            ...prev,
+            headers_configured: latest.headers_configured,
+            refresh_token_configured: latest.refresh_token_configured,
+            refresh_at: latest.refresh_at,
+          }));
+        }
+      }
     } catch (err) {
       if (generation.current === version)
         setError(err.response?.data?.message || err.message);
@@ -147,7 +166,7 @@ const ChannelUpstreamMonitorModal = ({ channel, onCancel }) => {
         setConfigLoaded(true);
         setGroupIDs((saved.group_ids || []).join(', '));
         setConfigOpen(!saved.enabled);
-        if (saved.enabled) fetchData(channelID, version);
+        if (saved.enabled) fetchData(channelID, version, saved);
       })
       .catch((err) => {
         if (generation.current === version)
@@ -232,7 +251,7 @@ const ChannelUpstreamMonitorModal = ({ channel, onCancel }) => {
       showSuccess(t('Upstream monitor configuration saved'));
       if (saved.enabled) {
         setConfigOpen(false);
-        await fetchData(channelID, version);
+        await fetchData(channelID, version, saved);
       }
     } catch (err) {
       if (generation.current === version)
@@ -501,13 +520,12 @@ const ChannelUpstreamMonitorModal = ({ channel, onCancel }) => {
                 </label>
                 {config.refresh_token_configured && (
                   <Tag color='blue'>
-                    {t('Automatic token refresh configured')}
+                    {monitorRefreshSchedule(config, t) ||
+                      t('Automatic token refresh configured')}
                   </Tag>
                 )}
                 <Typography.Paragraph type='tertiary' size='small'>
-                  {t(
-                    'Automatically renews Authorization after HTTP 401 using /api/v1/auth/refresh on the same site, then retries once. Tokens are saved together. Leave empty to keep the saved refresh token.',
-                  )}
+                  {monitorRefreshHint(t)}
                 </Typography.Paragraph>
                 <Space>
                   <Switch
@@ -539,7 +557,7 @@ const ChannelUpstreamMonitorModal = ({ channel, onCancel }) => {
           <Banner
             type='danger'
             closeIcon={null}
-            description={errorMessage(error, t)}
+            description={monitorErrorMessage(error, t)}
           />
         )}
         <div className='flex items-center justify-between gap-3 flex-wrap'>

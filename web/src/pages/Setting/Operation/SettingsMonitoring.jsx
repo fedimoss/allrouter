@@ -45,6 +45,7 @@ export default function SettingsMonitoring(props) {
       '100-199,300-399,401-407,409-499,500-503,505-523,525-599',
     'monitor_setting.auto_test_channel_enabled': false,
     'perf_metrics_setting.enabled': true,
+    'perf_metrics_setting.display_priority': 'configured_first',
     'perf_metrics_setting.model_allowlist': '',
     'monitor_setting.auto_test_channel_minutes': 10,
   });
@@ -133,6 +134,32 @@ export default function SettingsMonitoring(props) {
           style={{ marginBottom: 15 }}
         >
           <Form.Section text={t('监控设置')}>
+            <Form.Select
+              field='perf_metrics_setting.display_priority'
+              label={tMonitor('Performance display priority')}
+              extraText={tMonitor(
+                'Applies to model cards and details for each visible group. If the preferred data is unavailable, display the other available data. Collection settings are unchanged.',
+              )}
+              optionList={[
+                {
+                  value: 'configured_first',
+                  label: tMonitor(
+                    'Configured monitoring first (fetched or manual)',
+                  ),
+                },
+                {
+                  value: 'passive_first',
+                  label: tMonitor('Passive monitoring first'),
+                },
+              ]}
+              style={{ width: '100%', maxWidth: 480 }}
+              onChange={(value) =>
+                setInputs({
+                  ...inputs,
+                  'perf_metrics_setting.display_priority': value,
+                })
+              }
+            />
             <Form.Switch
               field='perf_metrics_setting.enabled'
               label={tMonitor('Collect passive model performance')}
@@ -296,7 +323,7 @@ export default function SettingsMonitoring(props) {
                   label={t('自动禁用关键词')}
                   placeholder={t('一行一个，不区分大小写')}
                   extraText={t(
-                    '当上游通道返回错误中包含这些关键词时（不区分大小写），自动禁用通道',
+                    '当渠道返回错误中包含这些关键词时（不区分大小写），自动禁用通道',
                   )}
                   field={'AutomaticDisableKeywords'}
                   autosize={{ minRows: 6, maxRows: 12 }}

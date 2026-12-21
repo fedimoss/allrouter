@@ -7,18 +7,20 @@ import (
 )
 
 type PerfMetricsSetting struct {
-	Enabled        bool   `json:"enabled"`
-	ModelAllowlist string `json:"model_allowlist"`
-	FlushInterval  int    `json:"flush_interval"`
-	BucketTime     string `json:"bucket_time"`
-	RetentionDays  int    `json:"retention_days"`
+	Enabled         bool   `json:"enabled"`
+	DisplayPriority string `json:"display_priority"`
+	ModelAllowlist  string `json:"model_allowlist"`
+	FlushInterval   int    `json:"flush_interval"`
+	BucketTime      string `json:"bucket_time"`
+	RetentionDays   int    `json:"retention_days"`
 }
 
 var perfMetricsSetting = PerfMetricsSetting{
-	Enabled:       true,
-	FlushInterval: 5,
-	BucketTime:    "hour",
-	RetentionDays: 0,
+	Enabled:         true,
+	DisplayPriority: "configured_first",
+	FlushInterval:   5,
+	BucketTime:      "hour",
+	RetentionDays:   0,
 }
 
 func init() {
@@ -27,6 +29,12 @@ func init() {
 
 func GetSetting() PerfMetricsSetting {
 	return perfMetricsSetting
+}
+
+// PreferPassive controls public presentation without changing collection.
+// Missing or unrecognized values preserve configured monitoring precedence.
+func (s PerfMetricsSetting) PreferPassive() bool {
+	return s.DisplayPriority == "passive_first"
 }
 
 // ShouldCollectModel matches the local request model name before channel model

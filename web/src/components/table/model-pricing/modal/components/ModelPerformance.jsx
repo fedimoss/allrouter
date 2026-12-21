@@ -18,175 +18,84 @@ For commercial licensing, please contact support@quantumnous.com
 */
 
 import React, { useEffect, useState } from 'react';
-import { Banner, Button, Select, Spin } from '@douyinfe/semi-ui';
+import { Banner, Button, Spin } from '@douyinfe/semi-ui';
 import { RefreshCw } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import { API } from '../../../../../helpers';
 import ModelUpstreamMonitor from './ModelUpstreamMonitor';
-import PerformanceDashboard from './PerformanceDashboard';
 
-// Load each source independently. A slow or failed upstream must not block
-// local charts, and a missing local statistics table must not hide Matrix.
-const usePerformanceData = (path, field, model, group, version) => {
+// The server selects one dataset for each visible group. Aborted requests and
+// results belonging to an earlier model, group or refresh are never displayed.
+const usePerformanceData = (model, group, version) => {
   const [result, setResult] = useState(null);
+  const requestKey = JSON.stringify([model, group, version]);
   useEffect(() => {
     const abort = new AbortController();
     setResult(null);
-    API.get(path, {
-      params: { model, group, ...(field === 'groups' ? { hours: 24 } : {}) },
+    API.get('/api/model-performance', {
+      params: { model, group, hours: 24 },
       signal: abort.signal,
       disableDuplicate: true,
       skipErrorHandler: true,
     })
       .then(({ data }) => {
         if (abort.signal.aborted) return;
-        if (!data?.success || !Array.isArray(data.data?.[field]))
-          throw new Error('Invalid monitoring response');
-        setResult({ data: data.data });
+        if (!data?.success || !Array.isArray(data.data?.groups))
+          throw new Error('Invalid performance response');
+        setResult({ key: requestKey, data: data.data });
       })
       .catch(() => {
-        if (!abort.signal.aborted) setResult({ error: true });
+        if (!abort.signal.aborted) setResult({ key: requestKey, error: true });
       });
     return () => abort.abort();
-  }, [path, field, model, group, version]);
-  return result;
+  }, [model, group, version, requestKey]);
+  return result?.key === requestKey ? result : null;
 };
 
-const LocalPerformance = ({ data, t }) => {
-  const [selected, setSelected] = useState('');
-  const groups = data.groups;
-  const active = groups.find((row) => row.group === selected);
-  const rows = active ? [active] : groups;
-  const summary =
-    active || data.summary || (groups.length === 1 ? groups[0] : null);
+export const ModelPerformanceContent = ({ result, t }) => {
+  if (!result)
+    return (
+      <div className='py-10 text-center'>
+        <Spin />
+      </div>
+    );
+  if (result.error)
+    return (
+      <Banner
+        type='warning'
+        closeIcon={null}
+        description={t('Unable to load model performance')}
+      />
+    );
+  if (result.data.groups.length > 0)
+    return <ModelUpstreamMonitor sources={result.data.groups} />;
   return (
-    <PerformanceDashboard
-      groups={rows}
-      summary={summary}
-      bucketSeconds={data.bucket_seconds}
-      t={t}
-      selector={
-        groups.length > 1 && (
-          <Select
-            size='small'
-            value={selected}
-            aria-label={t('Performance group')}
-            style={{ maxWidth: '100%' }}
-            onChange={setSelected}
-            optionList={[
-              { value: '', label: t('All visible groups') },
-              ...groups.map(({ group }) => ({ value: group, label: group })),
-            ]}
-          />
-        )
-      }
-    />
+    <div className='rounded-2xl border border-[var(--semi-color-border)] p-6 text-center text-sm text-[var(--semi-color-text-2)]'>
+      {t('Performance data is not yet available for this model.')}
+    </div>
   );
 };
 
 const ModelPerformance = ({ modelName, group = 'all' }) => {
   const { t } = useTranslation('upstreamMonitor');
   const [version, setVersion] = useState(0);
-  const [source, setSource] = useState('local');
-  const local = usePerformanceData(
-    '/api/perf-metrics',
-    'groups',
-    modelName,
-    group,
-    version,
-  );
-  const upstream = usePerformanceData(
-    '/api/upstream-monitor',
-    'sources',
-    modelName,
-    group,
-    version,
-  );
-  const monitor = upstream?.data;
-  const localError = Boolean(local?.error);
-  const upstreamError = Boolean(upstream?.error || monitor?.failed_sources > 0);
-  const hasLoadError = localError || upstreamError;
-  const hasLocal = !hasLoadError && local?.data?.groups.length > 0;
-  const hasUpstream = !hasLoadError && monitor?.sources.length > 0;
-  const loading = !local || !upstream;
-  const showUpstream = hasUpstream && (!hasLocal || source === 'upstream');
+  const result = usePerformanceData(modelName, group, version);
 
   return (
     <section data-testid='model-performance' className='space-y-3'>
-      <div className='flex items-center justify-between gap-2'>
-        {hasLocal && hasUpstream ? (
-          <div className='flex flex-wrap gap-1'>
-            {['local', 'upstream'].map((key) => (
-              <Button
-                key={key}
-                size='small'
-                aria-pressed={showUpstream === (key === 'upstream')}
-                theme={
-                  showUpstream === (key === 'upstream') ? 'light' : 'borderless'
-                }
-                type={
-                  showUpstream === (key === 'upstream') ? 'primary' : 'tertiary'
-                }
-                onClick={() => setSource(key)}
-              >
-                {key === 'upstream'
-                  ? t('Upstream monitoring')
-                  : t('Local requests')}
-              </Button>
-            ))}
-          </div>
-        ) : (
-          <span className='text-xs text-[var(--semi-color-text-2)]'>
-            {hasUpstream || (!hasLocal && monitor?.configured_sources > 0)
-              ? t('Upstream monitoring')
-              : hasLocal
-                ? t('Local requests')
-                : ''}
-          </span>
-        )}
+      <div className='flex items-center justify-end gap-2'>
         <Button
           size='small'
           theme='borderless'
           type='tertiary'
           icon={<RefreshCw size={14} />}
-          loading={loading}
+          loading={!result}
           aria-label={t('Refresh performance')}
           title={t('Refresh performance')}
           onClick={() => setVersion((value) => value + 1)}
         />
       </div>
-      {local?.error && (
-        <Banner
-          type='warning'
-          closeIcon={null}
-          description={t('Unable to load model performance')}
-        />
-      )}
-      {upstreamError && (
-        <Banner
-          type='warning'
-          closeIcon={null}
-          description={t('Unable to load upstream monitoring')}
-        />
-      )}
-      {!hasLoadError && !hasUpstream && monitor?.configured_sources > 0 && (
-        <div className='text-sm text-[var(--semi-color-text-2)]'>
-          {t('No matching upstream monitoring data')}
-        </div>
-      )}
-      {hasLoadError ? null : showUpstream ? (
-        <ModelUpstreamMonitor sources={monitor.sources} />
-      ) : hasLocal ? (
-        <LocalPerformance data={local.data} t={t} />
-      ) : loading ? (
-        <div className='py-10 text-center'>
-          <Spin />
-        </div>
-      ) : !monitor?.configured_sources ? (
-        <div className='rounded-2xl border border-[var(--semi-color-border)] p-6 text-center text-sm text-[var(--semi-color-text-2)]'>
-          {t('No local request samples for this model in the last 24 hours.')}
-        </div>
-      ) : null}
+      <ModelPerformanceContent result={result} t={t} />
     </section>
   );
 };

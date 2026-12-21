@@ -8,6 +8,7 @@ import (
 	"net"
 	"net/http"
 	"net/url"
+	"regexp"
 	"strings"
 
 	"github.com/QuantumNous/new-api/common"
@@ -216,24 +217,165 @@ func (e *NewAPIError) ToOpenAIError() OpenAIError {
 	return result
 }
 
+var (
+	claudeRequestIDSuffixRe         = regexp.MustCompile(`\s+\(request id:\s*[^)]+\)\s*$`)
+	claudeInputLongerThanContextRe  = regexp.MustCompile(`(?i)the input\s*\((\d+)\s*tokens?\)\s*is longer than the model'?s context length\s*\((\d+)\s*tokens?\)`)
+	claudeMaxContextLengthRequestRe = regexp.MustCompile(`(?i)maximum context length is\s*(\d+)\s*tokens?.*?(?:resulted in|requested)\s+(\d+)\s*tokens?`)
+	claudeExceedsContextLengthRe    = regexp.MustCompile(`(?i)(?:input tokens?|request has)\s*\(?(\d+)\)?(?:\s*input tokens?)?,?\s*(?:which\s+)?exceeds?.*?context\s+(?:length|window|limit)(?:\s*of)?\s*\(?(\d+)\)?`)
+)
+
+func isStandardClaudeErrorType(errType string) bool {
+	switch errType {
+	case "invalid_request_error",
+		"authentication_error",
+		"permission_error",
+		"not_found_error",
+		"request_too_large",
+		"rate_limit_error",
+		"api_error",
+		"overloaded_error":
+		return true
+	default:
+		return false
+	}
+}
+
+func defaultClaudeErrorTypeForStatus(statusCode int) string {
+	switch statusCode {
+	case http.StatusBadRequest:
+		return "invalid_request_error"
+	case http.StatusUnauthorized:
+		return "authentication_error"
+	case http.StatusForbidden:
+		return "permission_error"
+	case http.StatusNotFound:
+		return "not_found_error"
+	case http.StatusRequestEntityTooLarge:
+		return "request_too_large"
+	case http.StatusTooManyRequests:
+		return "rate_limit_error"
+	case http.StatusServiceUnavailable, 529:
+		return "overloaded_error"
+	default:
+		return "api_error"
+	}
+}
+
+func formatOpenAIErrorCode(code any) string {
+	if code == nil {
+		return ""
+	}
+	str := strings.TrimSpace(fmt.Sprintf("%v", code))
+	if str == "" || str == "<nil>" {
+		return ""
+	}
+	return str
+}
+
+func normalizeClaudeErrorType(statusCode int, rawType string, rawCode any) string {
+	rawType = strings.TrimSpace(rawType)
+	if isStandardClaudeErrorType(rawType) {
+		return rawType
+	}
+	codeStr := formatOpenAIErrorCode(rawCode)
+	if isStandardClaudeErrorType(codeStr) {
+		return codeStr
+	}
+	if statusCode == http.StatusBadRequest {
+		switch strings.ToLower(rawType) {
+		case "", "badrequesterror", "bad_request_error", "bad_request", "invalid_request", "upstream_error", "bad_response_status_code":
+			return "invalid_request_error"
+		}
+		if codeStr == "400" || strings.EqualFold(codeStr, "context_length_exceeded") || strings.EqualFold(codeStr, "invalid_request") {
+			return "invalid_request_error"
+		}
+	}
+	if rawType != "" && rawType != "upstream_error" && rawType != string(ErrorCodeBadResponseStatusCode) {
+		return rawType
+	}
+	if codeStr != "" && codeStr != "unknown_error" && codeStr != string(ErrorCodeBadResponseStatusCode) {
+		return codeStr
+	}
+	return defaultClaudeErrorTypeForStatus(statusCode)
+}
+
+func isContextLengthOverflowMessage(lowerMsg string, rawCode any) bool {
+	if strings.EqualFold(formatOpenAIErrorCode(rawCode), "context_length_exceeded") {
+		return true
+	}
+	for _, needle := range []string{
+		"longer than the model's context length",
+		"longer than the models context length",
+		"maximum context length",
+		"context_length_exceeded",
+		"exceeds the context window",
+		"exceeds the model's context",
+		"exceeds maximum context",
+		"input is too long",
+		"context length exceeded",
+	} {
+		if strings.Contains(lowerMsg, needle) {
+			return true
+		}
+	}
+	return false
+}
+
+// normalizeClaudeContextLengthMessage rewrites non-Anthropic 400 context-overflow
+// messages (such as SGLang/vLLM/OpenAI wording) into Anthropic's standard
+// "prompt is too long: <input> tokens > <max> maximum" format so Claude Code
+// can detect the overflow and compute exact head-truncation during compaction.
+func normalizeClaudeContextLengthMessage(message string, rawCode any) (string, bool) {
+	suffix := ""
+	core := message
+	if loc := claudeRequestIDSuffixRe.FindStringIndex(message); loc != nil {
+		core = strings.TrimSpace(message[:loc[0]])
+		suffix = message[loc[0]:]
+	}
+
+	lowerCore := strings.ToLower(core)
+	if strings.Contains(lowerCore, "prompt is too long") {
+		return message, true
+	}
+	if m := claudeInputLongerThanContextRe.FindStringSubmatch(core); len(m) == 3 {
+		return fmt.Sprintf("prompt is too long: %s tokens > %s maximum%s", m[1], m[2], suffix), true
+	}
+	if m := claudeMaxContextLengthRequestRe.FindStringSubmatch(core); len(m) == 3 {
+		return fmt.Sprintf("prompt is too long: %s tokens > %s maximum%s", m[2], m[1], suffix), true
+	}
+	if m := claudeExceedsContextLengthRe.FindStringSubmatch(core); len(m) == 3 {
+		return fmt.Sprintf("prompt is too long: %s tokens > %s maximum%s", m[1], m[2], suffix), true
+	}
+	if isContextLengthOverflowMessage(lowerCore, rawCode) {
+		return fmt.Sprintf("prompt is too long: %s%s", core, suffix), true
+	}
+	return message, false
+}
+
 func (e *NewAPIError) ToClaudeError() ClaudeError {
 	var result ClaudeError
+	var rawCode any
 	switch e.errorType {
 	case ErrorTypeOpenAIError:
 		if openAIError, ok := e.RelayError.(OpenAIError); ok {
+			rawCode = openAIError.Code
 			result = ClaudeError{
 				Message: e.Error(),
-				Type:    fmt.Sprintf("%v", openAIError.Code),
+				Type:    normalizeClaudeErrorType(e.StatusCode, openAIError.Type, openAIError.Code),
 			}
 		}
 	case ErrorTypeClaudeError:
 		if claudeError, ok := e.RelayError.(ClaudeError); ok {
 			result = claudeError
+			if result.Message == "" {
+				result.Message = e.Error()
+			}
+			result.Type = normalizeClaudeErrorType(e.StatusCode, result.Type, nil)
 		}
 	default:
 		result = ClaudeError{
 			Message: e.Error(),
-			Type:    string(e.errorType),
+			Type:    normalizeClaudeErrorType(e.StatusCode, string(e.errorType), e.errorCode),
 		}
 	}
 	if e.errorCode != ErrorCodeCountTokenFailed {
@@ -241,6 +383,12 @@ func (e *NewAPIError) ToClaudeError() ClaudeError {
 	}
 	if result.Message == "" {
 		result.Message = string(e.errorType)
+	}
+	if e.StatusCode == http.StatusBadRequest {
+		if normalized, ok := normalizeClaudeContextLengthMessage(result.Message, rawCode); ok {
+			result.Type = "invalid_request_error"
+			result.Message = normalized
+		}
 	}
 	return result
 }

@@ -19,10 +19,11 @@ For commercial licensing, please contact support@quantumnous.com
 
 import React from 'react';
 import { Tooltip } from '@douyinfe/semi-ui';
+import { useTranslation } from 'react-i18next';
 import {
   formatCardLatency,
   formatCardRate,
-  formatCardTps,
+  formatCardThroughput,
   healthBarTone,
   healthRateTone,
   resolveDefaultGroupHealth,
@@ -44,17 +45,22 @@ const formatBucketTime = (ts) => {
 };
 
 const CardChannelHealth = ({ model, compact = false }) => {
+  const { t } = useTranslation('upstreamMonitor');
   const health = resolveDefaultGroupHealth(model);
   if (!health) return null;
 
   const rateText = formatCardRate(health.successRate);
   const latencyText = formatCardLatency(health.latencyMs);
-  const tpsText = formatCardTps(health.tps);
+  const throughputText = formatCardThroughput(
+    health.tps,
+    health.cacheRate,
+    t('Cache rate'),
+  );
   const rateTone = healthRateTone(health.status, health.successRate);
 
   const summaryParts = [`${health.group}`, rateText];
   if (latencyText) summaryParts.push(latencyText);
-  if (tpsText) summaryParts.push(tpsText);
+  if (throughputText) summaryParts.push(throughputText);
 
   return (
     <div
@@ -66,10 +72,10 @@ const CardChannelHealth = ({ model, compact = false }) => {
           <span className={`pricing-card-health-rate is-${rateTone}`}>
             {rateText}
           </span>
-          {(latencyText || tpsText) && (
+          {(latencyText || throughputText) && (
             <span className='pricing-card-health-stats'>
               {latencyText && <span>{latencyText}</span>}
-              {tpsText && <span>{tpsText}</span>}
+              {throughputText && <span>{throughputText}</span>}
             </span>
           )}
         </div>

@@ -16,6 +16,16 @@ type Config struct {
 	RefreshToken       string `json:"refresh_token,omitempty"`
 	RefreshTokenOrigin string `json:"refresh_token_origin,omitempty"`
 	RefreshSessionID   string `json:"refresh_session_id,omitempty"`
+	// Server-managed Unix time, computed from the last successful exchange.
+	// Zero means the expiry of the configured Bearer is not yet known.
+	RefreshAt int64 `json:"refresh_at,omitempty"`
+}
+
+// SessionTokens must be persisted as one unit before using the access token.
+type SessionTokens struct {
+	AccessToken  string
+	RefreshToken string
+	RefreshAt    int64
 }
 
 type Latency struct {

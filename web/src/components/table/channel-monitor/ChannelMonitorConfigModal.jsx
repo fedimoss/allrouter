@@ -32,8 +32,12 @@ import {
   TextArea,
   Typography,
 } from '@douyinfe/semi-ui';
+import { useTranslation } from 'react-i18next';
 import { API, showError, showSuccess } from '../../../helpers';
-import { MATRIX_PATH } from '../../../hooks/channels/upstreamMonitorUtils';
+import {
+  MATRIX_PATH,
+  monitorRefreshHint,
+} from '../../../hooks/channels/upstreamMonitorUtils';
 import CardChannelHealth from '../model-pricing/view/card/CardChannelHealth';
 
 const NEWAPI_STATS_PATH = '/api/monitor/stats/model';
@@ -110,7 +114,7 @@ const formatMonitorError = (msg) => {
     msg ===
     'Monitor authentication must be replaced when the target origin changes'
   ) {
-    return '上游地址域名已变更，请开启「替换已保存请求头」后重新填写或留空保存';
+    return '外部地址域名已变更，请开启「替换已保存请求头」后重新填写或留空保存';
   }
   return msg;
 };
@@ -144,6 +148,7 @@ const ChannelMonitorConfigModal = ({
   onSaved,
   onSavedAndPreview,
 }) => {
+  const { t } = useTranslation('upstreamMonitor');
   const [modelName, setModelName] = useState('');
   const [groupName, setGroupName] = useState('default');
   const [enabled, setEnabled] = useState(true);
@@ -512,7 +517,7 @@ const ChannelMonitorConfigModal = ({
             value={mode}
             onChange={(e) => setMode(e.target.value)}
           >
-            <Radio value='upstream'>上游接口拉取</Radio>
+            <Radio value='upstream'>外部接口拉取</Radio>
             <Radio value='manual'>手动配置指标</Radio>
           </RadioGroup>
         </div>
@@ -569,7 +574,7 @@ const ChannelMonitorConfigModal = ({
               </div>
               <div className='sm:col-span-2'>
                 <div className='text-xs font-medium mb-1'>
-                  上游监控完整地址 (HTTP/HTTPS)
+                  外部监控完整地址 (HTTP/HTTPS)
                 </div>
                 <Input
                   value={endpoint}
@@ -582,7 +587,7 @@ const ChannelMonitorConfigModal = ({
             <div className='grid grid-cols-1 sm:grid-cols-2 gap-3'>
               <div>
                 <div className='text-xs font-medium mb-1'>
-                  上游模型名（可选，留空匹配本地模型名）
+                  外部模型名（可选，留空匹配本地模型名）
                 </div>
                 <Input
                   value={upstreamModel}
@@ -602,17 +607,17 @@ const ChannelMonitorConfigModal = ({
 
             <div>
               <div className='text-xs font-medium mb-1'>
-                上游分组过滤（可选，逗号分隔，支持分组 ID 或分组名称）
+                外部分组过滤（可选，逗号分隔，支持分组 ID 或分组名称）
               </div>
               <Input
                 value={upstreamGroupFiltersText}
                 onChange={setUpstreamGroupFiltersText}
                 placeholder={
                   adapter === 'newapi_monitor_stats'
-                    ? '填写上游分组名称，例如 DS-F4.1-OF-L80, default（留空不过滤）'
+                    ? '填写外部分组名称，例如 DS-F4.1-OF-L80, default（留空不过滤）'
                     : adapter === 'sub2api_matrix' ||
                         adapter === 'sub2api_quality'
-                      ? '填写上游分组 ID 或名称，例如 62, 63（留空展示全部分组）'
+                      ? '填写外部分组 ID 或名称，例如 62, 63（留空展示全部分组）'
                       : 'sub2api 填分组 ID（如 62, 63），new-api 填分组名称（如 DS-F4.1-OF-L80, default），留空不过滤'
                 }
               />
@@ -672,6 +677,7 @@ const ChannelMonitorConfigModal = ({
                 </div>
                 <Input
                   mode='password'
+                  autoComplete='new-password'
                   disabled={clearRefreshToken}
                   value={refreshToken}
                   onChange={setRefreshToken}
@@ -681,12 +687,15 @@ const ChannelMonitorConfigModal = ({
                       : '仅 sub2api 需自动续期时填写'
                   }
                 />
+                <Typography.Text type='secondary' size='small'>
+                  {monitorRefreshHint(t)}
+                </Typography.Text>
               </div>
             </div>
 
             <Typography.Text type='secondary' size='small'>
-              所有指向同一上游地址与凭据的模型分组配置会自动合并请求并共享 Redis
-              缓存，由后台定时任务统一预热，不随用户访问量放大上游请求频率。
+              所有指向同一外部地址与凭据的模型分组配置会自动合并请求并共享 Redis
+              缓存，由后台定时任务统一预热，不随用户访问量放大外部请求频率。
             </Typography.Text>
           </div>
         ) : (

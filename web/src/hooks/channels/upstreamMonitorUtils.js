@@ -20,6 +20,58 @@ For commercial licensing, please contact support@quantumnous.com
 export const MATRIX_PATH =
   '/api/v1/channel-monitor-v2/matrix?range=90m&group_by=platform_group&timezone=Asia%2FShanghai';
 
+export const monitorRefreshHint = (t) =>
+  t(
+    'Use a dedicated sub2api session, not your browser session. A refresh token alone is enough. The monitor renews and saves both tokens before expiry. Leave blank to keep the saved refresh token.',
+  );
+
+export const monitorRefreshSchedule = (record, t) => {
+  if (
+    !record?.enabled ||
+    !record.refresh_token_configured ||
+    !(record.refresh_at > 0)
+  )
+    return '';
+  const time = new Date(record.refresh_at * 1000);
+  if (!Number.isFinite(time.getTime())) return '';
+  return t('Scheduled token refresh: {{time}}', {
+    time: time.toLocaleString(),
+  });
+};
+
+export const monitorErrorMessage = (error, t) => {
+  const status = /^Upstream monitor HTTP (\d+)$/.exec(error);
+  if (status) {
+    return t('Upstream monitor HTTP {{status}}', { status: status[1] });
+  }
+  const refresh = /^Upstream monitor refresh HTTP (\d+)$/.exec(error);
+  if (refresh) {
+    return t('Upstream monitor refresh HTTP {{status}}', {
+      status: refresh[1],
+    });
+  }
+  const auth =
+    /^Upstream monitor authentication failed: ([A-Z_]+) \(HTTP (\d+)\)$/.exec(
+      error,
+    );
+  if (!auth) return t(error);
+  const reason = auth[1];
+  const message = {
+    REFRESH_TOKEN_INVALID: t(
+      'Refresh token invalid or already used. Sign in to a dedicated session again.',
+    ),
+    REFRESH_TOKEN_REUSED: t(
+      'Refresh token already used. Sign in to a dedicated session again.',
+    ),
+    REFRESH_TOKEN_EXPIRED: t('Refresh token expired. Sign in again.'),
+    TOKEN_REVOKED: t('Upstream session revoked. Sign in again.'),
+    SESSION_BINDING_MISMATCH: t(
+      'Upstream session binding failed. Check the IP and User-Agent with the provider.',
+    ),
+  }[reason];
+  return message ? `${message} (${reason}, HTTP ${auth[2]})` : error;
+};
+
 // Preserve a custom monitoring origin when replacing a schedule URL.
 export const matrixEndpoint = (endpoint) => {
   if (!endpoint?.trim() || endpoint.trim().startsWith('/')) return MATRIX_PATH;

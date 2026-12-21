@@ -250,6 +250,7 @@ type MarketplaceMonitorStatus struct {
 	ScheduledSources  int                             `json:"scheduled_sources"`
 	FailedSources     int                             `json:"failed_sources"`
 	SuccessRate       *float64                        `json:"success_rate,omitempty"`
+	CacheRate         *float64                        `json:"cache_rate,omitempty"`
 	AvgTtftMs         *float64                        `json:"avg_ttft_ms,omitempty"`
 	AvgLatencyMs      *float64                        `json:"avg_latency_ms,omitempty"`
 	AvgTps            *float64                        `json:"avg_tps,omitempty"`
@@ -303,15 +304,16 @@ func extractPreviewBuckets(buckets []upstreammonitor.Bucket) []MarketplaceMonito
 
 func (s *MarketplaceMonitorStatus) maybeUpdatePreview(item upstreammonitor.Item) {
 	observed := item.Metrics.HasRequests == nil || *item.Metrics.HasRequests
-	var rate, ttft, latency, tps *float64
+	var rate, cacheRate, ttft, latency, tps *float64
 	if observed {
 		rate = cloneFloatPtr(item.Metrics.SuccessRate)
+		cacheRate = cloneFloatPtr(item.Metrics.CacheRate)
 		ttft = firstLatencyFloat(item.Metrics.TTFT.AvgMS, item.Metrics.TTFT.P50MS)
 		latency = firstLatencyFloat(item.Metrics.Duration.AvgMS, item.Metrics.Duration.P50MS)
 		tps = cloneFloatPtr(item.Metrics.TPS)
 	}
 	buckets := extractPreviewBuckets(item.Buckets)
-	if rate == nil && ttft == nil && latency == nil && tps == nil && len(buckets) == 0 {
+	if rate == nil && cacheRate == nil && ttft == nil && latency == nil && tps == nil && len(buckets) == 0 {
 		return
 	}
 	severity := monitorSeverity(item.Status)
@@ -322,6 +324,7 @@ func (s *MarketplaceMonitorStatus) maybeUpdatePreview(item upstreammonitor.Item)
 		return
 	}
 	s.SuccessRate = rate
+	s.CacheRate = cacheRate
 	s.AvgTtftMs = ttft
 	s.AvgLatencyMs = latency
 	s.AvgTps = tps

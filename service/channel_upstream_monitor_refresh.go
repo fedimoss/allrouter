@@ -4,11 +4,14 @@ import (
 	"bytes"
 	"context"
 	"crypto/sha256"
+	"encoding/base64"
 	"errors"
 	"io"
+	"math"
 	"net/http"
 	"net/url"
 	"strings"
+	"time"
 
 	"github.com/QuantumNous/new-api/common"
 	"github.com/QuantumNous/new-api/dto"
@@ -27,180 +30,159 @@ var upstreamMonitorRefreshLocks = func() [64]chan struct{} {
 	return locks
 }()
 
-func fetchUpstreamMonitorWithRefresh(ctx context.Context, channel *model.Channel, client *http.Client, endpoint string, config upstreammonitor.Config) (upstreammonitor.Snapshot, upstreammonitor.Config, error) {
+// Mirror sub2api's two-minute lead, but never refresh before half the
+// lifetime of a short-lived access token has elapsed.
+func upstreamMonitorRefreshAt(issuedAt, lifetime int64) int64 {
+	return issuedAt + lifetime - min(120, lifetime/2)
+}
+
+func upstreamMonitorRefreshDue(config upstreammonitor.Config, now time.Time) bool {
 	if config.RefreshToken == "" {
-		snapshot, err := fetchUpstreamMonitor(ctx, client, endpoint, config)
-		return snapshot, config, err
+		return false
 	}
-	var snapshot upstreammonitor.Snapshot
-	var err error
-	if config.Authorization() != "" {
-		snapshot, err = fetchUpstreamMonitor(ctx, client, endpoint, config)
-		var httpError *upstreamMonitorHTTPError
-		if !errors.As(err, &httpError) || !httpError.canRefresh {
+	if config.Authorization() == "" {
+		return true
+	}
+	if config.RefreshAt > 0 {
+		return now.Unix() >= config.RefreshAt
+	}
+	// Manually entered and pre-upgrade Bearers have no expires_in yet.
+	// JWT timestamps are untrusted scheduling hints only. The upstream
+	// authenticates all requests; an opaque Bearer falls back to JSON 401.
+	scheme, token, ok := strings.Cut(config.Authorization(), " ")
+	if !ok || !strings.EqualFold(scheme, "Bearer") || !upstreammonitor.ValidSessionToken(token) {
+		return false
+	}
+	parts := strings.SplitN(token, ".", 4)
+	if len(parts) != 3 {
+		return false
+	}
+	payload, err := base64.RawURLEncoding.DecodeString(parts[1])
+	if err != nil {
+		return false
+	}
+	var claims struct {
+		IssuedAt  int64 `json:"iat"`
+		ExpiresAt int64 `json:"exp"`
+	}
+	if common.Unmarshal(payload, &claims) != nil || claims.ExpiresAt <= 0 {
+		return false
+	}
+	if claims.IssuedAt <= 0 || claims.IssuedAt >= claims.ExpiresAt {
+		return now.Unix() >= claims.ExpiresAt-120
+	}
+	return now.Unix() >= upstreamMonitorRefreshAt(claims.IssuedAt, claims.ExpiresAt-claims.IssuedAt)
+}
+
+func fetchUpstreamMonitorWithRefresh(ctx context.Context, target upstreamMonitorResolvedTarget, client *http.Client) (upstreammonitor.Snapshot, upstreammonitor.Config, error) {
+	config := target.config
+	if !upstreamMonitorRefreshDue(config, upstreamMonitorNow()) {
+		snapshot, err := fetchUpstreamMonitor(ctx, client, target.endpoint, config)
+		var httpErr *upstreamMonitorHTTPError
+		if config.RefreshToken == "" || !errors.As(err, &httpErr) || !httpErr.canRefresh {
 			return snapshot, config, err
 		}
 	}
 
-	updated, err := refreshUpstreamMonitorSession(ctx, channel, endpoint, config)
+	updated, err := refreshUpstreamMonitorSession(ctx, target, client)
 	if err != nil {
 		return upstreammonitor.Snapshot{}, config, err
 	}
-	// Never repeat refresh for a failed retry. New tokens are already saved even
-	// if this monitor read fails, so the next request can use the rotated pair.
-	snapshot, err = fetchUpstreamMonitor(ctx, client, endpoint, updated)
+	// Don't rotate again on a failed retry. The new pair is already saved.
+	snapshot, err := fetchUpstreamMonitor(ctx, client, target.endpoint, updated)
 	return snapshot, updated, err
 }
 
-func fetchModelGroupUpstreamMonitorWithRefresh(ctx context.Context, modelName, group string, client *http.Client, endpoint, proxy string, config upstreammonitor.Config) (upstreammonitor.Snapshot, upstreammonitor.Config, error) {
-	if config.RefreshToken == "" {
-		snapshot, err := fetchUpstreamMonitor(ctx, client, endpoint, config)
-		return snapshot, config, err
-	}
-	var snapshot upstreammonitor.Snapshot
-	var err error
-	if config.Authorization() != "" {
-		snapshot, err = fetchUpstreamMonitor(ctx, client, endpoint, config)
-		var httpError *upstreamMonitorHTTPError
-		if !errors.As(err, &httpError) || !httpError.canRefresh {
-			return snapshot, config, err
-		}
-	}
-
-	lockIdx := sha256.Sum256([]byte(modelName + "\x00" + group))
+func refreshUpstreamMonitorSession(ctx context.Context, target upstreamMonitorResolvedTarget, client *http.Client) (upstreammonitor.Config, error) {
+	expected := target.config
+	lockIdx := sha256.Sum256([]byte(expected.RefreshTokenOrigin + "\x00" + expected.RefreshToken))
 	lock := upstreamMonitorRefreshLocks[uint(lockIdx[0])%uint(len(upstreamMonitorRefreshLocks))]
-	select {
-	case lock <- struct{}{}:
-		defer func() { <-lock }()
-	case <-ctx.Done():
-		return upstreammonitor.Snapshot{}, config, errors.New("Unable to refresh upstream monitor authentication")
-	}
-
-	updatedRecord, err := model.RotateModelGroupUpstreamMonitorSession(ctx, modelName, group, config.RefreshSessionID, func(current upstreammonitor.ModelGroupConfig) (string, string, error) {
-		resolved, err := upstreammonitor.ResolveEndpoint("", current.Config.Endpoint)
-		if err != nil || resolved != endpoint || current.Proxy != proxy {
-			return "", "", model.ErrUpstreamMonitorSessionChanged
-		}
-		if err := current.Config.CheckHeadersOrigin(resolved); err != nil {
-			return "", "", err
-		}
-		preview := current.Config
-		preview.SetAccessToken("validation", current.Config.RefreshTokenOrigin)
-		if err := preview.Validate(); err != nil {
-			return "", "", err
-		}
-		oldCopy, currentCopy := config, current.Config
-		oldCopy.SetAccessToken("comparison", "")
-		currentCopy.SetAccessToken("comparison", "")
-		oldCopy.RefreshToken, currentCopy.RefreshToken = "", ""
-		oldBytes, _ := common.Marshal(oldCopy)
-		currentBytes, _ := common.Marshal(currentCopy)
-		if sha256.Sum256(oldBytes) != sha256.Sum256(currentBytes) {
-			return "", "", model.ErrUpstreamMonitorSessionChanged
-		}
-		if current.Config.RefreshToken != config.RefreshToken || current.Config.Authorization() != config.Authorization() {
-			return "", "", nil
-		}
-		refreshClient, err := NewProxyHttpClient(current.Proxy)
-		if err != nil {
-			return "", "", errors.New("Invalid channel proxy configuration")
-		}
-		return exchangeUpstreamMonitorToken(ctx, refreshClient, resolved, current.Config)
-	})
-	if err != nil {
-		return upstreammonitor.Snapshot{}, config, err
-	}
-	snapshot, err = fetchUpstreamMonitor(ctx, client, endpoint, updatedRecord.Config)
-	return snapshot, updatedRecord.Config, err
-}
-
-func refreshUpstreamMonitorSession(ctx context.Context, channel *model.Channel, endpoint string, expected upstreammonitor.Config) (upstreammonitor.Config, error) {
-	lock := upstreamMonitorRefreshLocks[uint(channel.Id)%uint(len(upstreamMonitorRefreshLocks))]
 	select {
 	case lock <- struct{}{}:
 		defer func() { <-lock }()
 	case <-ctx.Done():
 		return upstreammonitor.Config{}, errors.New("Unable to refresh upstream monitor authentication")
 	}
-	updated, err := model.RotateChannelUpstreamMonitorSession(ctx, channel.Id, expected.RefreshSessionID, func(currentChannel *model.Channel, current upstreammonitor.Config) (string, string, error) {
-		resolved, err := upstreammonitor.ResolveEndpoint(currentChannel.GetBaseURL(), current.Endpoint)
-		if err != nil || resolved != endpoint {
-			return "", "", model.ErrUpstreamMonitorSessionChanged
+	channelID := 0
+	if target.channel != nil {
+		channelID = target.channel.Id
+	}
+	return model.RotateUpstreamMonitorSession(ctx, channelID, target.modelName, target.group, expected, func(channel *model.Channel, proxy string, current upstreammonitor.Config) (upstreammonitor.SessionTokens, error) {
+		var empty upstreammonitor.SessionTokens
+		base := ""
+		if channel != nil {
+			base = channel.GetBaseURL()
+			var settings dto.ChannelSettings
+			if channel.Setting != nil && *channel.Setting != "" && common.UnmarshalJsonStr(*channel.Setting, &settings) != nil {
+				return empty, errors.New("Invalid channel proxy configuration")
+			}
+			proxy = settings.Proxy
+		}
+		resolved, err := upstreammonitor.ResolveEndpoint(base, current.Endpoint)
+		if err != nil || resolved != target.endpoint || proxy != target.proxy {
+			return empty, model.ErrUpstreamMonitorSessionChanged
 		}
 		if err := current.Validate(); err != nil {
-			return "", "", err
+			return empty, err
 		}
 		if err := current.CheckHeadersOrigin(resolved); err != nil {
-			return "", "", err
+			return empty, err
 		}
-		// Validate the future Authorization slot before consuming a one-time
-		// refresh token (for example, a full custom-header configuration).
-		preview := current
-		preview.SetAccessToken("validation", current.RefreshTokenOrigin)
-		if err := preview.Validate(); err != nil {
-			return "", "", err
-		}
-		// Edits to headers, proxy, grouping, or format invalidate the old request.
-		// A preceding refresh may only replace Authorization and refresh_token.
-		oldCopy, currentCopy := expected, current
-		oldCopy.SetAccessToken("comparison", "")
-		currentCopy.SetAccessToken("comparison", "")
-		oldCopy.RefreshToken, currentCopy.RefreshToken = "", ""
-		oldBytes, _ := common.Marshal(oldCopy)
-		currentBytes, _ := common.Marshal(currentCopy)
-		if sha256.Sum256(oldBytes) != sha256.Sum256(currentBytes) || !sameUpstreamMonitorProxy(channel, currentChannel) {
-			return "", "", model.ErrUpstreamMonitorSessionChanged
-		}
+		// Saving any edit changes RefreshSessionID. A different pair with the
+		// same version therefore means another worker already rotated it.
 		if current.RefreshToken != expected.RefreshToken || current.Authorization() != expected.Authorization() {
-			return "", "", nil // Another request already persisted the rotated pair.
-		}
-		var channelSettings dto.ChannelSettings
-		if currentChannel.Setting != nil && *currentChannel.Setting != "" && common.UnmarshalJsonStr(*currentChannel.Setting, &channelSettings) != nil {
-			return "", "", errors.New("Invalid channel proxy configuration")
-		}
-		client, err := NewProxyHttpClient(channelSettings.Proxy)
-		if err != nil {
-			return "", "", errors.New("Invalid channel proxy configuration")
+			return empty, nil
 		}
 		return exchangeUpstreamMonitorToken(ctx, client, resolved, current)
 	})
-	return updated, err
 }
 
-func sameUpstreamMonitorProxy(first, second *model.Channel) bool {
-	var a, b dto.ChannelSettings
-	if first.Setting != nil && *first.Setting != "" && common.UnmarshalJsonStr(*first.Setting, &a) != nil {
-		return false
+const upstreamMonitorMaxRefreshBody = 64 << 10
+
+// sub2api's JWT middleware uses a string code, while the refresh endpoint
+// returns a numeric code and a reason. Never forward arbitrary error bodies.
+func upstreamMonitorAuthReason(r io.Reader) string {
+	var payload struct {
+		Code   any    `json:"code"`
+		Reason string `json:"reason"`
 	}
-	if second.Setting != nil && *second.Setting != "" && common.UnmarshalJsonStr(*second.Setting, &b) != nil {
-		return false
+	if common.DecodeJson(io.LimitReader(r, upstreamMonitorMaxRefreshBody), &payload) != nil {
+		return ""
 	}
-	return a.Proxy == b.Proxy
+	if payload.Reason == "" {
+		payload.Reason, _ = payload.Code.(string)
+	}
+	switch payload.Reason {
+	case "REFRESH_TOKEN_INVALID", "REFRESH_TOKEN_REUSED", "REFRESH_TOKEN_EXPIRED", "TOKEN_REVOKED", "SESSION_BINDING_MISMATCH":
+		return payload.Reason
+	default:
+		return ""
+	}
 }
 
-func exchangeUpstreamMonitorToken(ctx context.Context, baseClient *http.Client, monitorEndpoint string, config upstreammonitor.Config) (string, string, error) {
-	failure := errors.New("Unable to refresh upstream monitor authentication; update the refresh token or sign in again")
+func exchangeUpstreamMonitorToken(ctx context.Context, baseClient *http.Client, monitorEndpoint string, config upstreammonitor.Config) (upstreammonitor.SessionTokens, error) {
+	var empty upstreammonitor.SessionTokens
 	endpoint, err := url.Parse(monitorEndpoint)
 	if err != nil {
-		return "", "", failure
+		return empty, errors.New("Invalid upstream monitor URL")
 	}
 	// Reuse only the origin. Monitor query parameters can contain secrets.
 	endpoint.Path, endpoint.RawPath, endpoint.RawQuery, endpoint.Fragment = "/api/v1/auth/refresh", "", "", ""
 	endpoint.ForceQuery = false
 	settings := *system_setting.GetFetchSetting()
 	if err := common.ValidateURLWithFetchSetting(endpoint.String(), settings.EnableSSRFProtection, settings.AllowPrivateIp, settings.DomainFilterMode, settings.IpFilterMode, settings.DomainList, settings.IpList, settings.AllowedPorts, settings.ApplyIPFilterForDomain); err != nil {
-		return "", "", errors.New("Upstream monitor URL is blocked by fetch settings")
+		return empty, errors.New("Upstream monitor URL is blocked by fetch settings")
 	}
 	if err := config.CheckHeadersOrigin(endpoint.String()); err != nil {
-		return "", "", err
+		return empty, err
 	}
 	body, err := common.Marshal(map[string]string{"refresh_token": config.RefreshToken})
 	if err != nil {
-		return "", "", failure
+		return empty, errors.New("Invalid upstream monitor refresh token")
 	}
 	request, err := http.NewRequestWithContext(ctx, http.MethodPost, endpoint.String(), bytes.NewReader(body))
 	if err != nil {
-		return "", "", failure
+		return empty, errors.New("Invalid upstream monitor URL")
 	}
 	// Carry browser/session headers such as Cookie and User-Agent, but never an
 	// expired Authorization or monitor-specific content length/type/encoding.
@@ -214,17 +196,29 @@ func exchangeUpstreamMonitorToken(ctx context.Context, baseClient *http.Client, 
 	request.Header.Set("Content-Type", "application/json")
 	request.Header.Set("Accept", "application/json")
 	client := &http.Client{Transport: baseClient.Transport, Timeout: upstreamMonitorRequestTimeout, CheckRedirect: func(_ *http.Request, _ []*http.Request) error { return http.ErrUseLastResponse }}
+	startedAt := upstreamMonitorNow().Unix()
 	response, err := client.Do(request)
 	if err != nil {
-		return "", "", failure
+		return empty, errors.New("Unable to reach the upstream monitor refresh endpoint")
 	}
 	defer response.Body.Close()
 	if response.StatusCode != http.StatusOK {
-		return "", "", failure
+		httpErr := &upstreamMonitorHTTPError{status: response.StatusCode, refresh: true}
+		switch response.StatusCode {
+		case http.StatusBadRequest, http.StatusUnauthorized, http.StatusForbidden:
+			httpErr.reason = upstreamMonitorAuthReason(response.Body)
+		case http.StatusTooManyRequests, http.StatusServiceUnavailable:
+			httpErr.retryAfter = parseRetryAfter(response.Header.Get("Retry-After"), upstreamMonitorNow())
+		}
+		return empty, httpErr
 	}
-	responseBody, err := io.ReadAll(io.LimitReader(response.Body, (64<<10)+1))
-	if err != nil || len(responseBody) > 64<<10 {
-		return "", "", failure
+	responseBody, err := io.ReadAll(io.LimitReader(response.Body, upstreamMonitorMaxRefreshBody+1))
+	if err != nil {
+		return empty, errors.New("Unable to read upstream monitor refresh response")
+	}
+	invalid := errors.New("Invalid upstream monitor refresh response")
+	if len(responseBody) > upstreamMonitorMaxRefreshBody {
+		return empty, invalid
 	}
 	var payload struct {
 		Code *int `json:"code"`
@@ -235,10 +229,20 @@ func exchangeUpstreamMonitorToken(ctx context.Context, baseClient *http.Client, 
 			TokenType    string `json:"token_type"`
 		} `json:"data"`
 	}
-	if common.Unmarshal(responseBody, &payload) != nil || payload.Code == nil || *payload.Code != 0 ||
-		!upstreammonitor.ValidSessionToken(payload.Data.AccessToken) || !upstreammonitor.ValidSessionToken(payload.Data.RefreshToken) ||
-		payload.Data.ExpiresIn <= 0 || !strings.EqualFold(payload.Data.TokenType, "Bearer") {
-		return "", "", failure
+	if common.Unmarshal(responseBody, &payload) != nil || payload.Code == nil || *payload.Code != 0 {
+		if reason := upstreamMonitorAuthReason(bytes.NewReader(responseBody)); reason != "" {
+			return empty, &upstreamMonitorHTTPError{status: response.StatusCode, refresh: true, reason: reason}
+		}
+		return empty, invalid
 	}
-	return payload.Data.AccessToken, payload.Data.RefreshToken, nil
+	data := payload.Data
+	if !upstreammonitor.ValidSessionToken(data.AccessToken) || !upstreammonitor.ValidSessionToken(data.RefreshToken) ||
+		data.ExpiresIn <= 0 || data.ExpiresIn > math.MaxInt64-startedAt || !strings.EqualFold(data.TokenType, "Bearer") {
+		return empty, invalid
+	}
+	return upstreammonitor.SessionTokens{
+		AccessToken:  data.AccessToken,
+		RefreshToken: data.RefreshToken,
+		RefreshAt:    upstreamMonitorRefreshAt(startedAt, data.ExpiresIn),
+	}, nil
 }

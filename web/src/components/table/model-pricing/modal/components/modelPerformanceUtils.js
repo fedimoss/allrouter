@@ -42,6 +42,50 @@ export const formatTps = (row) =>
     ? '—'
     : `${row.avg_tps.toFixed(1)} t/s`;
 
+export const highestTpsGroup = (groups) =>
+  (Array.isArray(groups) ? groups : []).reduce((best, row) => {
+    if (formatTps(row) === '—') return best;
+    return best === null || row.avg_tps > best.avg_tps ? row : best;
+  }, null);
+
+const hasMeasurement = (point, field) => {
+  if (performanceValue(point?.ts) === null) return false;
+  if (field === 'avg_ttft_ms' && point.has_ttft === false) return false;
+  const value = performanceValue(point[field]);
+  return value !== null && (field !== 'success_rate' || value <= 100);
+};
+
+// Align bar counts, not timestamps: groups can receive traffic at different
+// times. A group without observations must not hide the other histories.
+export const alignGroupSeries = (groups, limit = 48) => {
+  if (!Array.isArray(groups)) return [];
+
+  let count = limit;
+  const histories = groups.map(({ series }) => {
+    const points = new Map();
+    for (const point of Array.isArray(series) ? series : []) {
+      if (hasMeasurement(point, 'success_rate')) points.set(point.ts, point);
+    }
+    if (points.size > 0) count = Math.min(count, points.size);
+    return [...points.values()].sort((a, b) => a.ts - b.ts);
+  });
+
+  return groups.map((group, index) => ({
+    ...group,
+    series: count > 0 ? histories[index].slice(-count) : [],
+  }));
+};
+
+export const performanceThroughput = (row) => {
+  const tps = formatTps(row);
+  if (tps !== '—') return { metric: 'tps', value: tps };
+  const cacheRate = formatPerformanceRate(row?.cache_rate);
+  return {
+    metric: cacheRate !== '—' ? 'cache_rate' : 'tps',
+    value: cacheRate,
+  };
+};
+
 const asPercentage = (rate) =>
   performanceValue(rate) !== null && rate <= 1 ? rate * 100 : null;
 
@@ -88,12 +132,7 @@ export const performanceSeries = (groups, field) =>
   groups
     .flatMap((group) =>
       (Array.isArray(group.series) ? group.series : [])
-        .filter((point) => {
-          if (performanceValue(point.ts) === null) return false;
-          if (field === 'avg_ttft_ms' && point.has_ttft === false) return false;
-          const value = performanceValue(point[field]);
-          return value !== null && (field !== 'success_rate' || value <= 100);
-        })
+        .filter((point) => hasMeasurement(point, field))
         .map((point) => ({
           ts: point.ts,
           value: point[field],

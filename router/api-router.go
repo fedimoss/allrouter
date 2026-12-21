@@ -37,6 +37,8 @@ func SetApiRouter(router *gin.Engine) {
 		apiRouter.GET("/web_colors", controller.GetWebColors) // 获取网站主题色（无需登录）
 		apiRouter.GET("/pricing", middleware.TryUserAuth(), controller.GetPricing)
 		apiRouter.GET("/perf-metrics", middleware.TryUserAuth(), controller.GetPerfMetrics)
+		apiRouter.GET("/model-performance", middleware.TryUserAuth(), controller.GetModelPerformance)
+		apiRouter.GET("/model-performance/summary", middleware.TryUserAuth(), controller.GetModelPerformanceSummary)
 		apiRouter.GET("/perf-metrics/summary", middleware.TryUserAuth(), controller.GetPerfMetricsSummary)
 		apiRouter.GET("/upstream-monitor", middleware.TryUserAuth(), controller.GetMarketplaceUpstreamMonitor)
 		apiRouter.GET("/upstream-monitor/summary", middleware.TryUserAuth(), controller.GetMarketplaceUpstreamMonitorSummary)

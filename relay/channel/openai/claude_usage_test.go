@@ -77,3 +77,50 @@ func TestOpenAIHandlersConvertClaudeCacheUsage(t *testing.T) {
 		})
 	}
 }
+
+func TestOaiStreamHandlerIgnoresZeroPlaceholderUsageBeforeRealUsage(t *testing.T) {
+	recorder := httptest.NewRecorder()
+	ctx, _ := gin.CreateTestContext(recorder)
+	ctx.Request = httptest.NewRequest(http.MethodPost, "/v1/messages", nil)
+	info := &relaycommon.RelayInfo{
+		RelayFormat: types.RelayFormatClaude,
+		IsStream:    true,
+		DisablePing: true,
+		ChannelMeta: &relaycommon.ChannelMeta{
+			ChannelType:       constant.ChannelTypeOpenAI,
+			ApiType:           constant.APITypeOpenAI,
+			UpstreamModelName: "deepseek-chat",
+		},
+		ClaudeConvertInfo: &relaycommon.ClaudeConvertInfo{LastMessagesType: relaycommon.LastMessageTypeNone},
+	}
+	// Simulate an upstream that sends a zero-usage placeholder on the finish_reason
+	// chunk and only sends the real token counts on the final usage chunk.
+	body := "data: " + `{"id":"chatcmpl_test","model":"deepseek-chat","choices":[{"index":0,"delta":{"content":"OK"}}]}` + "\n\n" +
+		"data: " + `{"id":"chatcmpl_test","model":"deepseek-chat","choices":[{"index":0,"delta":{},"finish_reason":"stop"}],"usage":{"prompt_tokens":0,"completion_tokens":0,"total_tokens":0}}` + "\n\n" +
+		"data: " + `{"id":"chatcmpl_test","model":"deepseek-chat","choices":[],"usage":{"prompt_tokens":12345,"completion_tokens":67,"total_tokens":12412}}` + "\n\ndata: [DONE]\n\n"
+
+	resp := &http.Response{StatusCode: http.StatusOK, Body: io.NopCloser(strings.NewReader(body))}
+	settlement, relayErr := OaiStreamHandler(ctx, info, resp)
+	require.Nil(t, relayErr)
+	require.Equal(t, 12345, settlement.PromptTokens)
+	require.Equal(t, 67, settlement.CompletionTokens)
+
+	var deltaMsg dto.ClaudeResponse
+	deltaCount := 0
+	for _, line := range strings.Split(recorder.Body.String(), "\n") {
+		payload, ok := strings.CutPrefix(line, "data: ")
+		if !ok {
+			continue
+		}
+		var event dto.ClaudeResponse
+		require.NoError(t, common.Unmarshal([]byte(payload), &event))
+		if event.Type == "message_delta" {
+			deltaCount++
+			deltaMsg = event
+		}
+	}
+	require.Equal(t, 1, deltaCount)
+	require.NotNil(t, deltaMsg.Usage)
+	require.Equal(t, 12345, deltaMsg.Usage.InputTokens)
+	require.Equal(t, 67, deltaMsg.Usage.OutputTokens)
+}

@@ -33,11 +33,14 @@ import {
   Typography,
 } from '@douyinfe/semi-ui';
 import { Eye, Plus, RefreshCw, Search, Trash2, Edit3 } from 'lucide-react';
+import { useTranslation } from 'react-i18next';
 import { API, showError, showSuccess } from '../../../helpers';
+import { monitorRefreshSchedule } from '../../../hooks/channels/upstreamMonitorUtils';
+import '../../../i18n/upstream-monitor';
 import {
   formatCardLatency,
   formatCardRate,
-  formatCardTps,
+  formatCardThroughput,
   healthBarTone,
 } from '../model-pricing/view/card/cardChannelHealthUtils';
 import ChannelMonitorConfigModal from './ChannelMonitorConfigModal';
@@ -58,7 +61,18 @@ const ADAPTER_LABELS = {
   normalized: '标准化 JSON',
 };
 
-const renderPreviewCell = (record) => {
+const renderRefreshTag = (record, t) => {
+  if (!record.refresh_token_configured) return null;
+  const tag = (
+    <Tag size='small' color='amber'>
+      {t('Auto-renew')}
+    </Tag>
+  );
+  const schedule = monitorRefreshSchedule(record, t);
+  return schedule ? <Tooltip content={schedule}>{tag}</Tooltip> : tag;
+};
+
+const renderPreviewCell = (record, t) => {
   const preview = record.preview;
   if (!record.enabled) {
     return (
@@ -83,7 +97,11 @@ const renderPreviewCell = (record) => {
   const latencyText = formatCardLatency(
     preview.avg_latency_ms ?? preview.avg_ttft_ms,
   );
-  const tpsText = formatCardTps(preview.avg_tps);
+  const throughputText = formatCardThroughput(
+    preview.avg_tps,
+    typeof preview.cache_rate === 'number' ? preview.cache_rate * 100 : null,
+    t('Cache rate'),
+  );
   const bars = Array.isArray(preview.buckets) ? preview.buckets.slice(-16) : [];
 
   return (
@@ -98,9 +116,9 @@ const renderPreviewCell = (record) => {
             {latencyText}
           </span>
         )}
-        {tpsText && (
+        {throughputText && (
           <span className='font-mono text-[var(--semi-color-text-2)]'>
-            {tpsText}
+            {throughputText}
           </span>
         )}
       </div>
@@ -142,6 +160,7 @@ const renderPreviewCell = (record) => {
 };
 
 const ChannelMonitorManager = () => {
+  const { t } = useTranslation('upstreamMonitor');
   const [loading, setLoading] = useState(false);
   const [syncing, setSyncing] = useState(false);
   const [configs, setConfigs] = useState([]);
@@ -211,7 +230,7 @@ const ChannelMonitorManager = () => {
 
   const handleDeleteLegacy = (item) => {
     Modal.confirm({
-      title: `确认删除旧渠道 #${item.channel_id} (${item.channel_name || '未命名'}) 的上游监控配置？`,
+      title: `确认删除旧渠道 #${item.channel_id} (${item.channel_name || '未命名'}) 的外部监控配置？`,
       content: '删除后该渠道将不再通过旧版渠道级监控生效。',
       okType: 'danger',
       onOk: async () => {
@@ -242,7 +261,7 @@ const ChannelMonitorManager = () => {
         throw new Error(data?.message || '触发同步失败');
       }
       const syncedCount = data.data?.synced_endpoints ?? 0;
-      showSuccess(`同步完成，已刷新 ${syncedCount} 个唯一上游监控端点缓存`);
+      showSuccess(`同步完成，已刷新 ${syncedCount} 个唯一外部监控端点缓存`);
       await loadCatalog();
     } catch (err) {
       showError(err.response?.data?.message || err.message || '同步失败');
@@ -284,7 +303,7 @@ const ChannelMonitorManager = () => {
   const handleDelete = (record) => {
     Modal.confirm({
       title: `确认删除 ${record.model} / ${record.group} 的监控配置？`,
-      content: '删除后该模型分组不再展示此处配置的上游监控或手动指标。',
+      content: '删除后该模型分组不再展示此处配置的外部监控或手动指标。',
       okType: 'danger',
       onOk: async () => {
         try {
@@ -383,7 +402,7 @@ const ChannelMonitorManager = () => {
             size='small'
             color={record.mode === 'manual' ? 'purple' : 'cyan'}
           >
-            {record.mode === 'manual' ? '手动配置指标' : '上游接口拉取'}
+            {record.mode === 'manual' ? '手动配置指标' : '外部接口拉取'}
           </Tag>
           {record.mode === 'upstream' && (
             <div className='text-xs text-[var(--semi-color-text-2)]'>
@@ -406,7 +425,12 @@ const ChannelMonitorManager = () => {
             parts.push(`延迟 ${formatCardLatency(m.avg_latency_ms)}`);
           if (typeof m.avg_ttft_ms === 'number')
             parts.push(`TTFT ${formatCardLatency(m.avg_ttft_ms)}`);
-          if (typeof m.tps === 'number') parts.push(`${m.tps.toFixed(1)} t/s`);
+          const throughputText = formatCardThroughput(
+            m.tps,
+            typeof m.cache_rate === 'number' ? m.cache_rate * 100 : null,
+            t('Cache rate'),
+          );
+          if (throughputText) parts.push(throughputText);
           return (
             <Typography.Text size='small' type='secondary'>
               {parts.join(' · ') || '手动指标'}
@@ -422,12 +446,12 @@ const ChannelMonitorManager = () => {
             </Tooltip>
             <div className='flex flex-wrap gap-1 text-xs text-[var(--semi-color-text-2)]'>
               {record.upstream_model && (
-                <span>上游模型: {record.upstream_model}</span>
+                <span>外部模型: {record.upstream_model}</span>
               )}
               {(record.group_ids?.length > 0 ||
                 record.upstream_channels?.length > 0) && (
                 <span>
-                  上游分组:{' '}
+                  外部分组:{' '}
                   {[
                     ...(record.group_ids || []).map(String),
                     ...(record.upstream_channels || []),
@@ -439,11 +463,7 @@ const ChannelMonitorManager = () => {
                   已配认证头
                 </Tag>
               )}
-              {record.refresh_token_configured && (
-                <Tag size='small' color='amber'>
-                  自动续期
-                </Tag>
-              )}
+              {renderRefreshTag(record, t)}
             </div>
           </div>
         );
@@ -452,7 +472,7 @@ const ChannelMonitorManager = () => {
     {
       title: '当前健康度（缓存）',
       key: 'preview',
-      render: (_, record) => renderPreviewCell(record),
+      render: (_, record) => renderPreviewCell(record, t),
     },
     {
       title: '启用',
@@ -543,7 +563,7 @@ const ChannelMonitorManager = () => {
           <div className='flex flex-wrap items-center justify-between gap-2'>
             <div className='text-sm font-semibold'>
               检测到 {legacyMonitors.length}{' '}
-              条旧版「渠道级」上游监控配置（仍在模型广场兜底生效）
+              条旧版「渠道级」外部监控配置（仍在模型广场兜底生效）
             </div>
             <Typography.Text type='secondary' size='small'>
               点击「一键迁移」可保留原地址、认证请求头、刷新令牌与模型映射，转为下方模型分组监控统一管理
@@ -573,16 +593,12 @@ const ChannelMonitorManager = () => {
                           已配认证头
                         </Tag>
                       )}
-                      {item.refresh_token_configured && (
-                        <Tag size='small' color='amber'>
-                          自动续期
-                        </Tag>
-                      )}
+                      {renderRefreshTag(item, t)}
                     </div>
                     <div className='truncate font-mono text-xs text-[var(--semi-color-text-2)]'>
                       {item.endpoint || '—'}
                       {item.group_ids?.length > 0
-                        ? ` · 上游分组 ID: ${item.group_ids.join(', ')}`
+                        ? ` · 外部分组 ID: ${item.group_ids.join(', ')}`
                         : ''}
                     </div>
                     {pairs.length > 0 && (
@@ -636,7 +652,7 @@ const ChannelMonitorManager = () => {
             value={keyword}
             onChange={setKeyword}
             showClear
-            placeholder='搜索模型、分组或上游地址'
+            placeholder='搜索模型、分组或外部地址'
           />
           <Select
             style={{ width: 140 }}
@@ -653,7 +669,7 @@ const ChannelMonitorManager = () => {
             onChange={setFilterMode}
             optionList={[
               { value: 'all', label: '全部模式' },
-              { value: 'upstream', label: '上游接口拉取' },
+              { value: 'upstream', label: '外部接口拉取' },
               { value: 'manual', label: '手动配置指标' },
               { value: 'disabled', label: '已禁用' },
             ]}
@@ -744,7 +760,9 @@ const ChannelMonitorManager = () => {
         }}
         onSavedAndPreview={(saved) => {
           setModalVisible(false);
-          void loadCatalog();
+          if (!saved?.enabled || !saved.refresh_token_configured) {
+            void loadCatalog();
+          }
           if (saved?.enabled) {
             setPreviewRecord(saved);
           }
@@ -753,7 +771,11 @@ const ChannelMonitorManager = () => {
 
       <ChannelMonitorPreviewModal
         record={previewRecord}
-        onCancel={() => setPreviewRecord(null)}
+        onCancel={() => {
+          setPreviewRecord(null);
+          // The preview can rotate credentials after the save response.
+          if (previewRecord?.refresh_token_configured) void loadCatalog();
+        }}
       />
     </div>
   );

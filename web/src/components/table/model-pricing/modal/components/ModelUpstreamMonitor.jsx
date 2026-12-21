@@ -154,7 +154,7 @@ const ModelUpstreamMonitor = ({ sources }) => {
   const active = rows[selectedIndex];
 
   return (
-    <section className='space-y-3' data-testid='model-upstream-monitor'>
+    <section className='space-y-3' data-testid='model-performance-data'>
       {source && (
         <>
           <PerformanceDashboard
@@ -167,7 +167,7 @@ const ModelUpstreamMonitor = ({ sources }) => {
             selector={
               metrics.length > 1 && (
                 <Select
-                  aria-label={t('Monitoring source')}
+                  aria-label={t('Performance group')}
                   size='small'
                   value={selectedIndex}
                   onChange={setSelected}

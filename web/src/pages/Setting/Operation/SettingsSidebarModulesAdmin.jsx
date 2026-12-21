@@ -346,7 +346,7 @@ export default function SettingsSidebarModulesAdmin(props) {
         {
           key: 'channelMonitor',
           title: t('渠道监控'),
-          description: t('按模型分组配置上游监控、手动健康指标与系统监控设置'),
+          description: t('按模型分组配置渠道监控、手动健康指标与系统监控设置'),
         },
         {
           key: 'douyinCard',

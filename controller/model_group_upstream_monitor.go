@@ -19,6 +19,7 @@ type modelGroupMonitorCachedPreview struct {
 	AvgTtftMs    *float64                                `json:"avg_ttft_ms,omitempty"`
 	AvgLatencyMs *float64                                `json:"avg_latency_ms,omitempty"`
 	AvgTps       *float64                                `json:"avg_tps,omitempty"`
+	CacheRate    *float64                                `json:"cache_rate,omitempty"`
 	Buckets      []service.MarketplaceMonitorBucketPoint `json:"buckets,omitempty"`
 	FetchedAt    int64                                   `json:"fetched_at,omitempty"`
 	Cached       bool                                    `json:"cached"`
@@ -38,6 +39,7 @@ type modelGroupMonitorView struct {
 	UpstreamChannels       []string                        `json:"upstream_channels,omitempty"`
 	HeadersConfigured      bool                            `json:"headers_configured"`
 	RefreshTokenConfigured bool                            `json:"refresh_token_configured"`
+	RefreshAt              int64                           `json:"refresh_at,omitempty"`
 	Manual                 *upstreammonitor.ManualMetrics  `json:"manual,omitempty"`
 	UpdatedAt              int64                           `json:"updated_at,omitempty"`
 	Preview                *modelGroupMonitorCachedPreview `json:"preview,omitempty"`
@@ -57,6 +59,7 @@ func buildModelGroupMonitorView(cfg upstreammonitor.ModelGroupConfig, snap *upst
 		UpstreamChannels:       cfg.UpstreamChannels,
 		HeadersConfigured:      len(cfg.Config.Headers) > 0,
 		RefreshTokenConfigured: cfg.Config.RefreshToken != "",
+		RefreshAt:              cfg.Config.RefreshAt,
 		Manual:                 cfg.Manual,
 		UpdatedAt:              cfg.UpdatedAt,
 	}
@@ -79,6 +82,7 @@ func buildModelGroupMonitorView(cfg upstreammonitor.ModelGroupConfig, snap *upst
 			AvgTtftMs:    status.AvgTtftMs,
 			AvgLatencyMs: status.AvgLatencyMs,
 			AvgTps:       status.AvgTps,
+			CacheRate:    status.CacheRate,
 			Buckets:      status.Buckets,
 			FetchedAt:    snap.FetchedAt,
 			Cached:       snap.Cached,
@@ -98,6 +102,7 @@ type legacyChannelMonitorView struct {
 	GroupIDs               []int               `json:"group_ids"`
 	HeadersConfigured      bool                `json:"headers_configured"`
 	RefreshTokenConfigured bool                `json:"refresh_token_configured"`
+	RefreshAt              int64               `json:"refresh_at,omitempty"`
 	ModelGroups            map[string][]string `json:"model_groups"`
 }
 
@@ -161,6 +166,7 @@ func GetChannelMonitorCatalog(c *gin.Context) {
 			GroupIDs:               groupIDs,
 			HeadersConfigured:      len(item.Config.Headers) > 0,
 			RefreshTokenConfigured: item.Config.RefreshToken != "",
+			RefreshAt:              item.Config.RefreshAt,
 			ModelGroups:            item.ModelGroups,
 		})
 	}

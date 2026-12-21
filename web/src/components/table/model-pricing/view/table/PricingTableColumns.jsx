@@ -30,7 +30,6 @@ import {
 } from '../../../../../helpers';
 import { renderLimitedItems, renderDescription } from '../../../../common/ui/RenderUtils';
 import ChannelStatusBadge from '../../ChannelStatusBadge';
-import UpstreamMonitorStatusBadge from '../../UpstreamMonitorStatusBadge';
 import SubscriptionPriceLines from '../SubscriptionPriceLines';
 
 function renderQuotaType(type, t, record = {}) {
@@ -130,10 +129,6 @@ export const getPricingTableColumns = ({
         <div className='flex items-center gap-2 flex-wrap'>
           {renderModelTag(text, { onClick: () => copyText(text) })}
           <ChannelStatusBadge statuses={record.channel_statuses} selectedGroup={selectedGroupStatus} />
-          <UpstreamMonitorStatusBadge
-            statuses={record.upstream_monitor_statuses}
-            selectedGroup={selectedGroupStatus}
-          />
         </div>
       ),
       onFilter: (value, record) => record.model_name.toLowerCase().includes(value.toLowerCase()),

@@ -43,14 +43,12 @@ func handleClaudeFormat(c *gin.Context, data string, info *relaycommon.RelayInfo
 		return err
 	}
 
-	// DeepSeek usage 可晚于 finish_reason 到达，因此未确认最终帧前暂缓结束消息。
-	if deferFinish {
-		if !service.ValidUsage(streamResponse.Usage) {
-			streamResponse.Usage = nil // 不让空用量覆盖前一帧保存的有效计数。
-		} else {
-			// 归一化当前 usage 后保存，使后续流帧与最终结算复用同一计数。
-			applyUsagePostProcessing(info, streamResponse.Usage, common.StringToByteSlice(data))
-		}
+	// 不让空或全零占位 usage 触发提前结束（导致丢弃后续真实 usage 帧）或覆盖已保存的有效计数。
+	if !service.ValidUsage(streamResponse.Usage) {
+		streamResponse.Usage = nil
+	} else {
+		// 归一化当前 usage 后保存，使后续流帧与最终结算复用同一计数。
+		applyUsagePostProcessing(info, streamResponse.Usage, common.StringToByteSlice(data))
 	}
 	if streamResponse.Usage != nil {
 		info.ClaudeConvertInfo.Usage = streamResponse.Usage

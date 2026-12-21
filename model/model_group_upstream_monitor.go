@@ -46,9 +46,11 @@ func parseModelGroupUpstreamMonitorOptionKey(key string) (string, string, bool) 
 	return modelName, group, true
 }
 
-func lockModelGroupMonitorOption(tx *gorm.DB, key string) (Option, bool, error) {
+func lockUpstreamMonitorOption(tx *gorm.DB, key string) (Option, bool, error) {
 	if tx.Dialector.Name() == "sqlite" {
-		_ = tx.Model(&Option{}).Where(&Option{Key: key}).UpdateColumn("key", key).Error
+		if err := tx.Model(&Option{}).Where(&Option{Key: key}).UpdateColumn("key", key).Error; err != nil {
+			return Option{}, false, err
+		}
 	}
 	var option Option
 	err := tx.Clauses(clause.Locking{Strength: "UPDATE"}).Where(&Option{Key: key}).First(&option).Error
@@ -135,7 +137,7 @@ func SaveModelGroupUpstreamMonitorConfig(cfg upstreammonitor.ModelGroupConfig, k
 	key := modelGroupUpstreamMonitorOptionKey(cfg.Model, cfg.Group)
 	var saved upstreammonitor.ModelGroupConfig
 	err := upstreamMonitorSecretDB(DB).Transaction(func(tx *gorm.DB) error {
-		option, found, err := lockModelGroupMonitorOption(tx, key)
+		option, found, err := lockUpstreamMonitorOption(tx, key)
 		if err != nil {
 			return err
 		}
@@ -148,21 +150,8 @@ func SaveModelGroupUpstreamMonitorConfig(cfg upstreammonitor.ModelGroupConfig, k
 		}
 
 		replaceRefresh := cfg.Config.RefreshToken != ""
-		if clearRefreshToken && replaceRefresh {
-			return errors.New("Invalid upstream monitor configuration")
-		}
-		cfg.Config.RefreshTokenOrigin = stored.Config.RefreshTokenOrigin
-		cfg.Config.RefreshSessionID = stored.Config.RefreshSessionID
-		if clearRefreshToken {
-			cfg.Config.RefreshToken, cfg.Config.RefreshTokenOrigin, cfg.Config.RefreshSessionID = "", "", ""
-		} else if !replaceRefresh {
-			cfg.Config.RefreshToken = stored.Config.RefreshToken
-		}
-		if keepHeaders {
-			cfg.Config.Headers = stored.Config.Headers
-			cfg.Config.HeadersOrigin = stored.Config.HeadersOrigin
-		} else {
-			cfg.Config.HeadersOrigin = ""
+		if err := mergeMonitorCredentials(&cfg.Config, stored.Config, keepHeaders, clearRefreshToken); err != nil {
+			return err
 		}
 
 		if cfg.Mode == "upstream" && (len(cfg.Config.Headers) > 0 || cfg.Config.RefreshToken != "") && (cfg.Enabled || !keepHeaders || replaceRefresh) {
@@ -183,9 +172,6 @@ func SaveModelGroupUpstreamMonitorConfig(cfg upstreammonitor.ModelGroupConfig, k
 			if err := cfg.Config.CheckHeadersOrigin(endpoint); err != nil {
 				return err
 			}
-		}
-		if cfg.Config.RefreshToken != "" {
-			cfg.Config.RefreshSessionID = common.GetUUID()
 		}
 		nowUnix := time.Now().Unix()
 		cfg.UpdatedAt = nowUnix
@@ -219,52 +205,6 @@ func DeleteModelGroupUpstreamMonitorConfig(modelName, group string) error {
 	}
 	key := modelGroupUpstreamMonitorOptionKey(modelName, group)
 	return upstreamMonitorSecretDB(DB).Where(&Option{Key: key}).Delete(&Option{}).Error
-}
-
-func RotateModelGroupUpstreamMonitorSession(ctx context.Context, modelName, group, sessionID string, exchange func(upstreammonitor.ModelGroupConfig) (string, string, error)) (upstreammonitor.ModelGroupConfig, error) {
-	key := modelGroupUpstreamMonitorOptionKey(modelName, group)
-	var result upstreammonitor.ModelGroupConfig
-	err := upstreamMonitorSecretDB(DB).WithContext(ctx).Transaction(func(tx *gorm.DB) error {
-		option, found, err := lockModelGroupMonitorOption(tx, key)
-		if err != nil || !found {
-			return ErrUpstreamMonitorSessionChanged
-		}
-		var current upstreammonitor.ModelGroupConfig
-		if common.UnmarshalJsonStr(option.Value, &current) != nil {
-			return errors.New("Invalid stored upstream monitor configuration")
-		}
-		current.Normalize()
-		if !current.Enabled || current.Mode != "upstream" || current.Config.RefreshToken == "" || sessionID == "" || current.Config.RefreshSessionID != sessionID {
-			return ErrUpstreamMonitorSessionChanged
-		}
-		access, refresh, err := exchange(current)
-		if err != nil {
-			return err
-		}
-		if access == "" && refresh == "" {
-			result = current
-			return nil
-		}
-		if !upstreammonitor.ValidSessionToken(access) || !upstreammonitor.ValidSessionToken(refresh) {
-			return errors.New("Invalid upstream monitor refresh response")
-		}
-		current.Config.SetAccessToken(access, current.Config.RefreshTokenOrigin)
-		current.Config.RefreshToken = refresh
-		if err := current.Validate(); err != nil {
-			return err
-		}
-		encoded, err := common.Marshal(current)
-		if err != nil {
-			return err
-		}
-		update := tx.Model(&Option{}).Where(&Option{Key: key}).UpdateColumn("value", string(encoded))
-		if update.Error != nil || update.RowsAffected != 1 {
-			return errors.New("Unable to save refreshed upstream monitor authentication")
-		}
-		result = current
-		return nil
-	})
-	return result, err
 }
 
 // ListAvailableModelGroups returns all (model -> sorted visible groups) pairs

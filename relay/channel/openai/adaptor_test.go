@@ -65,6 +65,28 @@ func TestConvertOpenAIRequestStreamOptionsIsolation(t *testing.T) {
 		require.NoError(t, err)
 		require.Nil(t, request.StreamOptions)
 	})
+
+	t.Run("stream-options-capable channel keeps include_usage on Claude stream", func(t *testing.T) {
+		request := &dto.ClaudeRequest{
+			Model:  "deepseek-chat",
+			Stream: &stream,
+		}
+		info := &relaycommon.RelayInfo{
+			RelayFormat: types.RelayFormatClaude,
+			IsStream:    true,
+			ChannelMeta: &relaycommon.ChannelMeta{
+				ChannelType:          constant.ChannelTypeVolcEngine,
+				UpstreamModelName:    "deepseek-chat",
+				SupportStreamOptions: true,
+			},
+		}
+
+		converted, err := (&Adaptor{}).ConvertClaudeRequest(nil, info, request)
+		require.NoError(t, err)
+		chatReq := converted.(*dto.GeneralOpenAIRequest)
+		require.NotNil(t, chatReq.StreamOptions)
+		require.True(t, chatReq.StreamOptions.IncludeUsage)
+	})
 }
 
 func TestConvertOpenAIRequestSamplingParameterErrors(t *testing.T) {

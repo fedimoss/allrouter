@@ -239,49 +239,26 @@ export const useModelPricingData = () => {
     setModels(models);
   };
 
-  // Use one abort signal per refresh for both requests. A replaced or
-  // unmounted page must never start a second fetch or apply stale results.
-  const loadUpstreamMonitorSummary = async (signal) => {
+  // Performance is optional and selected on the server for the default group.
+  // Share the pricing refresh signal so stale pages cannot apply late results.
+  const loadPerformanceSummary = async (signal) => {
     try {
-      const { data } = await API.get('/api/upstream-monitor/summary', {
-        signal,
-        skipErrorHandler: true,
-        disableDuplicate: true,
-      });
-      const statuses = data?.data?.models;
-      if (signal.aborted || !data?.success || !statuses) return;
-      setModels((current) =>
-        current.map((model) => ({
-          ...model,
-          upstream_monitor_statuses: statuses[model.model_name],
-        })),
-      );
-    } catch {
-      // Monitoring is optional. Leave pricing and local routing intact.
-    }
-  };
-
-  const loadLocalPerfSummary = async (signal) => {
-    try {
-      const { data } = await API.get('/api/perf-metrics/summary', {
+      const { data } = await API.get('/api/model-performance/summary', {
         params: { group: 'default', hours: 24, include_series: 1 },
         signal,
         skipErrorHandler: true,
         disableDuplicate: true,
       });
       const summaries = data?.data?.models;
-      if (signal.aborted || !data?.success || !Array.isArray(summaries)) return;
-      const byModel = new Map(
-        summaries.map((item) => [item.model_name, item]),
-      );
+      if (signal.aborted || !data?.success || !summaries) return;
       setModels((current) =>
         current.map((model) => ({
           ...model,
-          local_perf_default: byModel.get(model.model_name) || null,
+          performance_default: summaries[model.model_name] || null,
         })),
       );
     } catch {
-      // Passive performance summary is optional; leave pricing intact.
+      // Keep pricing available when optional performance data cannot be loaded.
     }
   };
 
@@ -341,12 +318,10 @@ export const useModelPricingData = () => {
               }
             : { mode: 'hot', criteria: [], weights: {} },
         );
-        // 上游监控是模型广场的可选扩展。先展示价格与渠道数据，再异步
-        // 填充监控徽标，避免慢的上游接口阻塞首屏。
+        // Show pricing first, then load the selected performance preview.
         setModelsFormat(data, group_ratio, vendorMap, channel_status);
         setLoading(false);
-        void loadUpstreamMonitorSummary(abort.signal);
-        void loadLocalPerfSummary(abort.signal);
+        void loadPerformanceSummary(abort.signal);
       } else {
         showError(message);
         setLoading(false);

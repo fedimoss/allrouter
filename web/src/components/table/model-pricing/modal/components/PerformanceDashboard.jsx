@@ -22,11 +22,13 @@ import { Tooltip } from '@douyinfe/semi-ui';
 import { VChart } from '@visactor/react-vchart';
 import { AlertTriangle, HeartPulse, Timer, Zap } from 'lucide-react';
 import {
+  alignGroupSeries,
   degradedPerformanceBuckets,
   formatPerformanceLatency,
   formatPerformanceRate,
-  formatTps,
+  highestTpsGroup,
   performanceChartSeries,
+  performanceThroughput,
   performanceValue,
   unhealthyUpstreamBuckets,
 } from './modelPerformanceUtils';
@@ -75,25 +77,21 @@ const MetricCard = ({ icon: Icon, label, value, color, hint }) => (
 const RateHistory = ({ row }) => (
   <div className='flex items-center gap-2'>
     {row.series?.length > 0 && (
-      <div className='flex gap-px items-end w-20 sm:w-24 h-3'>
-        {row.series.slice(-48).map((point, index) => {
-          const rate = performanceValue(point.success_rate);
-          return (
-            <Tooltip
-              key={index}
-              content={`${new Date(point.ts * 1000).toLocaleString()} · ${formatPerformanceRate(rate)}`}
-            >
-              <span
-                className='flex-1 max-w-2 rounded-sm'
-                style={{
-                  background:
-                    rate == null ? 'var(--semi-color-fill-2)' : rateColor(rate),
-                  height: rate == null ? 3 : 4 + 8 * Math.pow(rate / 100, 5),
-                }}
-              />
-            </Tooltip>
-          );
-        })}
+      <div className='flex shrink-0 gap-px items-end w-20 sm:w-24 h-3'>
+        {row.series.map(({ ts, success_rate: rate }) => (
+          <Tooltip
+            key={ts}
+            content={`${new Date(ts * 1000).toLocaleString()} · ${formatPerformanceRate(rate)}`}
+          >
+            <span
+              className='flex-1 max-w-2 rounded-sm'
+              style={{
+                background: rateColor(rate),
+                height: 4 + 8 * Math.pow(rate / 100, 5),
+              }}
+            />
+          </Tooltip>
+        ))}
       </div>
     )}
     <span style={{ color: rateColor(row.success_rate) }}>
@@ -103,6 +101,11 @@ const RateHistory = ({ row }) => (
 );
 
 const PerformanceTable = ({ groups, selected, upstream, t }) => {
+  const throughputs = groups.map(performanceThroughput);
+  const hasTps = throughputs.some((value) => value.metric === 'tps');
+  const hasCacheRate = throughputs.some(
+    (value) => value.metric === 'cache_rate',
+  );
   const columns = [
     {
       title: t('Group'),
@@ -112,12 +115,12 @@ const PerformanceTable = ({ groups, selected, upstream, t }) => {
         </span>
       ),
     },
-    upstream
-      ? {
-          title: t('Cache rate'),
-          render: (row) => formatPerformanceRate(row.cache_rate),
-        }
-      : { title: 'TPS', render: formatTps },
+    {
+      title: [hasTps && 'TPS', hasCacheRate && t('Cache rate')]
+        .filter(Boolean)
+        .join(' / '),
+      render: (row) => performanceThroughput(row).value,
+    },
     {
       title: t('Average TTFT'),
       render: (row) =>
@@ -320,6 +323,10 @@ const PerformanceDashboard = ({
     ? unhealthyUpstreamBuckets(summary)
     : degradedPerformanceBuckets(chartGroups);
   const windowLabel = minutes ? t('{{minutes}} min', { minutes }) : '';
+  const tableGroups = alignGroupSeries(groups);
+  const throughput = performanceThroughput(
+    upstream ? summary : highestTpsGroup(groups),
+  );
   const degradedText = upstream
     ? t('Upstream warnings or critical periods: {{count}}', { count: degraded })
     : t('Degraded group time buckets: {{count}}', { count: degraded });
@@ -327,33 +334,21 @@ const PerformanceDashboard = ({
     <div className='space-y-5'>
       {selector && (
         <div className='flex flex-wrap items-center justify-end gap-2 text-xs text-[var(--semi-color-text-2)]'>
-          <span className='shrink-0'>
-            {upstream ? t('Monitoring source') : t('Performance group')}
-          </span>
+          <span className='shrink-0'>{t('Performance group')}</span>
           {selector}
         </div>
       )}
       <div className='grid grid-cols-3 gap-2' data-testid='performance-summary'>
-        {upstream ? (
-          <MetricCard
-            icon={Timer}
-            label={
-              <>
-                <span className='sm:hidden'>TTFT</span>
-                <span className='hidden sm:inline'>{t('Average TTFT')}</span>
-              </>
-            }
-            value={formatPerformanceLatency(summary.avg_ttft_ms)}
-            hint={windowLabel}
-          />
-        ) : (
-          <MetricCard
-            icon={Zap}
-            label='TPS'
-            value={formatTps(summary)}
-            hint={t('Output tokens per second')}
-          />
-        )}
+        <MetricCard
+          icon={Zap}
+          label={throughput.metric === 'tps' ? 'TPS' : t('Cache rate')}
+          value={throughput.value}
+          hint={
+            throughput.metric === 'tps'
+              ? t('Output tokens per second')
+              : windowLabel
+          }
+        />
         <MetricCard
           icon={Timer}
           label={t('Average latency')}
@@ -382,8 +377,8 @@ const PerformanceDashboard = ({
           }
         />
         <PerformanceTable
-          groups={groups}
-          selected={summary}
+          groups={tableGroups}
+          selected={tableGroups[groups.indexOf(summary)] || summary}
           upstream={upstream}
           t={t}
         />

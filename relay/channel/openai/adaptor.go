@@ -91,7 +91,7 @@ func (a *Adaptor) ConvertClaudeRequest(c *gin.Context, info *relaycommon.RelayIn
 	//		println(fmt.Sprintf("failed to save request body to file: %v", err))
 	//	}
 	//}
-	if info.SupportStreamOptions && info.IsStream {
+	if (info.SupportStreamOptions || usesDeepSeekMessagesChat(info)) && info.IsStream {
 		aiRequest.StreamOptions = &dto.StreamOptions{
 			IncludeUsage: true,
 		}
@@ -280,15 +280,18 @@ func (a *Adaptor) ConvertOpenAIRequest(c *gin.Context, info *relaycommon.RelayIn
 	}
 	if info.ChannelType != constant.ChannelTypeOpenAI && info.ChannelType != constant.ChannelTypeAzure &&
 		!(info.ChannelType == constant.ChannelTypeTencent && info.ApiKey != "" && !strings.Contains(info.ApiKey, "|")) {
-		// responses→chat 兼容渠道：流式时强制注入 stream_options.include_usage，
-		// 否则 OpenAI 兼容上游默认不在 SSE 末尾返回 usage，导致 token/成本/缓存全部漏记。
-		// 对齐 cc-switch inject_openai_stream_include_usage；其他渠道仍清空 StreamOptions。
-		if info.ChannelType == constant.ChannelTypeResponsesChat && lo.FromPtrOr(request.Stream, false) {
+		// responses→chat 与 DeepSeek Messages→Chat 流式请求强制注入 stream_options.include_usage，
+		// 否则 OpenAI 兼容上游默认不在 SSE 末尾返回 usage，导致客户端上下文估算和计费/缓存漏记。
+		// 对显式支持流式选项的渠道（如 VolcEngine、SiliconFlow、DeepSeek、Ali）保留 StreamOptions；
+		// 其他不支持流式选项的渠道仍清空 StreamOptions。
+		if (info.ChannelType == constant.ChannelTypeResponsesChat || usesDeepSeekMessagesChat(info)) && lo.FromPtrOr(request.Stream, false) {
 			if request.StreamOptions == nil {
 				request.StreamOptions = &dto.StreamOptions{IncludeUsage: true}
 			} else {
 				request.StreamOptions.IncludeUsage = true
 			}
+		} else if info.SupportStreamOptions && lo.FromPtrOr(request.Stream, false) {
+			// Keep StreamOptions configured for stream-options-capable channels.
 		} else {
 			request.StreamOptions = nil
 		}

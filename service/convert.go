@@ -188,13 +188,13 @@ func ClaudeToOpenAIRequest(claudeRequest dto.ClaudeRequest, info *relaycommon.Re
 					mediaMessages = append(mediaMessages, message)
 				case "image":
 					// Handle image conversion (base64 to URL or keep as is)
-					imageData := fmt.Sprintf("data:%s;base64,%s", mediaMsg.Source.MediaType, mediaMsg.Source.Data)
-					//textContent += fmt.Sprintf("[Image: %s]", imageData)
-					mediaMessage := dto.MediaContent{
-						Type:     "image_url",
-						ImageUrl: &dto.MessageImageUrl{Url: imageData},
+					if imageURL := claudeImageSourceToURL(mediaMsg.Source); imageURL != "" {
+						mediaMessage := dto.MediaContent{
+							Type:     "image_url",
+							ImageUrl: &dto.MessageImageUrl{Url: imageURL},
+						}
+						mediaMessages = append(mediaMessages, mediaMessage)
 					}
-					mediaMessages = append(mediaMessages, mediaMessage)
 				case "tool_use":
 					toolCall := dto.ToolCallRequest{
 						ID:   mediaMsg.Id,
@@ -225,8 +225,9 @@ func ClaudeToOpenAIRequest(claudeRequest dto.ClaudeRequest, info *relaycommon.Re
 						oaiToolMessage.SetStringContent(mediaMsg.GetStringContent())
 					} else {
 						mediaContents := mediaMsg.ParseMediaContent()
-						encodeJson, _ := common.Marshal(mediaContents)
-						oaiToolMessage.SetStringContent(string(encodeJson))
+						toolContent, extractedImages := convertClaudeToolResultContent(mediaContents)
+						oaiToolMessage.SetStringContent(toolContent)
+						mediaMessages = append(mediaMessages, extractedImages...)
 					}
 					openAIMessages = append(openAIMessages, oaiToolMessage)
 				}
@@ -257,6 +258,81 @@ func ClaudeToOpenAIRequest(claudeRequest dto.ClaudeRequest, info *relaycommon.Re
 	openAIRequest.Messages = openAIMessages
 
 	return &openAIRequest, nil
+}
+
+func claudeImageSourceToURL(source *dto.ClaudeMessageSource) string {
+	if source == nil {
+		return ""
+	}
+	if source.Type == "url" && source.Url != "" {
+		return source.Url
+	}
+	if source.Data != nil {
+		if dataStr := common.Interface2String(source.Data); dataStr != "" {
+			return fmt.Sprintf("data:%s;base64,%s", source.MediaType, dataStr)
+		}
+	}
+	return source.Url
+}
+
+// convertClaudeToolResultContent prevents base64 image/document payloads inside
+// Anthropic tool_result arrays from being JSON-marshaled as raw text into
+// OpenAI role="tool" messages (which would explode token counts by hundreds of
+// thousands of tokens). Images are lifted into standard image_url blocks for
+// the trailing user message, while text-only tool_result arrays preserve
+// existing serialization behavior.
+func convertClaudeToolResultContent(mediaContents []dto.ClaudeMediaMessage) (string, []dto.MediaContent) {
+	hasBinaryMedia := false
+	for _, item := range mediaContents {
+		if item.Type == "image" || (item.Type == "document" && item.Source != nil && item.Source.Type == "base64") {
+			hasBinaryMedia = true
+			break
+		}
+	}
+	if !hasBinaryMedia {
+		encodeJson, _ := common.Marshal(mediaContents)
+		return string(encodeJson), nil
+	}
+
+	var textParts []string
+	var extractedImages []dto.MediaContent
+	for _, item := range mediaContents {
+		switch item.Type {
+		case "text", "input_text":
+			if text := item.GetText(); text != "" {
+				textParts = append(textParts, text)
+			}
+		case "image":
+			if imageURL := claudeImageSourceToURL(item.Source); imageURL != "" {
+				extractedImages = append(extractedImages, dto.MediaContent{
+					Type:     "image_url",
+					ImageUrl: &dto.MessageImageUrl{Url: imageURL},
+				})
+			}
+		case "document":
+			if item.Source != nil && item.Source.Type == "base64" {
+				if item.Source.MediaType != "" {
+					textParts = append(textParts, fmt.Sprintf("[base64 document omitted: %s]", item.Source.MediaType))
+				} else {
+					textParts = append(textParts, "[base64 document omitted]")
+				}
+				continue
+			}
+			if encoded, err := common.Marshal(item); err == nil {
+				textParts = append(textParts, string(encoded))
+			}
+		default:
+			if encoded, err := common.Marshal(item); err == nil {
+				textParts = append(textParts, string(encoded))
+			}
+		}
+	}
+
+	content := strings.Join(textParts, "\n")
+	if content == "" && len(extractedImages) > 0 {
+		content = "[image attached in following user message]"
+	}
+	return content, extractedImages
 }
 
 // parseClaudeToolChoice accepts both the Anthropic object form and the

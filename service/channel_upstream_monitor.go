@@ -146,9 +146,17 @@ type upstreamMonitorHTTPError struct {
 	status     int
 	canRefresh bool
 	retryAfter time.Duration
+	refresh    bool
+	reason     string
 }
 
 func (e *upstreamMonitorHTTPError) Error() string {
+	if e.reason != "" {
+		return fmt.Sprintf("Upstream monitor authentication failed: %s (HTTP %d)", e.reason, e.status)
+	}
+	if e.refresh {
+		return fmt.Sprintf("Upstream monitor refresh HTTP %d", e.status)
+	}
 	return fmt.Sprintf("Upstream monitor HTTP %d", e.status)
 }
 
@@ -228,7 +236,7 @@ func upstreamMonitorRedisAvailable() bool {
 }
 
 // upstreamMonitorFetchKey hashes only the attributes that affect the raw HTTP
-// response (adapter, resolved URL, exact request headers, proxy, fetch policy).
+// response (adapter, resolved URL, exact credentials, proxy, fetch policy).
 // Per-channel GroupIDs are applied after reading from cache so multiple local
 // channels pointing to the same upstream endpoint share one snapshot and one
 // outbound request, while distinct credentials remain strictly isolated.
@@ -242,7 +250,9 @@ func upstreamMonitorFetchKey(config upstreammonitor.Config, endpoint, proxy stri
 	for _, name := range headerNames {
 		headersFlat = append(headersFlat, name, config.Headers[name])
 	}
-	fingerprint, err := common.Marshal([]any{config.Adapter, endpoint, headersFlat, proxy, settings})
+	// A refresh-only request has no Authorization yet. It must neither
+	// coalesce with a public request nor return another session's snapshot.
+	fingerprint, err := common.Marshal([]any{config.Adapter, endpoint, headersFlat, proxy, settings, config.RefreshToken})
 	return sha256.Sum256(fingerprint), err
 }
 
@@ -1041,13 +1051,7 @@ func coalescedFetchUpstreamMonitor(ctx context.Context, target upstreamMonitorRe
 		if err := paceUpstreamMonitorOrigin(fetchCtx, target.originKey); err != nil {
 			return nil, err
 		}
-		var snapshot upstreammonitor.Snapshot
-		var effectiveConfig upstreammonitor.Config
-		if target.channel != nil {
-			snapshot, effectiveConfig, err = fetchUpstreamMonitorWithRefresh(fetchCtx, target.channel, baseClient, target.endpoint, target.config)
-		} else {
-			snapshot, effectiveConfig, err = fetchModelGroupUpstreamMonitorWithRefresh(fetchCtx, target.modelName, target.group, baseClient, target.endpoint, target.proxy, target.config)
-		}
+		snapshot, effectiveConfig, err := fetchUpstreamMonitorWithRefresh(fetchCtx, target, baseClient)
 		if err != nil {
 			var httpErr *upstreamMonitorHTTPError
 			if errors.As(err, &httpErr) && httpErr.status == http.StatusTooManyRequests {
@@ -1113,11 +1117,13 @@ func fetchUpstreamMonitor(ctx context.Context, baseClient *http.Client, endpoint
 		if response.StatusCode == http.StatusTooManyRequests || response.StatusCode == http.StatusServiceUnavailable {
 			retryAfter = parseRetryAfter(response.Header.Get("Retry-After"), upstreamMonitorNow())
 		}
-		return upstreammonitor.Snapshot{}, &upstreamMonitorHTTPError{
-			status:     response.StatusCode,
-			canRefresh: response.StatusCode == http.StatusUnauthorized && strings.Contains(strings.ToLower(response.Header.Get("Content-Type")), "application/json"),
-			retryAfter: retryAfter,
+		httpErr := &upstreamMonitorHTTPError{status: response.StatusCode, retryAfter: retryAfter}
+		if response.StatusCode == http.StatusUnauthorized && strings.Contains(strings.ToLower(response.Header.Get("Content-Type")), "application/json") {
+			httpErr.reason = upstreamMonitorAuthReason(response.Body)
+			// The upstream has explicitly rejected the session, not just the access token.
+			httpErr.canRefresh = httpErr.reason == ""
 		}
+		return upstreammonitor.Snapshot{}, httpErr
 	}
 	body, err := io.ReadAll(io.LimitReader(response.Body, upstreamMonitorMaxBody+1))
 	if err != nil {

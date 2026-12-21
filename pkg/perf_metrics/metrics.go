@@ -82,6 +82,9 @@ func Record(sample Sample) {
 }
 
 func Query(params QueryParams) (QueryResult, error) {
+	if !perf_metrics_setting.GetSetting().Enabled {
+		return buildQueryResult(params.Model, nil), nil
+	}
 	if params.Hours <= 0 {
 		params.Hours = 24
 	}
@@ -140,6 +143,9 @@ func QuerySummaryAll(hours int, groups []string, visibleModelGroups ...map[strin
 }
 
 func QuerySummaryAllWithOptions(hours int, groups []string, includeSeries bool, visibleModelGroups ...map[string][]string) (SummaryAllResult, error) {
+	if !perf_metrics_setting.GetSetting().Enabled {
+		return SummaryAllResult{Models: []ModelSummary{}}, nil
+	}
 	if hours <= 0 {
 		hours = 24
 	}
@@ -303,7 +309,7 @@ func QuerySummaryAllWithOptions(hours int, groups []string, includeSeries bool, 
 		return models[i].RequestCount > models[j].RequestCount
 	})
 
-	return SummaryAllResult{Models: models}, nil
+	return SummaryAllResult{Enabled: true, Models: models}, nil
 }
 
 func allowedGroupSet(groups []string) map[string]struct{} {
@@ -391,6 +397,7 @@ func buildQueryResult(modelName string, merged map[bucketKey]counters) QueryResu
 	}
 
 	result := QueryResult{
+		Enabled:       perf_metrics_setting.GetSetting().Enabled,
 		ModelName:     modelName,
 		SeriesSchema:  seriesSchema,
 		BucketSeconds: perf_metrics_setting.GetBucketSeconds(),

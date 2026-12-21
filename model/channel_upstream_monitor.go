@@ -246,7 +246,9 @@ func MigrateLegacyChannelUpstreamMonitor(ctx context.Context, channelID int, rem
 	var migrated []upstreammonitor.ModelGroupConfig
 	err := upstreamMonitorSecretDB(DB).WithContext(ctx).Transaction(func(tx *gorm.DB) error {
 		if tx.Dialector.Name() == "sqlite" {
-			_ = tx.Model(&Channel{}).Where("id = ?", channelID).UpdateColumn("id", channelID).Error
+			if err := tx.Model(&Channel{}).Where("id = ?", channelID).UpdateColumn("id", channelID).Error; err != nil {
+				return err
+			}
 		}
 		groupCol := commonGroupCol
 		if groupCol == "" {
@@ -258,7 +260,7 @@ func MigrateLegacyChannelUpstreamMonitor(ctx context.Context, channelID int, rem
 			First(&channel, channelID).Error; err != nil {
 			return errors.New("Channel not found")
 		}
-		legacy, err := getChannelUpstreamMonitorConfig(tx, channelID)
+		legacy, err := getChannelUpstreamMonitorConfig(tx.Clauses(clause.Locking{Strength: "UPDATE"}), channelID)
 		if err != nil {
 			return err
 		}
@@ -288,7 +290,6 @@ func MigrateLegacyChannelUpstreamMonitor(ctx context.Context, channelID int, rem
 
 		mapping := channel.GetModelMapping()
 		nowUnix := time.Now().Unix()
-		rtAssigned := false
 		for _, m := range modelNames {
 			mapped, _, _ := ResolveMappedModelName(mapping, m)
 			upstreamModel := ""
@@ -311,13 +312,10 @@ func MigrateLegacyChannelUpstreamMonitor(ctx context.Context, channelID int, rem
 				for hk, hv := range legacy.Headers {
 					copiedCfg.Headers[hk] = hv
 				}
-				if legacy.RefreshToken != "" && !rtAssigned {
+				// Each config has its own edit version. The rotating pair is
+				// updated together for all holders of the same origin-bound RT.
+				if legacy.RefreshToken != "" {
 					copiedCfg.RefreshSessionID = common.GetUUID()
-					rtAssigned = true
-				} else {
-					copiedCfg.RefreshToken = ""
-					copiedCfg.RefreshTokenOrigin = ""
-					copiedCfg.RefreshSessionID = ""
 				}
 				mg := upstreammonitor.ModelGroupConfig{
 					Model:         m,
@@ -401,28 +399,14 @@ func SaveChannelUpstreamMonitorConfig(channelID int, config upstreammonitor.Conf
 		if err != nil {
 			return err
 		}
-		stored, err := getChannelUpstreamMonitorConfig(tx, channelID)
+		stored, err := getChannelUpstreamMonitorConfig(tx.Clauses(clause.Locking{Strength: "UPDATE"}), channelID)
 		if err != nil {
 			return err
 		}
 		clearRefresh := len(clearRefreshToken) > 0 && clearRefreshToken[0]
 		replaceRefresh := config.RefreshToken != ""
-		if clearRefresh && replaceRefresh {
-			return errors.New("Invalid upstream monitor configuration")
-		}
-		// Internal origin/session fields are never accepted from API input.
-		config.RefreshTokenOrigin = stored.RefreshTokenOrigin
-		config.RefreshSessionID = stored.RefreshSessionID
-		if clearRefresh {
-			config.RefreshToken, config.RefreshTokenOrigin, config.RefreshSessionID = "", "", ""
-		} else if !replaceRefresh {
-			config.RefreshToken = stored.RefreshToken
-		}
-		if keepHeaders {
-			config.Headers = stored.Headers
-			config.HeadersOrigin = stored.HeadersOrigin
-		} else {
-			config.HeadersOrigin = ""
+		if err := mergeMonitorCredentials(&config, stored, keepHeaders, clearRefresh); err != nil {
+			return err
 		}
 		// Turning monitoring off must remain possible after a BaseURL change or
 		// with legacy credentials. Keep their original binding; validate it again
@@ -446,11 +430,6 @@ func SaveChannelUpstreamMonitorConfig(channelID int, config upstreammonitor.Conf
 				return err
 			}
 		}
-		// Any saved edit invalidates refresh work started from an older form,
-		// including disabling then re-enabling an otherwise identical config.
-		if config.RefreshToken != "" {
-			config.RefreshSessionID = common.GetUUID()
-		}
 		if err := config.Validate(); err != nil {
 			return err
 		}
@@ -463,55 +442,6 @@ func SaveChannelUpstreamMonitorConfig(channelID int, config upstreammonitor.Conf
 }
 
 var ErrUpstreamMonitorSessionChanged = errors.New("Upstream monitor configuration changed; refresh and try again")
-
-// RotateChannelUpstreamMonitorSession serializes exchanges across instances
-// sharing the database. The callback runs after re-reading the current session;
-// it can reuse a pair already rotated by a preceding request. Config saves and
-// channel deletion use the same channel row lock.
-func RotateChannelUpstreamMonitorSession(ctx context.Context, channelID int, sessionID string, exchange func(*Channel, upstreammonitor.Config) (string, string, error)) (upstreammonitor.Config, error) {
-	var result upstreammonitor.Config
-	err := upstreamMonitorSecretDB(DB).WithContext(ctx).Transaction(func(tx *gorm.DB) error {
-		channel, err := lockUpstreamMonitorChannel(tx, channelID)
-		if err != nil {
-			return ErrUpstreamMonitorSessionChanged
-		}
-		current, err := getChannelUpstreamMonitorConfig(tx, channelID)
-		if err != nil {
-			return err
-		}
-		if !current.Enabled || current.RefreshToken == "" || sessionID == "" || current.RefreshSessionID != sessionID {
-			return ErrUpstreamMonitorSessionChanged
-		}
-		access, refresh, err := exchange(channel, current)
-		if err != nil {
-			return err
-		}
-		if access == "" && refresh == "" {
-			result = current
-			return nil
-		}
-		if !upstreammonitor.ValidSessionToken(access) || !upstreammonitor.ValidSessionToken(refresh) {
-			return errors.New("Invalid upstream monitor refresh response")
-		}
-		current.SetAccessToken(access, current.RefreshTokenOrigin)
-		current.RefreshToken = refresh
-		if err := current.Validate(); err != nil {
-			return err
-		}
-		encoded, err := common.Marshal(current)
-		if err != nil {
-			return err
-		}
-		// Update only the existing option: a deleted config must not reappear.
-		update := tx.Model(&Option{}).Where(&Option{Key: channelUpstreamMonitorOptionKey(channelID)}).UpdateColumn("value", string(encoded))
-		if update.Error != nil || update.RowsAffected != 1 {
-			return errors.New("Unable to save refreshed upstream monitor authentication")
-		}
-		result = current
-		return nil
-	})
-	return result, err
-}
 
 // Keep cleanup with this feature instead of changing every channel delete
 // controller. GORM runs the hook in the delete transaction, including bulk

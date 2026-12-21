@@ -49,6 +49,7 @@ type GroupResult struct {
 }
 
 type QueryResult struct {
+	Enabled       bool          `json:"enabled"`
 	ModelName     string        `json:"model_name"`
 	SeriesSchema  string        `json:"series_schema"`
 	BucketSeconds int64         `json:"bucket_seconds"`
@@ -68,13 +69,14 @@ type ModelSummary struct {
 	HasTtft      bool            `json:"has_ttft,omitempty"`
 	SuccessRate  float64         `json:"success_rate"`
 	AvgTps       float64         `json:"avg_tps"`
-	HasTps       bool            `json:"has_tps,omitempty"`
+	HasTps       bool            `json:"has_tps"`
 	Buckets      []SummaryBucket `json:"buckets,omitempty"`
 	RequestCount int64           `json:"-"`
 }
 
 type SummaryAllResult struct {
-	Models []ModelSummary `json:"models"`
+	Enabled bool           `json:"enabled"`
+	Models  []ModelSummary `json:"models"`
 }
 
 type bucketKey struct {

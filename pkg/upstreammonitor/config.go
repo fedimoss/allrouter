@@ -50,7 +50,8 @@ func (c Config) Validate() error {
 			return errors.New("Upstream group IDs must be positive integers")
 		}
 	}
-	if len(c.Headers) > 20 {
+	const maxHeaders = 20
+	if len(c.Headers) > maxHeaders {
 		return errors.New("Too many upstream monitor headers")
 	}
 	if c.RefreshToken != "" && !ValidSessionToken(c.RefreshToken) {
@@ -70,6 +71,10 @@ func (c Config) Validate() error {
 		case "host", "connection", "content-length", "transfer-encoding", "proxy-authorization", "proxy-connection", "upgrade", "trailer", "te":
 			return errors.New("Unsupported upstream monitor header")
 		}
+	}
+	// Check room for Authorization before consuming a single-use refresh token.
+	if c.RefreshToken != "" && len(c.Headers) == maxHeaders && !seenHeaders["authorization"] {
+		return errors.New("Too many upstream monitor headers")
 	}
 	return nil
 }

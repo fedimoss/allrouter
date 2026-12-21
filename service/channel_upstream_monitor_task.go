@@ -76,16 +76,13 @@ func runUpstreamMonitorSync(ctx context.Context, forceNow bool) (int, error) {
 	defer upstreamMonitorSyncRunning.Store(false)
 
 	unique := make([]upstreamMonitorResolvedTarget, 0)
-	indexByKey := make(map[[32]byte]int)
+	seen := make(map[[32]byte]bool)
 
 	addTarget := func(target upstreamMonitorResolvedTarget) {
-		if idx, exists := indexByKey[target.fetchKey]; exists {
-			if unique[idx].config.RefreshToken == "" && target.config.RefreshToken != "" {
-				unique[idx] = target
-			}
+		if seen[target.fetchKey] {
 			return
 		}
-		indexByKey[target.fetchKey] = len(unique)
+		seen[target.fetchKey] = true
 		unique = append(unique, target)
 	}
 
@@ -149,7 +146,7 @@ func syncUpstreamMonitorTarget(ctx context.Context, target upstreamMonitorResolv
 	}
 	force := len(forceNow) > 0 && forceNow[0]
 	now := upstreamMonitorNow()
-	if !force {
+	if !force && !upstreamMonitorRefreshDue(target.config, now) {
 		if entry, state := readUpstreamMonitorCache(ctx, target.fetchKey); state == upstreamMonitorCacheFresh {
 			minAge := min(upstreamMonitorSyncInterval()/2, upstreamMonitorFreshTTL()/2)
 			if entry.CachedAt > 0 && now.Unix()-entry.CachedAt < int64(minAge/time.Second) {

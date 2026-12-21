@@ -58,8 +58,15 @@ export const formatCardLatency = (ms) => {
 
 export const formatCardTps = (tps) => {
   const num = finiteNonNegative(tps);
-  if (num === null || num <= 0) return null;
+  if (num === null) return null;
   return `${num.toFixed(1)}t/s`;
+};
+
+export const formatCardThroughput = (tps, cacheRate, cacheLabel) => {
+  const tpsText = formatCardTps(tps);
+  if (tpsText !== null) return tpsText;
+  const rate = percentValue(cacheRate);
+  return rate !== null ? `${cacheLabel} ${formatCardRate(rate)}` : null;
 };
 
 export const healthBarTone = (bucket) => {
@@ -93,13 +100,14 @@ export const healthRateTone = (status, rate) => {
   }
 };
 
-const normalizeUpstreamHealth = (entry) => {
-  if (!entry || !entry.observed_sources) return null;
+const normalizePerformanceHealth = (entry) => {
+  if (!entry || typeof entry !== 'object') return null;
   const successRate = fractionToPercent(entry.success_rate);
   const avgLatency = finiteNonNegative(entry.avg_latency_ms);
   const avgTtft = finiteNonNegative(entry.avg_ttft_ms);
   const latencyMs = avgLatency ?? avgTtft;
-  const tps = finiteNonNegative(entry.avg_tps) > 0 ? entry.avg_tps : null;
+  const tps = finiteNonNegative(entry.avg_tps);
+  const cacheRate = fractionToPercent(entry.cache_rate);
   const rawBuckets = Array.isArray(entry.buckets)
     ? entry.buckets.slice(-MAX_CARD_HEALTH_BARS)
     : [];
@@ -116,12 +124,12 @@ const normalizeUpstreamHealth = (entry) => {
     successRate === null &&
     latencyMs === null &&
     tps === null &&
+    cacheRate === null &&
     buckets.length === 0
   ) {
     return null;
   }
   return {
-    source: 'upstream',
     group: DEFAULT_HEALTH_GROUP,
     status:
       successRate !== null
@@ -131,54 +139,11 @@ const normalizeUpstreamHealth = (entry) => {
     latencyMs,
     ttftMs: avgTtft,
     tps,
+    cacheRate,
     buckets,
   };
 };
 
-const normalizeLocalPerfHealth = (entry) => {
-  if (!entry || typeof entry !== 'object') return null;
-  const successRate = percentValue(entry.success_rate);
-  const avgLatency = finiteNonNegative(entry.avg_latency_ms);
-  const avgTtft =
-    entry.has_ttft === true ? finiteNonNegative(entry.avg_ttft_ms) : null;
-  const latencyMs = avgLatency ?? avgTtft;
-  const tps =
-    entry.has_tps !== false && finiteNonNegative(entry.avg_tps) > 0
-      ? entry.avg_tps
-      : null;
-  const rawBuckets = Array.isArray(entry.buckets)
-    ? entry.buckets.slice(-MAX_CARD_HEALTH_BARS)
-    : [];
-  const buckets = rawBuckets.map((bucket) => {
-    const rate = percentValue(bucket?.success_rate);
-    return {
-      ts: finiteNonNegative(bucket?.ts) !== null ? bucket.ts * 1000 : null,
-      status: deriveStatusFromRate(rate),
-      successRate: rate,
-    };
-  });
-  if (successRate === null && latencyMs === null && buckets.length === 0) {
-    return null;
-  }
-  return {
-    source: 'local',
-    group: DEFAULT_HEALTH_GROUP,
-    status: deriveStatusFromRate(successRate),
-    successRate,
-    latencyMs,
-    ttftMs: avgTtft,
-    tps,
-    buckets,
-  };
-};
-
-// Strictly displays the `default` group health preview on model cards.
-// Prefers observed upstream monitor data when available, otherwise falls back
-// to local passive performance metrics for the `default` group.
-export const resolveDefaultGroupHealth = (model) => {
-  const upstreamDefault = normalizeUpstreamHealth(
-    model?.upstream_monitor_statuses?.[DEFAULT_HEALTH_GROUP],
-  );
-  if (upstreamDefault) return upstreamDefault;
-  return normalizeLocalPerfHealth(model?.local_perf_default);
-};
+// Cards render only the default group measurements selected by the backend.
+export const resolveDefaultGroupHealth = (model) =>
+  normalizePerformanceHealth(model?.performance_default);

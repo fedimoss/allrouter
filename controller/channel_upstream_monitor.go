@@ -19,10 +19,19 @@ type channelUpstreamMonitorConfigView struct {
 	GroupIDs               []int  `json:"group_ids"`
 	HeadersConfigured      bool   `json:"headers_configured"`
 	RefreshTokenConfigured bool   `json:"refresh_token_configured"`
+	RefreshAt              int64  `json:"refresh_at,omitempty"`
 }
 
 func upstreamMonitorConfigView(config upstreammonitor.Config) channelUpstreamMonitorConfigView {
-	return channelUpstreamMonitorConfigView{Enabled: config.Enabled, Adapter: config.Adapter, Endpoint: config.Endpoint, GroupIDs: config.GroupIDs, HeadersConfigured: len(config.Headers) > 0, RefreshTokenConfigured: config.RefreshToken != ""}
+	return channelUpstreamMonitorConfigView{
+		Enabled:                config.Enabled,
+		Adapter:                config.Adapter,
+		Endpoint:               config.Endpoint,
+		GroupIDs:               config.GroupIDs,
+		HeadersConfigured:      len(config.Headers) > 0,
+		RefreshTokenConfigured: config.RefreshToken != "",
+		RefreshAt:              config.RefreshAt,
+	}
 }
 
 func upstreamMonitorChannel(c *gin.Context) (*model.Channel, bool) {
