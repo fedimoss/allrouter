@@ -37,6 +37,7 @@ import {
   showSuccess,
   renderQuota,
   renderNumber,
+  getQuotaPerUnit,
 } from '../../helpers';
 // 使用统一的币种格式化工具，替代旧的 getCurrencyConfig 静态方法
 // formatDisplayMoney：将金额格式化为带币种符号的显示字符串
@@ -198,6 +199,15 @@ const SubscriptionPlansCard = ({
         ? price * normalizedDisplayCurrency.unitPrice // 原价 × 汇率 = 人民币金额
         : price; // 非人民币直接使用原价（USD）
     return formatDisplayMoney(displayAmount, normalizedDisplayCurrency.symbol); // 格式化为带符号的字符串
+  };
+
+  // 权益行额度是内部单位：先换成美元，再走与标价相同的时区币种
+  const formatPlanQuota = (quota) => {
+    const perUnit = getQuotaPerUnit();
+    const usd =
+      Number(quota || 0) /
+      (Number.isFinite(perUnit) && perUnit > 0 ? perUnit : 1);
+    return formatPlanPrice(usd);
   };
 
   const openBuy = (p) => {
@@ -1039,7 +1049,7 @@ const SubscriptionPlansCard = ({
                     : null;
                 const totalLabel =
                   totalAmount > 0
-                    ? `${t('总额度')}: ${renderQuota(totalAmount)}`
+                    ? `${t('总额度')}: ${formatPlanQuota(totalAmount)}`
                     : `${t('总额度')}: ${t('不限')}`;
                 const upgradeLabel = plan?.upgrade_group
                   ? `${t('升级分组')}: ${plan.upgrade_group}`
@@ -1055,7 +1065,7 @@ const SubscriptionPlansCard = ({
                         key: `${window.type}-${windowIndex}`,
                         label:
                           window.limit > 0
-                            ? `${formatSubscriptionWindowType(window.type, t)}: ${renderQuota(window.limit)}`
+                            ? `${formatSubscriptionWindowType(window.type, t)}: ${formatPlanQuota(window.limit)}`
                             : `${formatSubscriptionWindowType(window.type, t)}: ${t('不限')}`,
                         tooltip:
                           window.window_seconds > 0

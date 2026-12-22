@@ -31,7 +31,7 @@ import {
 import { Crown, CalendarClock, Package } from 'lucide-react';
 import { SiStripe } from 'react-icons/si';
 import { IconCreditCard } from '@douyinfe/semi-icons';
-import { renderQuota } from '../../../helpers';
+import { getQuotaPerUnit } from '../../../helpers';
 // 使用统一的币种格式化工具，替代旧的 getCurrencyConfig 静态方法
 import {
   formatDisplayMoney, // 将金额格式化为带币种符号的字符串（如 "$9.99"、"¥69.00"）
@@ -105,18 +105,28 @@ const SubscriptionPurchaseModal = ({
   const cnyRate = Number(
     displayCurrency?.cnyRate || displayCurrency?.cny_rate || 0,
   );
-  // 计算展示金额：仅易支付且有 CNY 汇率时，直接用 cnyRate 换算人民币；否则走通用币种逻辑
-  const displayAmount =
-    isEpayOnly && cnyRate > 0 // 仅易支付且有人民币汇率
-      ? price * cnyRate // 原价 × 汇率 = 人民币金额
-      : normalizedDisplayCurrency.currency === 'CNY' // 非仅易支付，判断是否为人民币
-        ? price * normalizedDisplayCurrency.unitPrice // 原价 × unitPrice（汇率）= 人民币金额
-        : price; // 非人民币直接使用原价（USD）
-  // 决定显示的币种符号：仅易支付走 CNY 时显示 ¥，其他场景使用标准化后的币种符号
-  const displaySymbol =
-    isEpayOnly && cnyRate > 0 ? '¥' : normalizedDisplayCurrency.symbol;
-  // 使用 formatDisplayMoney 将金额和符号格式化为最终显示的价格字符串
-  const displayPrice = formatDisplayMoney(displayAmount, displaySymbol);
+  // 将美元金额换成当前展示币种。仅易支付时按 cnyRate 出人民币，否则跟随时区币种。
+  const formatUsdForDisplay = (usdAmount) => {
+    const amount = Number(usdAmount || 0);
+    const converted =
+      isEpayOnly && cnyRate > 0
+        ? amount * cnyRate
+        : normalizedDisplayCurrency.currency === 'CNY'
+          ? amount * normalizedDisplayCurrency.unitPrice
+          : amount;
+    const symbol =
+      isEpayOnly && cnyRate > 0 ? '¥' : normalizedDisplayCurrency.symbol;
+    return formatDisplayMoney(converted, symbol);
+  };
+  const displayPrice = formatUsdForDisplay(price);
+  // 窗口额度 / 总额度是内部单位，先换成美元再套用上面同一套规则
+  const formatPlanQuota = (quota) => {
+    const perUnit = getQuotaPerUnit();
+    const usd =
+      Number(quota || 0) /
+      (Number.isFinite(perUnit) && perUnit > 0 ? perUnit : 1);
+    return formatUsdForDisplay(usd);
+  };
   const purchaseLimit = Number(purchaseLimitInfo?.limit || 0);
   const purchaseCount = Number(purchaseLimitInfo?.count || 0);
   const purchaseLimitReached =
@@ -174,7 +184,7 @@ const SubscriptionPurchaseModal = ({
                       {formatSubscriptionWindowType(window.type, t)}：
                     </Text>
                     <Text className='text-slate-900 dark:text-slate-100'>
-                      {window.limit > 0 ? renderQuota(window.limit) : t('不限')}
+                      {window.limit > 0 ? formatPlanQuota(window.limit) : t('不限')}
                       {window.window_seconds > 0
                         ? ` · ${formatSubscriptionWindowSeconds(
                             window.window_seconds,
@@ -207,7 +217,7 @@ const SubscriptionPurchaseModal = ({
                       <Package size={14} className='mr-1 text-slate-500' />
                       {totalAmount > 0 ? (
                         <Text className='text-slate-900 dark:text-slate-100'>
-                          {renderQuota(totalAmount)}
+                          {formatPlanQuota(totalAmount)}
                         </Text>
                       ) : (
                         <Text className='text-slate-900 dark:text-slate-100'>
