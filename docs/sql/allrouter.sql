@@ -7536,3 +7536,107 @@ COMMENT ON COLUMN user_model_discounts.group_name IS
     'Actual calling group. Empty marks an inactive legacy discount awaiting group assignment.';
 
 COMMIT;
+
+
+
+-- =============================================================
+-- 微信公众号登录相关表：wechat_login_sessions / wechat_official_configs /
+-- wechat_official_identities，与线上结构对齐
+-- =============================================================
+BEGIN;
+
+CREATE SEQUENCE IF NOT EXISTS wechat_login_sessions_id_seq
+    START WITH 1
+    INCREMENT BY 1
+    NO MINVALUE
+    NO MAXVALUE
+    CACHE 1;
+
+CREATE TABLE IF NOT EXISTS wechat_login_sessions (
+    id bigint DEFAULT nextval('wechat_login_sessions_id_seq'::regclass) NOT NULL,
+    state character varying(128) NOT NULL,
+    provider_id bigint NOT NULL,
+    open_id character varying(191),
+    status character varying(24) NOT NULL,
+    expires_at bigint NOT NULL,
+    created_at bigint NOT NULL,
+    updated_at bigint NOT NULL,
+    CONSTRAINT wechat_login_sessions_pkey PRIMARY KEY (id)
+);
+
+ALTER SEQUENCE wechat_login_sessions_id_seq OWNED BY wechat_login_sessions.id;
+
+CREATE UNIQUE INDEX IF NOT EXISTS idx_wechat_login_sessions_state
+    ON wechat_login_sessions USING btree (state);
+
+CREATE INDEX IF NOT EXISTS idx_wechat_login_sessions_expires_at
+    ON wechat_login_sessions USING btree (expires_at);
+
+CREATE INDEX IF NOT EXISTS idx_wechat_login_sessions_provider_id
+    ON wechat_login_sessions USING btree (provider_id);
+
+CREATE INDEX IF NOT EXISTS idx_wechat_login_sessions_status
+    ON wechat_login_sessions USING btree (status);
+
+COMMIT;
+
+
+BEGIN;
+
+CREATE SEQUENCE IF NOT EXISTS wechat_official_configs_id_seq
+    START WITH 1
+    INCREMENT BY 1
+    NO MINVALUE
+    NO MAXVALUE
+    CACHE 1;
+
+CREATE TABLE IF NOT EXISTS wechat_official_configs (
+    id bigint DEFAULT nextval('wechat_official_configs_id_seq'::regclass) NOT NULL,
+    provider_id bigint DEFAULT 0 NOT NULL,
+    app_id character varying(255) NOT NULL,
+    app_secret character varying(512) NOT NULL,
+    server_address character varying(2048),
+    server_token character varying(512),
+    qr_code_url text,
+    enabled boolean NOT NULL,
+    created_at bigint NOT NULL,
+    updated_at bigint NOT NULL,
+    CONSTRAINT wechat_official_configs_pkey PRIMARY KEY (id)
+);
+
+ALTER SEQUENCE wechat_official_configs_id_seq OWNED BY wechat_official_configs.id;
+
+CREATE UNIQUE INDEX IF NOT EXISTS idx_wechat_official_configs_provider_id
+    ON wechat_official_configs USING btree (provider_id);
+
+COMMIT;
+
+
+BEGIN;
+
+CREATE SEQUENCE IF NOT EXISTS wechat_official_identities_id_seq
+    START WITH 1
+    INCREMENT BY 1
+    NO MINVALUE
+    NO MAXVALUE
+    CACHE 1;
+
+CREATE TABLE IF NOT EXISTS wechat_official_identities (
+    id bigint DEFAULT nextval('wechat_official_identities_id_seq'::regclass) NOT NULL,
+    provider_id bigint NOT NULL,
+    user_id bigint NOT NULL,
+    wechat_id character varying(191) NOT NULL,
+    created_at bigint NOT NULL,
+    updated_at bigint NOT NULL,
+    CONSTRAINT wechat_official_identities_pkey PRIMARY KEY (id)
+);
+
+ALTER SEQUENCE wechat_official_identities_id_seq OWNED BY wechat_official_identities.id;
+
+CREATE UNIQUE INDEX IF NOT EXISTS idx_wechat_identity_provider_user
+    ON wechat_official_identities USING btree (provider_id, user_id);
+
+CREATE UNIQUE INDEX IF NOT EXISTS idx_wechat_identity_provider_wechat
+    ON wechat_official_identities USING btree (provider_id, wechat_id);
+
+COMMIT;
