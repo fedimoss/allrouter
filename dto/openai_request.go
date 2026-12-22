@@ -289,6 +289,8 @@ type ToolCallRequest struct {
 	Type     string          `json:"type"`
 	Function FunctionRequest `json:"function,omitempty"`
 	Custom   json.RawMessage `json:"custom,omitempty"`
+	// CacheControl 是 Anthropic 的 prompt cache 断点，客户端把它放在 function 定义旁边。
+	CacheControl json.RawMessage `json:"cache_control,omitempty"`
 }
 
 type FunctionRequest struct {
@@ -577,6 +579,18 @@ func (m *Message) IsStringContent() bool {
 	return false
 }
 
+func cacheControlFromMap(item map[string]any) json.RawMessage {
+	raw, ok := item["cache_control"]
+	if !ok || raw == nil {
+		return nil
+	}
+	data, err := common.Marshal(raw)
+	if err != nil || len(data) == 0 || string(data) == "null" {
+		return nil
+	}
+	return data
+}
+
 func (m *Message) ParseContent() []MediaContent {
 	if m.Content == nil {
 		return nil
@@ -625,8 +639,9 @@ func (m *Message) ParseContent() []MediaContent {
 		case ContentTypeText:
 			if text, ok := contentItem["text"].(string); ok {
 				contentList = append(contentList, MediaContent{
-					Type: ContentTypeText,
-					Text: text,
+					Type:         ContentTypeText,
+					Text:         text,
+					CacheControl: cacheControlFromMap(contentItem),
 				})
 			}
 
@@ -649,8 +664,9 @@ func (m *Message) ParseContent() []MediaContent {
 				}
 			}
 			contentList = append(contentList, MediaContent{
-				Type:     ContentTypeImageURL,
-				ImageUrl: temp,
+				Type:         ContentTypeImageURL,
+				ImageUrl:     temp,
+				CacheControl: cacheControlFromMap(contentItem),
 			})
 
 		case ContentTypeInputAudio:
@@ -663,8 +679,9 @@ func (m *Message) ParseContent() []MediaContent {
 						Format: format,
 					}
 					contentList = append(contentList, MediaContent{
-						Type:       ContentTypeInputAudio,
-						InputAudio: temp,
+						Type:         ContentTypeInputAudio,
+						InputAudio:   temp,
+						CacheControl: cacheControlFromMap(contentItem),
 					})
 				}
 			}
@@ -677,6 +694,7 @@ func (m *Message) ParseContent() []MediaContent {
 						File: &MessageFile{
 							FileId: fileId,
 						},
+						CacheControl: cacheControlFromMap(contentItem),
 					})
 				} else {
 					fileName, ok1 := fileData["filename"].(string)
@@ -688,6 +706,7 @@ func (m *Message) ParseContent() []MediaContent {
 								FileName: fileName,
 								FileData: fileDataStr,
 							},
+							CacheControl: cacheControlFromMap(contentItem),
 						})
 					}
 				}
@@ -699,6 +718,7 @@ func (m *Message) ParseContent() []MediaContent {
 					VideoUrl: &MessageVideoUrl{
 						Url: videoUrl,
 					},
+					CacheControl: cacheControlFromMap(contentItem),
 				})
 			}
 		}

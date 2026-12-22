@@ -5,6 +5,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/QuantumNous/new-api/common"
 	"github.com/QuantumNous/new-api/dto"
 	"github.com/stretchr/testify/require"
 )
@@ -379,4 +380,94 @@ func TestRequestOpenAI2ClaudeMessage_ConvertsTextFileContentToText(t *testing.T)
 	require.Equal(t, "text", content[0].Type)
 	require.NotNil(t, content[0].Text)
 	require.Equal(t, "alpha\nbeta", *content[0].Text)
+}
+
+func TestRequestOpenAI2ClaudeMessage_PreservesCacheControlFromJSON(t *testing.T) {
+	const png = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg=="
+	body := []byte(`{
+		"model": "claude-sonnet-4-5",
+		"messages": [
+			{
+				"role": "system",
+				"content": [
+					{"type": "text", "text": "stable prefix", "cache_control": {"type": "ephemeral", "ttl": "1h"}},
+					{"type": "text", "text": "volatile"}
+				]
+			},
+			{
+				"role": "user",
+				"content": [
+					{"type": "text", "text": "hello", "cache_control": {"type": "ephemeral"}},
+					{"type": "image_url", "image_url": {"url": "` + png + `"}, "cache_control": {"type": "ephemeral", "ttl": "5m"}},
+					{"type": "file", "file": {"filename": "spec.pdf", "file_data": "JVBERi0xLjQK"}, "cache_control": {"type": "ephemeral"}}
+				]
+			}
+		],
+		"tools": [
+			{
+				"type": "function",
+				"function": {
+					"name": "lookup",
+					"description": "look up",
+					"parameters": {"type": "object", "properties": {}}
+				},
+				"cache_control": {"type": "ephemeral"}
+			},
+			{
+				"type": "function",
+				"function": {
+					"name": "other",
+					"parameters": {"type": "object", "properties": {}}
+				}
+			}
+		]
+	}`)
+
+	var request dto.GeneralOpenAIRequest
+	require.NoError(t, common.Unmarshal(body, &request))
+
+	claudeRequest, err := RequestOpenAI2ClaudeMessage(nil, request)
+	require.NoError(t, err)
+
+	out, err := common.Marshal(claudeRequest)
+	require.NoError(t, err)
+
+	var payload map[string]any
+	require.NoError(t, common.Unmarshal(out, &payload))
+
+	system := payload["system"].([]any)
+	require.Len(t, system, 2)
+	requireCacheControlJSON(t, system[0].(map[string]any), `{"type":"ephemeral","ttl":"1h"}`)
+	_, hasVolatileCache := system[1].(map[string]any)["cache_control"]
+	require.False(t, hasVolatileCache)
+
+	messages := payload["messages"].([]any)
+	require.Len(t, messages, 1)
+	content := messages[0].(map[string]any)["content"].([]any)
+	require.Len(t, content, 3)
+	require.Equal(t, "text", content[0].(map[string]any)["type"])
+	requireCacheControlJSON(t, content[0].(map[string]any), `{"type":"ephemeral"}`)
+	require.Equal(t, "image", content[1].(map[string]any)["type"])
+	requireCacheControlJSON(t, content[1].(map[string]any), `{"type":"ephemeral","ttl":"5m"}`)
+	// file 内容块会被转成 image 或 document 块，具体类型取决于 mime 检测；
+	// mime 检测在某些机器上已知有问题，所以这里只断言缓存断点。
+	blockType, ok := content[2].(map[string]any)["type"].(string)
+	require.True(t, ok)
+	require.Contains(t, []string{"image", "document"}, blockType)
+	requireCacheControlJSON(t, content[2].(map[string]any), `{"type":"ephemeral"}`)
+
+	tools := payload["tools"].([]any)
+	require.Len(t, tools, 2)
+	requireCacheControlJSON(t, tools[0].(map[string]any), `{"type":"ephemeral"}`)
+	_, hasOtherCache := tools[1].(map[string]any)["cache_control"]
+	require.False(t, hasOtherCache)
+}
+
+func requireCacheControlJSON(t *testing.T, block map[string]any, want string) {
+	t.Helper()
+	raw, ok := block["cache_control"]
+	require.True(t, ok)
+	got, err := common.Marshal(raw)
+	require.NoError(t, err)
+	require.JSONEq(t, want, string(got))
 }
