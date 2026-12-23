@@ -6040,6 +6040,20 @@
     "Remove the recharged balance requirement?": "Supprimer l’exigence de solde rechargé ?",
     "Require recharged balance": "Exiger un solde rechargé",
     "Select groups available for the actual model": "Sélectionnez les groupes disponibles pour le modèle utilisé",
-    "Unavailable for this model": "Indisponible pour ce modèle"
+    "Unavailable for this model": "Indisponible pour ce modèle",
+    "Enter 8 for 80% of the existing price. Leave blank for full price.": "Saisissez 8 pour facturer 80 % du prix actuel. Laissez vide pour appliquer le plein tarif.",
+    "Leave blank to inherit the main-site discount for this group.": "Laissez vide pour appliquer la remise par défaut du site principal pour ce groupe.",
+    "Main-site cache discount": "Remise sur le cache du site principal",
+    "Main-site default discounts by billing group": "Remises par défaut du site principal par groupe de facturation",
+    "Model discounts by billing group": "Remises du modèle par groupe de facturation",
+    "Save discounts": "Enregistrer les remises",
+    "Clear this model discount?": "Supprimer cette remise du modèle ?",
+    "Configured model discounts": "Remises configurées par modèle",
+    "Currently unavailable": "Actuellement indisponible",
+    "Main-site discounts": "Remises du site principal",
+    "No billing groups are available for this model.": "Aucun groupe de facturation disponible pour ce modèle.",
+    "Search models and billing groups": "Rechercher un modèle ou un groupe de facturation",
+    "Unknown model": "Modèle inconnu",
+    "Main-site discount {{discount}}x": "Remise du site principal {{discount}}x"
   }
 }

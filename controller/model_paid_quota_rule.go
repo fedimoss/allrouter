@@ -18,7 +18,7 @@ func canManageModelPaidQuotaRules(c *gin.Context) bool {
 	return c.GetInt("role") == common.RoleRootUser && common.GetContextKeyInt(c, constant.ContextKeyProviderId) == 0
 }
 
-func paidQuotaRuleGroupNames() []string {
+func billingGroupNames() []string {
 	groups := make([]string, 0)
 	for group := range ratio_setting.GetGroupRatioCopy() {
 		if group != "" && group != "auto" {
@@ -51,7 +51,7 @@ func ListMainModelPaidQuotaRules(c *gin.Context) {
 		}
 	}
 	sort.Strings(legacyModels)
-	common.ApiSuccess(c, gin.H{"groups": paidQuotaRuleGroupNames(), "rules": rules, "legacy_models": legacyModels})
+	common.ApiSuccess(c, gin.H{"groups": billingGroupNames(), "rules": rules, "legacy_models": legacyModels})
 }
 
 func ListMainPaidQuotaRuleGroupModels(c *gin.Context) {
@@ -60,7 +60,7 @@ func ListMainPaidQuotaRuleGroupModels(c *gin.Context) {
 		return
 	}
 	group := strings.TrimSpace(c.Query("group"))
-	if !slices.Contains(paidQuotaRuleGroupNames(), group) {
+	if !slices.Contains(billingGroupNames(), group) {
 		common.ApiErrorMsg(c, "请选择有效的调用分组")
 		return
 	}
@@ -102,7 +102,7 @@ func UpdateMainModelPaidQuotaRule(c *gin.Context) {
 		common.ApiErrorMsg(c, "请选择分组、模型和开关状态")
 		return
 	}
-	if *req.Enabled && (!slices.Contains(paidQuotaRuleGroupNames(), req.GroupName) || !slices.Contains(model.GetGroupEnabledModels(req.GroupName), req.ModelName)) {
+	if *req.Enabled && (!slices.Contains(billingGroupNames(), req.GroupName) || !slices.Contains(model.GetGroupEnabledModels(req.GroupName), req.ModelName)) {
 		common.ApiErrorMsg(c, "该模型在所选分组下没有启用的渠道")
 		return
 	}
@@ -118,7 +118,7 @@ func providerPaidQuotaRuleGroups(baseModel string) ([]string, error) {
 	if err != nil {
 		return nil, err
 	}
-	configuredGroups := paidQuotaRuleGroupNames()
+	configuredGroups := billingGroupNames()
 	groups = slices.DeleteFunc(groups, func(group string) bool { return !slices.Contains(configuredGroups, group) })
 	sort.Strings(groups)
 	return groups, nil

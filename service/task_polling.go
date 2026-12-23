@@ -765,6 +765,9 @@ func settleTaskBillingOnComplete(ctx context.Context, adaptor TaskPollingAdaptor
 	}
 	// 1. 优先让 adaptor 决定最终额度
 	if actualQuota := adaptor.AdjustBillingOnComplete(task, taskResult); actualQuota > 0 {
+		if bc := task.PrivateData.BillingContext; bc != nil && bc.ProviderId == 0 && bc.MainSiteDiscount != nil {
+			actualQuota = bc.MainSiteDiscount.ApplyNonCacheQuota(actualQuota)
+		}
 		RecalculateTaskQuota(ctx, task, actualQuota, "adaptor计费调整")
 		return
 	}

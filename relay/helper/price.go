@@ -179,12 +179,40 @@ func ModelPriceHelper(c *gin.Context, info *relaycommon.RelayInfo, promptTokens 
 		QuotaToPreConsume:    preConsumedQuota,
 		UserDiscount:         userDiscount,
 	}
+	priceData.MainSiteDiscount = mainSiteDiscount(info)
+	priceData.QuotaToPreConsume = priceData.MainSiteDiscount.ApplyNonCacheQuota(priceData.QuotaToPreConsume)
 
 	if common.DebugEnabled {
 		logger.LogDebug(c, "model_price_helper result: %s", priceData.ToSetting())
 	}
 	info.PriceData = priceData
 	return priceData, nil
+}
+
+func mainSiteDiscount(info *relaycommon.RelayInfo) types.MainSiteDiscount {
+	if info.ProviderId != 0 {
+		return types.MainSiteDiscount{}
+	}
+	defaults := model.GetMainSiteDiscountSettings("")
+	modelSettings := model.GetMainSiteDiscountSettingsForModels(modelDiscountModelNames(info.OriginModelName))
+	return defaults.Discount(modelSettings, info.UsingGroup)
+}
+
+func modelDiscountModelNames(modelName string) []string {
+	names := []string{modelName}
+	matchedName := ratio_setting.FormatMatchingModelName(modelName)
+	if matchedName != modelName {
+		names = append(names, matchedName)
+	}
+	searchFrom := len(modelName)
+	for {
+		separator := strings.LastIndex(modelName[:searchFrom], "-")
+		if separator <= 0 {
+			return names
+		}
+		names = append(names, modelName[:separator])
+		searchFrom = separator
+	}
 }
 
 func loadUserModelDiscount(info *relaycommon.RelayInfo, supported bool) (float64, error) {
@@ -211,6 +239,7 @@ func RefreshUserModelDiscount(info *relaycommon.RelayInfo) error {
 		return err
 	}
 	info.PriceData.UserDiscount = discount
+	info.PriceData.MainSiteDiscount = mainSiteDiscount(info)
 	if snapshot := info.TieredBillingSnapshot; snapshot != nil {
 		snapshot.UserDiscount = discount
 		snapshot.GroupRatio = info.PriceData.GroupRatioInfo.GroupRatio
@@ -221,6 +250,7 @@ func RefreshUserModelDiscount(info *relaycommon.RelayInfo) error {
 // ModelPriceHelperPerCall 按次/按量计费的 PriceHelper (MJ、Task)
 func ModelPriceHelperPerCall(c *gin.Context, info *relaycommon.RelayInfo) (types.PriceData, error) {
 	groupRatioInfo := HandleGroupRatio(c, info)
+	discount := mainSiteDiscount(info)
 	if billing_setting.GetBillingMode(info.OriginModelName) == billing_setting.BillingModePerSecond {
 		resolution, unitPrice, err := billing_setting.ResolvePerSecondPrice(info.OriginModelName, "")
 		if err != nil {
@@ -231,15 +261,16 @@ func ModelPriceHelperPerCall(c *gin.Context, info *relaycommon.RelayInfo) (types
 			freeModel = true
 		}
 		priceData := types.PriceData{
-			FreeModel:      freeModel,
-			BillingMode:    billing_setting.BillingModePerSecond,
-			BillingUnit:    "second",
-			Resolution:     resolution,
-			UnitPrice:      unitPrice,
-			ModelPrice:     unitPrice,
-			UsePrice:       true,
-			OutputCount:    1,
-			GroupRatioInfo: groupRatioInfo,
+			FreeModel:        freeModel,
+			BillingMode:      billing_setting.BillingModePerSecond,
+			BillingUnit:      "second",
+			Resolution:       resolution,
+			UnitPrice:        unitPrice,
+			ModelPrice:       unitPrice,
+			UsePrice:         true,
+			OutputCount:      1,
+			GroupRatioInfo:   groupRatioInfo,
+			MainSiteDiscount: discount,
 		}
 		return priceData, nil
 	}
@@ -291,12 +322,13 @@ func ModelPriceHelperPerCall(c *gin.Context, info *relaycommon.RelayInfo) (types
 	}
 
 	priceData := types.PriceData{
-		FreeModel:      freeModel,
-		ModelPrice:     modelPrice,
-		ModelRatio:     modelRatio,
-		UsePrice:       usePrice,
-		Quota:          quota,
-		GroupRatioInfo: groupRatioInfo,
+		FreeModel:        freeModel,
+		ModelPrice:       modelPrice,
+		ModelRatio:       modelRatio,
+		UsePrice:         usePrice,
+		Quota:            quota,
+		GroupRatioInfo:   groupRatioInfo,
+		MainSiteDiscount: discount,
 	}
 	return priceData, nil
 }
@@ -409,6 +441,8 @@ func modelPriceHelperTiered(c *gin.Context, info *relaycommon.RelayInfo, promptT
 		UserDiscount:      userDiscount,
 		BillingMode:       billing_setting.BillingModeTieredExpr,
 	}
+	priceData.MainSiteDiscount = mainSiteDiscount(info)
+	priceData.QuotaToPreConsume = priceData.MainSiteDiscount.ApplyNonCacheQuota(priceData.QuotaToPreConsume)
 
 	logger.LogDebug(c, "model_price_helper_tiered result: model=%s preConsume=%d quotaBeforeGroup=%.2f groupRatio=%.2f tier=%s", info.OriginModelName, preConsumedQuota, quotaBeforeGroup, groupRatioInfo.GroupRatio, trace.MatchedTier)
 

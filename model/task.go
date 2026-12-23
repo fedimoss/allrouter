@@ -15,6 +15,7 @@ import (
 	"github.com/QuantumNous/new-api/constant"
 	"github.com/QuantumNous/new-api/dto"
 	commonRelay "github.com/QuantumNous/new-api/relay/common"
+	"github.com/QuantumNous/new-api/types"
 	"gorm.io/gorm"
 	"gorm.io/gorm/clause"
 )
@@ -198,6 +199,8 @@ type TaskBillingContext struct {
 	ProviderOwnerReservedQuota       int                `json:"provider_owner_reserved_quota,omitempty"`
 	ProviderOwnerReservedRewardQuota int                `json:"provider_owner_reserved_reward_quota,omitempty"`
 	WalletPaidOnly                   bool               `json:"wallet_paid_only,omitempty"`
+
+	MainSiteDiscount *types.MainSiteDiscount `json:"main_site_discount,omitempty"`
 }
 
 // GetUpstreamTaskID 获取上游真实 task ID（用于与 provider 通信）

@@ -84,6 +84,9 @@ func GenerateTextOtherInfo(ctx *gin.Context, relayInfo *relaycommon.RelayInfo, m
 	if d := effectiveUserDiscount(relayInfo); d < 1 {
 		other["user_model_discount"] = d
 	}
+	if discount := relayInfo.PriceData.MainSiteDiscount; discount.Active() {
+		other["main_site_discount"] = discount
+	}
 	return other
 }
 
@@ -263,6 +266,9 @@ func GenerateMjOtherInfo(relayInfo *relaycommon.RelayInfo, priceData types.Price
 	other := make(map[string]interface{})
 	other["model_price"] = priceData.ModelPrice
 	other["group_ratio"] = priceData.GroupRatioInfo.GroupRatio
+	if discount := priceData.MainSiteDiscount; discount.Active() {
+		other["main_site_discount"] = discount
+	}
 	if priceData.GroupRatioInfo.HasSpecialRatio {
 		other["user_group_ratio"] = priceData.GroupRatioInfo.GroupSpecialRatio
 	}

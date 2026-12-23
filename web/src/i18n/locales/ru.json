@@ -6071,6 +6071,20 @@
     "Remove the recharged balance requirement?": "Снять ограничение на оплату пополненным балансом?",
     "Require recharged balance": "Требовать пополненный баланс",
     "Select groups available for the actual model": "Выберите группы, доступные для используемой модели",
-    "Unavailable for this model": "Недоступно для этой модели"
+    "Unavailable for this model": "Недоступно для этой модели",
+    "Enter 8 for 80% of the existing price. Leave blank for full price.": "Введите 8, чтобы списывать 80 % от текущей цены. Пустое поле означает полную цену.",
+    "Leave blank to inherit the main-site discount for this group.": "Оставьте поле пустым, чтобы применить скидку основного сайта для этой группы.",
+    "Main-site cache discount": "Скидка на кэш основного сайта",
+    "Main-site default discounts by billing group": "Скидки основного сайта по группам тарификации",
+    "Model discounts by billing group": "Скидки модели по группам тарификации",
+    "Save discounts": "Сохранить скидки",
+    "Clear this model discount?": "Удалить эту скидку для модели?",
+    "Configured model discounts": "Настроенные скидки для моделей",
+    "Currently unavailable": "Сейчас недоступно",
+    "Main-site discounts": "Скидки основного сайта",
+    "No billing groups are available for this model.": "Для этой модели нет доступных групп тарификации.",
+    "Search models and billing groups": "Найти модель или группу тарификации",
+    "Unknown model": "Неизвестная модель",
+    "Main-site discount {{discount}}x": "?????? ????????? ????? {{discount}}x"
   }
 }

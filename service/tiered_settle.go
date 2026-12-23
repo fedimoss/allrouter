@@ -1,9 +1,12 @@
 package service
 
 import (
+	"github.com/QuantumNous/new-api/common"
 	"github.com/QuantumNous/new-api/dto"
 	"github.com/QuantumNous/new-api/pkg/billingexpr"
 	relaycommon "github.com/QuantumNous/new-api/relay/common"
+	"github.com/QuantumNous/new-api/types"
+	"github.com/shopspring/decimal"
 )
 
 // TieredResultWrapper wraps billingexpr.TieredResult for use at the service layer.
@@ -173,10 +176,45 @@ func TryTieredSettle(relayInfo *relaycommon.RelayInfo, params billingexpr.TokenP
 	return true, tr.ActualQuotaAfterGroup, &tr
 }
 
+func composeTieredQuota(info *relaycommon.RelayInfo, tieredQuota int, result *billingexpr.TieredResult, surcharge decimal.Decimal) (int, *common.QuotaClamp) {
+	var discount types.MainSiteDiscount
+	if info != nil {
+		discount = info.PriceData.MainSiteDiscount
+	}
+	if surcharge.IsZero() && !discount.Active() {
+		if result != nil {
+			return tieredQuota, result.Clamp
+		}
+		return tieredQuota, nil
+	}
+	if result != nil && info != nil && info.TieredBillingSnapshot != nil {
+		group := decimal.NewFromFloat(info.TieredBillingSnapshot.GroupRatio)
+		base := decimal.NewFromFloat(result.ActualQuotaBeforeGroup).Mul(group).Add(surcharge)
+		if !discount.Active() {
+			return common.QuotaFromDecimalChecked(base)
+		}
+		cache := decimal.NewFromFloat(result.CacheQuotaBeforeGroup).Mul(group)
+		quota, clamp := common.QuotaFromDecimalChecked(discount.Apply(base, cache))
+		if tieredQuota > 0 {
+			quota = max(1, quota)
+		}
+		return quota, clamp
+	}
+	// The fallback quota already includes the discount on estimated usage.
+	return common.QuotaFromDecimalChecked(decimal.NewFromInt(int64(tieredQuota)).Add(discount.Apply(surcharge, decimal.Zero)))
+}
+
 // tieredSettlementFallbackQuota returns a base-model quota. Provider-facing
 // requests apply their import/public pricing after this function, so using the
 // already marked-up FinalPreConsumedQuota there would apply the markup twice.
 func tieredSettlementFallbackQuota(relayInfo *relaycommon.RelayInfo, snap *billingexpr.BillingSnapshot) int {
+	if relayInfo != nil && snap != nil && relayInfo.ProviderId == 0 {
+		price := relayInfo.PriceData
+		reservedAtDiscount := price.QuotaToPreConsume > 0 && price.QuotaToPreConsume < snap.EstimatedQuotaAfterGroup
+		if price.MainSiteDiscount.Active() || reservedAtDiscount {
+			return price.MainSiteDiscount.ApplyNonCacheQuota(billingexpr.QuotaRound(snap.EstimatedQuotaBeforeGroup * snap.GroupRatio))
+		}
+	}
 	if relayInfo != nil && relayInfo.ProviderId <= 0 && relayInfo.FinalPreConsumedQuota > 0 {
 		return relayInfo.FinalPreConsumedQuota
 	}

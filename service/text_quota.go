@@ -309,26 +309,6 @@ func isLegacyClaudeDerivedOpenAIUsage(relayInfo *relaycommon.RelayInfo, usage *d
 	return usage.ClaudeCacheCreation5mTokens > 0 || usage.ClaudeCacheCreation1hTokens > 0
 }
 
-func composeTieredTextQuota(relayInfo *relaycommon.RelayInfo, summary textQuotaSummary, tieredQuota int, tieredResult *billingexpr.TieredResult) (int, *common.QuotaClamp) {
-	if summary.ToolCallSurchargeQuota.IsZero() {
-		if tieredResult != nil {
-			return tieredQuota, tieredResult.Clamp
-		}
-		return tieredQuota, nil
-	}
-
-	if tieredResult != nil && relayInfo != nil {
-		if snap := relayInfo.TieredBillingSnapshot; snap != nil {
-			return common.QuotaFromDecimalChecked(decimal.NewFromFloat(tieredResult.ActualQuotaBeforeGroup).
-				Mul(decimal.NewFromFloat(snap.GroupRatio)).
-				Add(summary.ToolCallSurchargeQuota))
-		}
-	}
-
-	return common.QuotaFromDecimalChecked(decimal.NewFromInt(int64(tieredQuota)).
-		Add(summary.ToolCallSurchargeQuota))
-}
-
 func applyTieredTextBilling(relayInfo *relaycommon.RelayInfo, usage *dto.Usage, summary textQuotaSummary) (textQuotaSummary, *billingexpr.TieredResult, bool) {
 	if relayInfo == nil || relayInfo.TieredBillingSnapshot == nil {
 		return summary, nil, false
@@ -340,7 +320,7 @@ func applyTieredTextBilling(relayInfo *relaycommon.RelayInfo, usage *dto.Usage, 
 		// the entire pre-consume. Use the frozen base-model estimate instead.
 		fallbackQuota := tieredSettlementFallbackQuota(relayInfo, relayInfo.TieredBillingSnapshot)
 		var finalClamp *common.QuotaClamp
-		summary.Quota, finalClamp = composeTieredTextQuota(relayInfo, summary, fallbackQuota, nil)
+		summary.Quota, finalClamp = composeTieredQuota(relayInfo, fallbackQuota, nil, summary.ToolCallSurchargeQuota)
 		relayInfo.QuotaClamp = finalClamp
 		return summary, nil, true
 	}
@@ -361,7 +341,7 @@ func applyTieredTextBilling(relayInfo *relaycommon.RelayInfo, usage *dto.Usage, 
 	// produced by the final expression + surcharge calculation so logs describe
 	// the quota that is actually settled.
 	var finalClamp *common.QuotaClamp
-	summary.Quota, finalClamp = composeTieredTextQuota(relayInfo, summary, quota, result)
+	summary.Quota, finalClamp = composeTieredQuota(relayInfo, quota, result, summary.ToolCallSurchargeQuota)
 	if result != nil {
 		snap := relayInfo.TieredBillingSnapshot
 		summary.CacheQuotaComponent = decimal.NewFromFloat(result.CacheQuotaBeforeGroup).
@@ -581,6 +561,7 @@ func calculateTextQuotaSummary(ctx *gin.Context, relayInfo *relaycommon.RelayInf
 		quotaCalculateDecimal = quotaCalculateDecimal.Add(dImageGenerationCallQuota)
 
 		quotaCalculateDecimal = relayInfo.PriceData.ApplyOtherRatiosToDecimal(quotaCalculateDecimal)
+		quotaCalculateDecimal = relayInfo.PriceData.MainSiteDiscount.Apply(quotaCalculateDecimal, cacheQuotaComponent)
 
 		if !ratio.IsZero() && quotaCalculateDecimal.LessThanOrEqual(decimal.Zero) {
 			quotaCalculateDecimal = decimal.NewFromInt(1)
@@ -597,7 +578,12 @@ func calculateTextQuotaSummary(ctx *gin.Context, relayInfo *relaycommon.RelayInf
 		quotaCalculateDecimal = quotaCalculateDecimal.Add(audioInputQuota)
 		quotaCalculateDecimal = quotaCalculateDecimal.Add(dImageGenerationCallQuota)
 		quotaCalculateDecimal = relayInfo.PriceData.ApplyOtherRatiosToDecimal(quotaCalculateDecimal)
+		discount := relayInfo.PriceData.MainSiteDiscount
+		quotaCalculateDecimal = discount.Apply(quotaCalculateDecimal, decimal.Zero)
 		quota, clamp := common.QuotaFromDecimalChecked(quotaCalculateDecimal)
+		if discount.Active() && quotaCalculateDecimal.IsPositive() {
+			quota = max(1, quota)
+		}
 		summary.Quota = quota
 		noteQuotaClamp(relayInfo, clamp)
 	}

@@ -8,6 +8,7 @@ import (
 	"sync"
 
 	"github.com/QuantumNous/new-api/common"
+	"github.com/QuantumNous/new-api/setting/ratio_setting"
 
 	"github.com/samber/lo"
 	"gorm.io/gorm"
@@ -27,6 +28,13 @@ type Ability struct {
 type AbilityWithChannel struct {
 	Ability
 	ChannelType int `json:"channel_type"`
+}
+
+func abilityModelNames(name string) []string {
+	if matched := ratio_setting.FormatMatchingModelName(name); matched != name {
+		return []string{name, matched}
+	}
+	return []string{name}
 }
 
 // MarketplaceChannelStatus summarizes the current local routing state for a

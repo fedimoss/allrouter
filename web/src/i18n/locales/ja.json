@@ -6001,6 +6001,20 @@
     "Remove the recharged balance requirement?": "チャージ残高の制限を解除しますか？",
     "Require recharged balance": "チャージ残高を必須にする",
     "Select groups available for the actual model": "実際に使うモデルを利用できるグループを選択してください",
-    "Unavailable for this model": "このモデルでは利用できません"
+    "Unavailable for this model": "このモデルでは利用できません",
+    "Enter 8 for 80% of the existing price. Leave blank for full price.": "8 を入力すると既存価格の 80% になります。空欄の場合は通常価格です。",
+    "Leave blank to inherit the main-site discount for this group.": "空欄の場合は、このグループのメインサイトの既定割引が適用されます。",
+    "Main-site cache discount": "メインサイトのキャッシュ割引",
+    "Main-site default discounts by billing group": "メインサイトの課金グループ別既定割引",
+    "Model discounts by billing group": "モデルの課金グループ別割引",
+    "Save discounts": "割引を保存",
+    "Clear this model discount?": "このモデル割引を削除しますか？",
+    "Configured model discounts": "設定済みのモデル割引",
+    "Currently unavailable": "現在利用できません",
+    "Main-site discounts": "メインサイトの割引",
+    "No billing groups are available for this model.": "このモデルで利用できる課金グループはありません。",
+    "Search models and billing groups": "モデルまたは課金グループを検索",
+    "Unknown model": "不明なモデル",
+    "Main-site discount {{discount}}x": "???????? {{discount}}x"
   }
 }

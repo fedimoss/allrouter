@@ -594,6 +594,7 @@ func RelayTaskSubmit(c *gin.Context, info *relaycommon.RelayInfo) (*TaskSubmitRe
 	if info.PriceData.BaseQuota == 0 {
 		info.PriceData.BaseQuota = info.PriceData.Quota
 	}
+	info.PriceData.Quota = info.PriceData.MainSiteDiscount.ApplyNonCacheQuota(info.PriceData.Quota)
 	providerUnitCount := decimal.NewFromInt(int64(info.GetEstimatePromptTokens()))
 	if info.PriceData.BillingMode == billing_setting.BillingModePerSecond {
 		providerUnitCount = decimal.NewFromFloat(info.PriceData.UnitCount)
@@ -786,7 +787,7 @@ func recalcQuotaFromRatios(c *gin.Context, info *relaycommon.RelayInfo, ratios m
 		common.SetContextKey(c, constant.ContextKeyProviderUserQuota, providerQuota)
 		return providerQuota
 	}
-	return mainSiteQuota
+	return info.PriceData.MainSiteDiscount.ApplyNonCacheQuota(mainSiteQuota)
 }
 
 var fetchRespBuilders = map[int]func(c *gin.Context) (respBody []byte, taskResp *dto.TaskError){

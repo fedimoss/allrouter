@@ -23,6 +23,7 @@ import { useTranslation } from 'react-i18next';
 
 import ModelPricingCombined from '../../pages/Setting/Ratio/ModelPricingCombined';
 import ModelPaidQuotaRules from '../../pages/Setting/Ratio/ModelPaidQuotaRules';
+import MainSiteDiscountSettings from '../../pages/Setting/Ratio/MainSiteDiscountSettings';
 import GroupRatioSettings from '../../pages/Setting/Ratio/GroupRatioSettings';
 import ModelRatioNotSetEditor from '../../pages/Setting/Ratio/ModelRationNotSetEditor';
 import UpstreamRatioSync from '../../pages/Setting/Ratio/UpstreamRatioSync';
@@ -105,6 +106,12 @@ const RatioSetting = () => {
             itemKey='paid_quota_rules'
           >
             <ModelPaidQuotaRules />
+          </Tabs.TabPane>
+          <Tabs.TabPane
+            tab={t('Main-site discounts')}
+            itemKey='main_site_discounts'
+          >
+            <MainSiteDiscountSettings />
           </Tabs.TabPane>
           <Tabs.TabPane tab={t('分组相关设置')} itemKey='group'>
             <GroupRatioSettings options={inputs} refresh={onRefresh} />

@@ -42,6 +42,9 @@ type QuotaInfo struct {
 	// 仅余额支付时由调用方传入；音频/WSS 计费无缓存部分，
 	// 折扣作用于全部输入输出 token；UsePrice（按次）不打折。
 	UserDiscount float64
+
+	MainSiteDiscount types.MainSiteDiscount
+	CachedTextTokens int
 }
 
 func RecordRelayTotalTokenUsage(relayInfo *relaycommon.RelayInfo, totalTokens int) {
@@ -80,7 +83,7 @@ func calculateAudioQuota(info QuotaInfo) (int, *common.QuotaClamp) {
 		groupRatio := decimal.NewFromFloat(info.GroupRatio)
 
 		quota := modelPrice.Mul(quotaPerUnit).Mul(groupRatio)
-		return common.QuotaFromDecimalChecked(quota)
+		return common.QuotaFromDecimalChecked(info.MainSiteDiscount.Apply(quota, decimal.Zero))
 	}
 
 	completionRatio := decimal.NewFromFloat(ratio_setting.GetCompletionRatio(info.ModelName))
@@ -102,20 +105,29 @@ func calculateAudioQuota(info QuotaInfo) (int, *common.QuotaClamp) {
 	quota = quota.Add(inputAudioTokens.Mul(audioRatio))
 	quota = quota.Add(outputAudioTokens.Mul(audioRatio).Mul(audioCompletionRatio))
 
+	// Ratio billing here includes cached text in the input text charge.
+	cache := decimal.Zero
+	if info.MainSiteDiscount.Active() {
+		cache = decimal.NewFromInt(int64(max(0, min(info.CachedTextTokens, info.InputDetails.TextTokens))))
+	}
 	// 用户专属折扣：只作用于输入输出 token（音频路径无缓存部分），
 	// UsePrice（按次）不打折；仅余额支付时由调用方传入非 1 折扣
-	if !info.UsePrice && info.UserDiscount > 0 && info.UserDiscount < 1 {
-		quota = quota.Mul(decimal.NewFromFloat(info.UserDiscount))
+	if info.UserDiscount > 0 && info.UserDiscount < 1 {
+		quota = quota.Sub(cache).Mul(decimal.NewFromFloat(info.UserDiscount)).Add(cache)
 	}
 
-	quota = quota.Mul(ratio)
+	quota = info.MainSiteDiscount.Apply(quota.Mul(ratio), cache.Mul(ratio))
 
 	// If ratio is not zero and quota is less than or equal to zero, set quota to 1
 	if !ratio.IsZero() && quota.LessThanOrEqual(decimal.Zero) {
 		quota = decimal.NewFromInt(1)
 	}
 
-	return common.QuotaFromDecimalChecked(quota)
+	amount, clamp := common.QuotaFromDecimalChecked(quota)
+	if info.MainSiteDiscount.Active() && quota.IsPositive() {
+		amount = max(1, amount)
+	}
+	return amount, clamp
 }
 
 func PreWssConsumeQuota(ctx *gin.Context, relayInfo *relaycommon.RelayInfo, usage *dto.RealtimeUsage) error {
@@ -179,10 +191,12 @@ func PreWssConsumeQuota(ctx *gin.Context, relayInfo *relaycommon.RelayInfo, usag
 			TextTokens:  textOutTokens,
 			AudioTokens: audioOutTokens,
 		},
-		ModelName:  modelName,
-		UsePrice:   relayInfo.UsePrice,
-		ModelRatio: modelRatio,
-		GroupRatio: actualGroupRatio,
+		ModelName:        modelName,
+		UsePrice:         relayInfo.UsePrice,
+		ModelRatio:       modelRatio,
+		GroupRatio:       actualGroupRatio,
+		MainSiteDiscount: relayInfo.PriceData.MainSiteDiscount,
+		CachedTextTokens: usage.InputTokenDetails.CachedTokens,
 
 		UserDiscount: func() float64 {
 			if relayInfo.ProviderId > 0 {
@@ -201,10 +215,7 @@ func PreWssConsumeQuota(ctx *gin.Context, relayInfo *relaycommon.RelayInfo, usag
 		if ok, tieredQuota, result := TryTieredSettle(relayInfo, tieredParams); ok {
 			quota = tieredQuota
 			tieredResult = result
-			clamp = nil
-			if result != nil {
-				clamp = result.Clamp
-			}
+			quota, clamp = composeTieredQuota(relayInfo, tieredQuota, result, decimal.Zero)
 		}
 	}
 	if relayInfo.ProviderId > 0 {
@@ -289,10 +300,12 @@ func PostWssConsumeQuota(ctx *gin.Context, relayInfo *relaycommon.RelayInfo, mod
 			TextTokens:  textOutTokens,
 			AudioTokens: audioOutTokens,
 		},
-		ModelName:  modelName,
-		UsePrice:   usePrice,
-		ModelRatio: modelRatio,
-		GroupRatio: groupRatio,
+		ModelName:        modelName,
+		UsePrice:         usePrice,
+		ModelRatio:       modelRatio,
+		GroupRatio:       groupRatio,
+		MainSiteDiscount: relayInfo.PriceData.MainSiteDiscount,
+		CachedTextTokens: usage.InputTokenDetails.CachedTokens,
 
 		UserDiscount: func() float64 {
 			if relayInfo.ProviderId > 0 {
@@ -302,13 +315,12 @@ func PostWssConsumeQuota(ctx *gin.Context, relayInfo *relaycommon.RelayInfo, mod
 		}(),
 	}
 
+	if quotaInfo.MainSiteDiscount.Active() {
+		quotaInfo.ModelPrice = modelPrice
+	}
 	quota, clamp := calculateAudioQuota(quotaInfo)
 	if tieredOk {
-		quota = tieredQuota
-		clamp = nil
-		if tieredResult != nil {
-			clamp = tieredResult.Clamp
-		}
+		quota, clamp = composeTieredQuota(relayInfo, tieredQuota, tieredResult, decimal.Zero)
 	}
 	noteQuotaClamp(relayInfo, clamp)
 
@@ -472,10 +484,12 @@ func PostAudioConsumeQuota(ctx *gin.Context, relayInfo *relaycommon.RelayInfo, u
 			TextTokens:  textOutTokens,
 			AudioTokens: audioOutTokens,
 		},
-		ModelName:  relayInfo.OriginModelName,
-		UsePrice:   usePrice,
-		ModelRatio: modelRatio,
-		GroupRatio: groupRatio,
+		ModelName:        relayInfo.OriginModelName,
+		UsePrice:         usePrice,
+		ModelRatio:       modelRatio,
+		GroupRatio:       groupRatio,
+		MainSiteDiscount: relayInfo.PriceData.MainSiteDiscount,
+		CachedTextTokens: usage.PromptTokensDetails.CachedTokens,
 
 		UserDiscount: func() float64 {
 			if relayInfo.ProviderId > 0 {
@@ -485,13 +499,12 @@ func PostAudioConsumeQuota(ctx *gin.Context, relayInfo *relaycommon.RelayInfo, u
 		}(),
 	}
 
+	if quotaInfo.MainSiteDiscount.Active() {
+		quotaInfo.ModelPrice = modelPrice
+	}
 	quota, clamp := calculateAudioQuota(quotaInfo)
 	if tieredOk {
-		quota = tieredQuota
-		clamp = nil
-		if tieredResult != nil {
-			clamp = tieredResult.Clamp
-		}
+		quota, clamp = composeTieredQuota(relayInfo, tieredQuota, tieredResult, decimal.Zero)
 	}
 	noteQuotaClamp(relayInfo, clamp)
 

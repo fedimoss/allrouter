@@ -6080,6 +6080,20 @@
     "Remove the recharged balance requirement?": "Remove the recharged balance requirement?",
     "Require recharged balance": "Require recharged balance",
     "Select groups available for the actual model": "Select groups available for the actual model",
-    "Unavailable for this model": "Unavailable for this model"
+    "Unavailable for this model": "Unavailable for this model",
+    "Enter 8 for 80% of the existing price. Leave blank for full price.": "Enter 8 for 80% of the existing price. Leave blank for full price.",
+    "Leave blank to inherit the main-site discount for this group.": "Leave blank to inherit the main-site discount for this group.",
+    "Main-site cache discount": "Main-site cache discount",
+    "Main-site default discounts by billing group": "Main-site default discounts by billing group",
+    "Model discounts by billing group": "Model discounts by billing group",
+    "Save discounts": "Save discounts",
+    "Clear this model discount?": "Clear this model discount?",
+    "Configured model discounts": "Configured model discounts",
+    "Currently unavailable": "Currently unavailable",
+    "Main-site discounts": "Main-site discounts",
+    "No billing groups are available for this model.": "No billing groups are available for this model.",
+    "Search models and billing groups": "Search models and billing groups",
+    "Unknown model": "Unknown model",
+    "Main-site discount {{discount}}x": "Main-site discount {{discount}}x"
   }
 }

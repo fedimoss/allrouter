@@ -986,7 +986,11 @@ export const calculateModelPrice = ({
       Array.isArray(record.enable_groups) &&
       record.enable_groups.length > 0
     ) {
-      record.enable_groups.forEach((g) => {
+      const candidates =
+        record.group_prices && record.enable_groups.includes('all')
+          ? Object.keys(groupRatio)
+          : record.enable_groups;
+      candidates.forEach((g) => {
         const r = groupRatio[g];
         const pricing = record.group_prices?.[g] || record;
         const unitPrice =

@@ -6013,6 +6013,20 @@
     "Remove the recharged balance requirement?": "移除此模型的充值余额限制？",
     "Require recharged balance": "设为仅充值余额",
     "Select groups available for the actual model": "请选择实际模型可调用的分组",
-    "Unavailable for this model": "该模型在此分组不可用"
+    "Unavailable for this model": "该模型在此分组不可用",
+    "Enter 8 for 80% of the existing price. Leave blank for full price.": "填 8 表示按现有价格的 8 折计费，留空按原价计费。",
+    "Leave blank to inherit the main-site discount for this group.": "留空时继承该分组的主站默认折扣。",
+    "Main-site cache discount": "主站缓存折扣",
+    "Main-site default discounts by billing group": "主站默认分组折扣",
+    "Model discounts by billing group": "模型分组折扣",
+    "Save discounts": "保存折扣",
+    "Clear this model discount?": "清除这条模型折扣？",
+    "Configured model discounts": "已配置的模型折扣",
+    "Currently unavailable": "当前不可用",
+    "Main-site discounts": "主站分组折扣",
+    "No billing groups are available for this model.": "此模型当前没有可用的调用分组。",
+    "Search models and billing groups": "搜索模型或调用分组",
+    "Unknown model": "未知模型",
+    "???? {{discount}}x": "???? {{discount}}x"
   }
 }
