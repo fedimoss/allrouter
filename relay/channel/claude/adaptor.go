@@ -8,6 +8,7 @@ import (
 	"net/url"
 	"strings"
 
+	"github.com/QuantumNous/new-api/constant"
 	"github.com/QuantumNous/new-api/dto"
 	"github.com/QuantumNous/new-api/relay/channel"
 	relaycommon "github.com/QuantumNous/new-api/relay/common"
@@ -26,6 +27,10 @@ func (a *Adaptor) ConvertGeminiRequest(*gin.Context, *relaycommon.RelayInfo, *dt
 }
 
 func (a *Adaptor) ConvertClaudeRequest(c *gin.Context, info *relaycommon.RelayInfo, request *dto.ClaudeRequest) (any, error) {
+	// 只对 Anthropic 渠道补默认缓存断点；其他渠道会复用这个 adaptor，不能误伤。
+	if info != nil && info.ChannelType == constant.ChannelTypeAnthropic {
+		ensureDefaultPromptCacheControl(request)
+	}
 	return request, nil
 }
 
@@ -99,7 +104,15 @@ func (a *Adaptor) ConvertOpenAIRequest(c *gin.Context, info *relaycommon.RelayIn
 	if request == nil {
 		return nil, errors.New("request is nil")
 	}
-	return RequestOpenAI2ClaudeMessage(c, *request)
+	claudeRequest, err := RequestOpenAI2ClaudeMessage(c, *request)
+	if err != nil {
+		return nil, err
+	}
+	// 只对 Anthropic 渠道补默认缓存断点；AWS/Vertex 的 Claude 模式直接调用转换函数，不受影响。
+	if info != nil && info.ChannelType == constant.ChannelTypeAnthropic {
+		ensureDefaultPromptCacheControl(claudeRequest)
+	}
+	return claudeRequest, nil
 }
 
 func (a *Adaptor) ConvertRerankRequest(c *gin.Context, relayMode int, request dto.RerankRequest) (any, error) {
