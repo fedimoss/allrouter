@@ -123,7 +123,7 @@ const DesignThemeToggle = () => {
 
 const LANG_OPTIONS = [
   { value: 'zh-CN', label: '中文' },
-  { value: 'en', label: 'EN' },
+  // { value: 'en', label: 'EN' },
 ];
 
 const DesignLangToggle = ({ currentLang, onChange }) => {

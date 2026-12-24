@@ -20,8 +20,12 @@ For commercial licensing, please contact support@quantumnous.com
 import React from 'react';
 import { Button, Dropdown } from '@douyinfe/semi-ui';
 import { Languages } from 'lucide-react';
+import { useLocation } from 'react-router-dom';
 
 const LanguageSelector = ({ currentLang, onLanguageChange, t }) => {
+  const { pathname } = useLocation();
+  const isDocsPage = pathname === '/docs' || pathname.startsWith('/docs/');
+
   return (
     <Dropdown
       position='bottomRight'
@@ -40,12 +44,14 @@ const LanguageSelector = ({ currentLang, onLanguageChange, t }) => {
           >
             繁體中文
           </Dropdown.Item> */}
-          <Dropdown.Item
-            onClick={() => onLanguageChange('en')}
-            className={`!px-3 !py-1.5 !text-sm !text-semi-color-text-0 dark:!text-gray-200 ${currentLang === 'en' ? '!bg-semi-color-primary-light-default dark:!bg-blue-600 !font-semibold' : 'hover:!bg-semi-color-fill-1 dark:hover:!bg-gray-600'}`}
-          >
-            English
-          </Dropdown.Item>
+          {!isDocsPage && (
+            <Dropdown.Item
+              onClick={() => onLanguageChange('en')}
+              className={`!px-3 !py-1.5 !text-sm !text-semi-color-text-0 dark:!text-gray-200 ${currentLang === 'en' ? '!bg-semi-color-primary-light-default dark:!bg-blue-600 !font-semibold' : 'hover:!bg-semi-color-fill-1 dark:hover:!bg-gray-600'}`}
+            >
+              English
+            </Dropdown.Item>
+          )}
           {/* <Dropdown.Item
             onClick={() => onLanguageChange('fr')}
             className={`!px-3 !py-1.5 !text-sm !text-semi-color-text-0 dark:!text-gray-200 ${currentLang === 'fr' ? '!bg-semi-color-primary-light-default dark:!bg-blue-600 !font-semibold' : 'hover:!bg-semi-color-fill-1 dark:hover:!bg-gray-600'}`}

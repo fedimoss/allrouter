@@ -1,8 +1,6 @@
 import React, { useContext, useEffect, useMemo } from 'react';
 import { Anchor } from '@douyinfe/semi-ui';
-import { useTranslation } from 'react-i18next';
 import { useSearchParams } from 'react-router-dom';
-import { normalizeLanguage } from '../../i18n/language';
 import docsZhCNMd from './docs_content.md?raw';
 // import docsZhTWMd from './docs_content.zh-TW.md?raw';
 import docsEnMd from './docs_content.en.md?raw';
@@ -23,6 +21,7 @@ import {
 import { StatusContext } from '../../context/Status';
 
 const DOCS_UPDATED_AT = '2026-04-17';
+const DOCS_LANGUAGE = 'zh-CN';
 const USAGE_CONTENT_MAP = {
   'zh-CN': docsZhCNMd,
   // 'zh-TW': docsZhTWMd,
@@ -129,7 +128,6 @@ const generateAnchorId = (rawText, anchorCountMap) => {
 };
 
 const Docs = () => {
-  const { i18n } = useTranslation();
   const [statusState] = useContext(StatusContext);
   const [searchParams, setSearchParams] = useSearchParams();
   const docsSystemName = statusState?.status?.system_name || getSystemName();
@@ -164,9 +162,7 @@ const Docs = () => {
     [docsSystemName],
   );
 
-  const language = normalizeLanguage(
-    i18n.resolvedLanguage || i18n.language || 'zh-CN',
-  );
+  const language = DOCS_LANGUAGE;
   const docsUiText = docsUiTextMap[language] || docsUiTextMap.default;
 
   const requestedDocKey = searchParams.get('doc');

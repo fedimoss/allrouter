@@ -53,9 +53,9 @@
 
 `api_key=sk\-xxxxxxxxxxxxxxxxxxxxxxxxxx`
 
-`modelname=gpt\-5.4`（可在模型广场中直接复制）
+`modelname=deepseek`（可在模型广场中直接复制）
 
-![image 4](/docs_images/openclaw_4.png)
+<!-- ![image 4](/docs_images/openclaw_4.png) -->
 
 ![image 5](/docs_images/openclaw_5.png)
 

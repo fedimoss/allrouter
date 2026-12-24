@@ -291,7 +291,7 @@ AllRouter.AI 整合了 Kimi、Deepseek、GLM 等知名大模型，通过统一�
 
 ![image 24](/docs_images/img_24.png)
 
-# 使用示例
+<!-- # 使用示例
 
 以在 Claude Code 中使用 AllRouter 的方法为例。
 
@@ -391,4 +391,4 @@ ANTHROPIC\_MODEL=令牌名称
 
 ▲ 若遇到「Do you want to use this API key」选择 Yes 即可。
 
-![image 28](/docs_images/img_28.png)
+![image 28](/docs_images/img_28.png) -->
