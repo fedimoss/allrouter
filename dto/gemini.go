@@ -245,6 +245,7 @@ func (g *GeminiInlineData) UnmarshalJSON(data []byte) error {
 type FunctionCall struct {
 	FunctionName string `json:"name"`
 	Arguments    any    `json:"args"`
+	WillContinue *bool  `json:"willContinue,omitempty"`
 }
 
 type GeminiFunctionResponse struct {
@@ -453,11 +454,21 @@ func (c *GeminiChatGenerationConfig) UnmarshalJSON(data []byte) error {
 type MediaResolution string
 
 type GeminiChatCandidate struct {
+	GroundingMetadata *GeminiGroundingMetadata `json:"groundingMetadata,omitempty"`
 	Content           GeminiChatContent        `json:"content"`
 	FinishReason      *string                  `json:"finishReason"`
 	ContinuationToken json.RawMessage          `json:"continuationToken,omitempty"`
 	Index             int64                    `json:"index"`
 	SafetyRatings     []GeminiChatSafetyRating `json:"safetyRatings"`
+}
+
+type GeminiGroundingMetadata struct {
+	WebSearchQueries   []string        `json:"webSearchQueries,omitempty"`
+	ImageSearchQueries []string        `json:"imageSearchQueries,omitempty"`
+	RetrievalQueries   []string        `json:"retrievalQueries,omitempty"`
+	GroundingChunks    json.RawMessage `json:"groundingChunks,omitempty"`
+	GroundingSupports  json.RawMessage `json:"groundingSupports,omitempty"`
+	SearchEntryPoint   json.RawMessage `json:"searchEntryPoint,omitempty"`
 }
 
 type GeminiChatSafetyRating struct {

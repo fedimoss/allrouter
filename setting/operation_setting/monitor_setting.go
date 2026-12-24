@@ -4,12 +4,14 @@ import (
 	"os"
 	"strconv"
 
+	"github.com/QuantumNous/new-api/common"
 	"github.com/QuantumNous/new-api/setting/config"
 )
 
 type MonitorSetting struct {
-	AutoTestChannelEnabled bool    `json:"auto_test_channel_enabled"`
-	AutoTestChannelMinutes float64 `json:"auto_test_channel_minutes"`
+	AutoTestChannelEnabled        bool    `json:"auto_test_channel_enabled"`
+	AutoTestChannelMinutes        float64 `json:"auto_test_channel_minutes"`
+	AutoTestChannelModelAllowlist string  `json:"auto_test_channel_model_allowlist"`
 }
 
 // 默认配置
@@ -24,12 +26,17 @@ func init() {
 }
 
 func GetMonitorSetting() *MonitorSetting {
+	// Option updates hold this lock. Return a snapshot rather than exposing
+	// mutable settings to scheduled jobs and status-request goroutines.
+	common.OptionMapRWMutex.RLock()
+	snapshot := monitorSetting
+	common.OptionMapRWMutex.RUnlock()
 	if os.Getenv("CHANNEL_TEST_FREQUENCY") != "" {
 		frequency, err := strconv.Atoi(os.Getenv("CHANNEL_TEST_FREQUENCY"))
 		if err == nil && frequency > 0 {
-			monitorSetting.AutoTestChannelEnabled = true
-			monitorSetting.AutoTestChannelMinutes = float64(frequency)
+			snapshot.AutoTestChannelEnabled = true
+			snapshot.AutoTestChannelMinutes = float64(frequency)
 		}
 	}
-	return &monitorSetting
+	return &snapshot
 }

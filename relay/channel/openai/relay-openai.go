@@ -132,6 +132,8 @@ func OaiStreamHandler(c *gin.Context, info *relaycommon.RelayInfo, resp *http.Re
 	var toolCount int
 	var usage = &dto.Usage{}
 	var streamItems []string // store stream items
+	var toolCounter chatToolCounter
+	defer toolCounter.commit(info)
 	var lastStreamData string
 	var secondLastStreamData string // 存储倒数第二个stream data，用于音频模型
 	// DeepSeek 可能在结束原因之后补发用量，先决定是否延迟 Messages 流的结束事件。
@@ -156,6 +158,8 @@ func OaiStreamHandler(c *gin.Context, info *relaycommon.RelayInfo, resp *http.Re
 
 			lastStreamData = data
 			streamItems = append(streamItems, data)
+			toolCounter.observe(data)
+			info.ApplyVendorToolUsage([]byte(data))
 		}
 	})
 
@@ -256,6 +260,8 @@ func OpenaiHandler(c *gin.Context, info *relaycommon.RelayInfo, resp *http.Respo
 	if oaiError := simpleResponse.GetOpenAIError(); oaiError != nil && oaiError.Type != "" {
 		return nil, types.WithOpenAIError(*oaiError, service.NormalizeUpstreamStatusCode(resp.StatusCode))
 	}
+	countChatResponseTools(info, &simpleResponse)
+	info.ApplyVendorToolUsage(responseBody)
 	// 如果请求格式为 Responses API，记录上游 Chat Completions 响应体日志（用于兼容性调试），
 	// 并将非流式 Chat Completions 响应转换为 Responses 响应格式
 	if info != nil && info.RelayFormat == types.RelayFormatOpenAIResponses {
@@ -675,6 +681,13 @@ func OpenaiHandlerWithUsage(c *gin.Context, info *relaycommon.RelayInfo, resp *h
 func applyUsagePostProcessing(info *relaycommon.RelayInfo, usage *dto.Usage, responseBody []byte) {
 	if info == nil || usage == nil {
 		return
+	}
+	// Inspect the original usage only on a probe: re-encoding dto.Usage
+	// materializes a zero even when the upstream didn't report cache hits.
+	if info.IsChannelTest {
+		if hits, ok := extractCachedTokensFromBody(responseBody); ok {
+			info.ChannelTestCachedTokens = &hits
+		}
 	}
 	// 仅在 DeepSeek Messages→Chat 路径补充其顶层专有计数字段。
 	if usesDeepSeekMessagesChat(info) && usage.CompletionTokenDetails.ReasoningTokens == 0 {

@@ -26,11 +26,14 @@ import {
   degradedPerformanceBuckets,
   formatPerformanceLatency,
   formatPerformanceRate,
+  formatTps,
   highestTpsGroup,
   performanceChartSeries,
+  performanceMetricColumns,
   performanceThroughput,
   performanceValue,
   unhealthyUpstreamBuckets,
+  windowSuccessRate,
 } from './modelPerformanceUtils';
 
 const SectionTitle = ({ icon: Icon, title, description, accent }) => (
@@ -74,38 +77,38 @@ const MetricCard = ({ icon: Icon, label, value, color, hint }) => (
   </div>
 );
 
-const RateHistory = ({ row }) => (
-  <div className='flex items-center gap-2'>
-    {row.series?.length > 0 && (
-      <div className='flex shrink-0 gap-px items-end w-20 sm:w-24 h-3'>
-        {row.series.map(({ ts, success_rate: rate }) => (
-          <Tooltip
-            key={ts}
-            content={`${new Date(ts * 1000).toLocaleString()} · ${formatPerformanceRate(rate)}`}
-          >
-            <span
-              className='flex-1 max-w-2 rounded-sm'
-              style={{
-                background: rateColor(rate),
-                height: 4 + 8 * Math.pow(rate / 100, 5),
-              }}
-            />
-          </Tooltip>
-        ))}
-      </div>
-    )}
-    <span style={{ color: rateColor(row.success_rate) }}>
-      {formatPerformanceRate(row.success_rate)}
-    </span>
-  </div>
-);
+const RateHistory = ({ row }) => {
+  const hasRate =
+    performanceValue(row.success_rate) !== null && row.success_rate <= 100;
+  return (
+    <div className='flex items-center gap-2'>
+      {hasRate && row.series?.length > 0 && (
+        <div className='flex shrink-0 gap-px items-end w-20 sm:w-24 h-3'>
+          {row.series.map(({ ts, success_rate: rate }) => (
+            <Tooltip
+              key={ts}
+              content={`${new Date(ts * 1000).toLocaleString()} · ${formatPerformanceRate(rate)}`}
+            >
+              <span
+                className='flex-1 min-w-0 rounded-sm'
+                style={{
+                  background: rateColor(rate),
+                  height: 4 + 8 * Math.pow(rate / 100, 5),
+                }}
+              />
+            </Tooltip>
+          ))}
+        </div>
+      )}
+      <span style={{ color: rateColor(row.success_rate) }}>
+        {formatPerformanceRate(row.success_rate)}
+      </span>
+    </div>
+  );
+};
 
 const PerformanceTable = ({ groups, selected, upstream, t }) => {
-  const throughputs = groups.map(performanceThroughput);
-  const hasTps = throughputs.some((value) => value.metric === 'tps');
-  const hasCacheRate = throughputs.some(
-    (value) => value.metric === 'cache_rate',
-  );
+  const { hasTps, hasCacheRate } = performanceMetricColumns(groups);
   const columns = [
     {
       title: t('Group'),
@@ -115,12 +118,22 @@ const PerformanceTable = ({ groups, selected, upstream, t }) => {
         </span>
       ),
     },
-    {
-      title: [hasTps && 'TPS', hasCacheRate && t('Cache rate')]
-        .filter(Boolean)
-        .join(' / '),
-      render: (row) => performanceThroughput(row).value,
-    },
+    ...(hasTps
+      ? [
+          {
+            title: 'TPS',
+            render: (row) => formatTps(row),
+          },
+        ]
+      : []),
+    ...(hasCacheRate
+      ? [
+          {
+            title: t('Cache rate'),
+            render: (row) => formatPerformanceRate(row?.cache_rate),
+          },
+        ]
+      : []),
     {
       title: t('Average TTFT'),
       render: (row) =>
@@ -324,6 +337,9 @@ const PerformanceDashboard = ({
     : degradedPerformanceBuckets(chartGroups);
   const windowLabel = minutes ? t('{{minutes}} min', { minutes }) : '';
   const tableGroups = alignGroupSeries(groups);
+  const summaryRate = upstream
+    ? windowSuccessRate(summary)
+    : summary?.success_rate;
   const throughput = performanceThroughput(
     upstream ? summary : highestTpsGroup(groups),
   );
@@ -357,8 +373,8 @@ const PerformanceDashboard = ({
         <MetricCard
           icon={HeartPulse}
           label={t('Success rate')}
-          value={formatPerformanceRate(summary?.success_rate)}
-          color={rateColor(summary?.success_rate)}
+          value={formatPerformanceRate(summaryRate)}
+          color={rateColor(summaryRate)}
           hint={degraded > 0 ? degradedText : null}
         />
       </div>

@@ -6071,6 +6071,21 @@
     "Remove the recharged balance requirement?": "Снять ограничение на оплату пополненным балансом?",
     "Require recharged balance": "Требовать пополненный баланс",
     "Select groups available for the actual model": "Выберите группы, доступные для используемой модели",
-    "Unavailable for this model": "Недоступно для этой модели"
+    "Unavailable for this model": "Недоступно для этой модели",
+    "Tool prices": "Цены инструментов",
+    "Tool identifier": "Идентификатор инструмента",
+    "Price ($/1K calls)": "Цена ($/1 000 вызовов)",
+    "Tool prices JSON": "Цены инструментов в JSON",
+    "Save tool prices": "Сохранить цены инструментов",
+    "JSON must be an object": "JSON должен быть объектом",
+    "Tool identifier cannot be empty": "Идентификатор инструмента не может быть пустым",
+    "Tool identifiers must be unique": "Идентификаторы инструментов должны быть уникальными",
+    "Tool prices must be finite non-negative numbers; use 0 to disable a charge": "Цены должны быть конечными неотрицательными числами; 0 отключает эту плату",
+    "Please fix JSON errors before saving": "Исправьте ошибки JSON перед сохранением",
+    "Configure per-tool unit prices ($/1K calls). Per-request models do not incur additional tool fees.": "Настройте цены инструментов ($/1 000 вызовов). Для моделей с оплатой за запрос дополнительная плата за инструменты не взимается.",
+    "Use tool_name for a default price and tool_name:model_prefix* for a model override. The longest matching prefix wins; 0 disables that charge.": "Используйте tool_name для цены по умолчанию и tool_name:model_prefix* для переопределения по префиксу модели. Приоритет имеет самый длинный префикс; 0 отключает эту плату.",
+    "Tool prices apply only when upstream usage is collected; configuring a tool does not enable it.": "Плата взимается только при наличии данных об использовании инструментов от провайдера; настройка цены не включает инструмент.",
+    "Tool fees (included in total)": "Плата за инструменты (включена в итог)",
+    "Tool fee subtotal": "Промежуточный итог за инструменты"
   }
 }

@@ -124,7 +124,10 @@ const parseUpstreamGroupFilters = (text, adapter) => {
     .split(/[,;\n]+/)
     .map((v) => v.trim())
     .filter(Boolean);
-  if (adapter === 'newapi_monitor_stats') {
+  if (
+    adapter === 'newapi_monitor_stats' ||
+    adapter === 'newapi_model_performance'
+  ) {
     return { groupIDs: [], groupNames: tokens };
   }
   const groupIDs = [];
@@ -194,7 +197,7 @@ const ChannelMonitorConfigModal = ({
     setModelName(rec.model || '');
     setGroupName(rec.group || 'default');
     setEnabled(rec.enabled !== undefined ? Boolean(rec.enabled) : true);
-    setMode(rec.mode === 'manual' ? 'manual' : 'upstream');
+    setMode(['manual', 'local'].includes(rec.mode) ? rec.mode : 'upstream');
 
     setAdapter(rec.adapter || 'auto');
     setEndpoint(rec.endpoint || '');
@@ -299,23 +302,21 @@ const ChannelMonitorConfigModal = ({
       success_rate: rateFrac,
     }));
     return {
-      upstream_monitor_statuses: {
-        default: {
-          status: derivedStatus,
-          configured_sources: 1,
-          observed_sources: 1,
-          success_rate: rateFrac,
-          avg_latency_ms: numOrNull(avgLatencyMs),
-          avg_ttft_ms: numOrNull(avgTtftMs),
-          avg_tps: numOrNull(tps),
-          buckets,
-        },
+      performance_default: {
+        status: derivedStatus,
+        success_rate: rateFrac,
+        cache_rate: pctToFraction(cacheRatePct),
+        avg_latency_ms: numOrNull(avgLatencyMs),
+        avg_ttft_ms: numOrNull(avgTtftMs),
+        avg_tps: numOrNull(tps),
+        buckets,
       },
     };
   }, [
     mode,
     manualStatus,
     successRatePct,
+    cacheRatePct,
     avgLatencyMs,
     avgTtftMs,
     tps,
@@ -338,7 +339,16 @@ const ChannelMonitorConfigModal = ({
 
     let payload;
     try {
-      if (mode === 'upstream') {
+      if (mode === 'local') {
+        payload = {
+          model: trimmedModel,
+          group: trimmedGroup,
+          enabled,
+          mode: 'local',
+          keep_headers: false,
+          clear_refresh_token: true,
+        };
+      } else if (mode === 'upstream') {
         let parsedHeaders;
         const keepHeaders = headersConfigured && !replaceHeaders;
         if (!keepHeaders && headersText.trim()) {
@@ -518,16 +528,45 @@ const ChannelMonitorConfigModal = ({
             onChange={(e) => setMode(e.target.value)}
           >
             <Radio value='upstream'>外部接口拉取</Radio>
+            <Radio value='local'>{t('This instance')}</Radio>
             <Radio value='manual'>手动配置指标</Radio>
           </RadioGroup>
         </div>
 
-        {mode === 'upstream' ? (
+        {mode === 'local' ? (
+          <Typography.Text type='secondary' size='small'>
+            {t(
+              'Use local requests and scheduled tests for this model and group. No HTTP requests or credentials. Saving removes previous monitor authentication.',
+            )}
+          </Typography.Text>
+        ) : mode === 'upstream' ? (
           <div className='space-y-3'>
             <div className='flex flex-wrap items-center gap-2'>
               <Typography.Text type='secondary' size='small'>
                 快捷模板：
               </Typography.Text>
+              <Button
+                size='small'
+                theme='light'
+                onClick={() => {
+                  const query = new URLSearchParams({
+                    model: upstreamModel.trim() || modelName.trim(),
+                    group: groupName.trim() || 'default',
+                    hours: '24',
+                    history_hours: '720',
+                  });
+                  setAdapter('newapi_model_performance');
+                  handleEndpointChange(
+                    buildTemplateEndpoint(
+                      endpoint,
+                      '/api/model-performance?' + query,
+                      'https://example.com',
+                    ),
+                  );
+                }}
+              >
+                {t('Model performance API')} (/api/model-performance)
+              </Button>
               <Button
                 size='small'
                 theme='light'
@@ -568,7 +607,15 @@ const ChannelMonitorConfigModal = ({
                 <Select
                   style={{ width: '100%' }}
                   value={adapter}
-                  optionList={ADAPTER_OPTIONS}
+                  optionList={[
+                    ...ADAPTER_OPTIONS,
+                    {
+                      value: 'newapi_model_performance',
+                      label:
+                        t('Model performance API') +
+                        ' (/api/model-performance)',
+                    },
+                  ]}
                   onChange={setAdapter}
                 />
               </div>
@@ -613,7 +660,8 @@ const ChannelMonitorConfigModal = ({
                 value={upstreamGroupFiltersText}
                 onChange={setUpstreamGroupFiltersText}
                 placeholder={
-                  adapter === 'newapi_monitor_stats'
+                  adapter === 'newapi_monitor_stats' ||
+                  adapter === 'newapi_model_performance'
                     ? '填写外部分组名称，例如 DS-F4.1-OF-L80, default（留空不过滤）'
                     : adapter === 'sub2api_matrix' ||
                         adapter === 'sub2api_quality'

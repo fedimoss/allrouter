@@ -13,20 +13,7 @@ import (
 
 // Only publish local group names and measurements. Channel identity,
 // upstream group IDs, names, model mappings and credentials stay private.
-type marketplaceUpstreamMonitorSource struct {
-	Kind           string                          `json:"kind"`
-	Groups         []string                        `json:"groups"`
-	Status         string                          `json:"status"`
-	Serving        *upstreammonitor.Serving        `json:"serving,omitempty"`
-	Score          *float64                        `json:"score,omitempty"`
-	Metrics        upstreammonitor.Metrics         `json:"metrics"`
-	Buckets        []upstreammonitor.Bucket        `json:"buckets,omitempty"`
-	QualityBuckets []upstreammonitor.QualityBucket `json:"quality_buckets,omitempty"`
-	Schedule       *upstreammonitor.Schedule       `json:"schedule,omitempty"`
-	Coverage       *upstreammonitor.Coverage       `json:"coverage,omitempty"`
-	FetchedAt      int64                           `json:"fetched_at"`
-	Cached         bool                            `json:"cached"`
-}
+type marketplaceUpstreamMonitorSource = upstreammonitor.ModelPerformanceGroup
 
 type marketplaceUpstreamMonitorResponse struct {
 	Model   string                             `json:"model"`
@@ -63,7 +50,7 @@ func GetMarketplaceUpstreamMonitor(c *gin.Context) {
 		}
 		entry.groups = []string{group}
 	}
-	observations, err := service.FetchMarketplaceMonitors(c.Request.Context(), map[string][]string{entry.baseModel: entry.groups})
+	observations, err := readMarketplaceMonitors(c, map[string][]string{entry.baseModel: entry.groups}, false)
 	if err != nil {
 		marketplaceMonitorError(c, err)
 		return
@@ -74,20 +61,7 @@ func GetMarketplaceUpstreamMonitor(c *gin.Context) {
 		response.Add(obs)
 		snapshot := obs.Snapshot
 		for _, item := range snapshot.Items {
-			response.Sources = append(response.Sources, marketplaceUpstreamMonitorSource{
-				Groups:         obs.Groups,
-				Kind:           snapshot.Kind,
-				Status:         item.Status,
-				Serving:        item.Serving,
-				Score:          item.Score,
-				Metrics:        item.Metrics,
-				Buckets:        item.Buckets,
-				QualityBuckets: item.QualityBuckets,
-				Schedule:       item.Schedule,
-				Coverage:       snapshot.Coverage,
-				FetchedAt:      snapshot.FetchedAt,
-				Cached:         snapshot.Cached,
-			})
+			response.Sources = append(response.Sources, item.Group(snapshot, obs.Groups))
 		}
 	}
 	c.JSON(http.StatusOK, gin.H{"success": true, "data": response})
@@ -108,7 +82,7 @@ func GetMarketplaceUpstreamMonitorSummary(c *gin.Context) {
 			}
 		}
 	}
-	observations, err := service.FetchMarketplaceMonitors(c.Request.Context(), baseGroups)
+	observations, err := readMarketplaceMonitors(c, baseGroups, true)
 	if err != nil {
 		marketplaceMonitorError(c, err)
 		return

@@ -17,6 +17,24 @@ along with this program. If not, see <https://www.gnu.org/licenses/>.
 For commercial licensing, please contact support@quantumnous.com
 */
 
+// Merge compact backfill with the full observations, keeping the latter's
+// measurements for tooltips. Never fabricate points for missing intervals.
+export const monitorHistoryBuckets = (item) => {
+  const byTime = new Map();
+  for (const bucket of [
+    ...(item.history_buckets || []),
+    ...(item.buckets || []),
+  ]) {
+    const time = Date.parse(bucket.time);
+    if (Number.isFinite(time) && bucket.metrics?.has_requests !== false) {
+      byTime.set(time, bucket);
+    }
+  }
+  return [...byTime.entries()]
+    .sort(([a], [b]) => a - b)
+    .map(([, bucket]) => bucket);
+};
+
 export const MATRIX_PATH =
   '/api/v1/channel-monitor-v2/matrix?range=90m&group_by=platform_group&timezone=Asia%2FShanghai';
 

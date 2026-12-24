@@ -6080,6 +6080,21 @@
     "Remove the recharged balance requirement?": "Remove the recharged balance requirement?",
     "Require recharged balance": "Require recharged balance",
     "Select groups available for the actual model": "Select groups available for the actual model",
-    "Unavailable for this model": "Unavailable for this model"
+    "Unavailable for this model": "Unavailable for this model",
+    "Tool prices": "Tool prices",
+    "Tool identifier": "Tool identifier",
+    "Price ($/1K calls)": "Price ($/1K calls)",
+    "Tool prices JSON": "Tool prices JSON",
+    "Save tool prices": "Save tool prices",
+    "JSON must be an object": "JSON must be an object",
+    "Tool identifier cannot be empty": "Tool identifier cannot be empty",
+    "Tool identifiers must be unique": "Tool identifiers must be unique",
+    "Tool prices must be finite non-negative numbers; use 0 to disable a charge": "Tool prices must be finite non-negative numbers; use 0 to disable a charge",
+    "Please fix JSON errors before saving": "Please fix JSON errors before saving",
+    "Configure per-tool unit prices ($/1K calls). Per-request models do not incur additional tool fees.": "Configure per-tool unit prices ($/1K calls). Per-request models do not incur additional tool fees.",
+    "Use tool_name for a default price and tool_name:model_prefix* for a model override. The longest matching prefix wins; 0 disables that charge.": "Use tool_name for a default price and tool_name:model_prefix* for a model override. The longest matching prefix wins; 0 disables that charge.",
+    "Tool prices apply only when upstream usage is collected; configuring a tool does not enable it.": "Tool prices apply only when upstream usage is collected; configuring a tool does not enable it.",
+    "Tool fees (included in total)": "Tool fees (included in total)",
+    "Tool fee subtotal": "Tool fee subtotal"
   }
 }

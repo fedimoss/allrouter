@@ -33,7 +33,8 @@ const usePerformanceData = (model, group, version) => {
     const abort = new AbortController();
     setResult(null);
     API.get('/api/model-performance', {
-      params: { model, group, hours: 24 },
+      // Older samples fill only the compact bars, not the current averages.
+      params: { model, group, hours: 24, history_hours: 24 * 30 },
       signal: abort.signal,
       disableDuplicate: true,
       skipErrorHandler: true,

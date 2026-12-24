@@ -6521,6 +6521,21 @@
     "Remove the recharged balance requirement?": "Gỡ yêu cầu dùng số dư đã nạp?",
     "Require recharged balance": "Yêu cầu số dư đã nạp",
     "Select groups available for the actual model": "Chọn các nhóm có thể gọi mô hình thực tế",
-    "Unavailable for this model": "Không khả dụng cho mô hình này"
+    "Unavailable for this model": "Không khả dụng cho mô hình này",
+    "Tool prices": "Giá công cụ",
+    "Tool identifier": "Mã công cụ",
+    "Price ($/1K calls)": "Giá ($/1.000 lượt gọi)",
+    "Tool prices JSON": "Giá công cụ JSON",
+    "Save tool prices": "Lưu giá công cụ",
+    "JSON must be an object": "JSON phải là một đối tượng",
+    "Tool identifier cannot be empty": "Mã công cụ không được để trống",
+    "Tool identifiers must be unique": "Mã công cụ không được trùng nhau",
+    "Tool prices must be finite non-negative numbers; use 0 to disable a charge": "Giá phải là số hữu hạn không âm; đặt 0 để miễn khoản phí này",
+    "Please fix JSON errors before saving": "Vui lòng sửa lỗi JSON trước khi lưu",
+    "Configure per-tool unit prices ($/1K calls). Per-request models do not incur additional tool fees.": "Cấu hình đơn giá cho từng công cụ ($/1.000 lượt gọi). Mô hình tính phí theo yêu cầu không bị tính thêm phí công cụ.",
+    "Use tool_name for a default price and tool_name:model_prefix* for a model override. The longest matching prefix wins; 0 disables that charge.": "Dùng tool_name cho giá mặc định và tool_name:model_prefix* để ghi đè theo tiền tố mô hình. Tiền tố khớp dài nhất được ưu tiên; 0 miễn khoản phí này.",
+    "Tool prices apply only when upstream usage is collected; configuring a tool does not enable it.": "Chỉ tính phí khi thu thập được mức sử dụng công cụ từ nhà cung cấp; cấu hình giá không tự bật công cụ.",
+    "Tool fees (included in total)": "Phí công cụ (đã gồm trong tổng phí)",
+    "Tool fee subtotal": "Tổng phụ phí công cụ"
   }
 }

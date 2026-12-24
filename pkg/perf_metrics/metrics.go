@@ -214,6 +214,8 @@ func QuerySummaryAllWithOptions(hours int, groups []string, includeSeries bool, 
 			cur.requestCount += row.RequestCount
 			cur.successCount += row.SuccessCount
 			cur.totalLatencyMs += row.TotalLatencyMs
+			cur.ttftSumMs += row.TtftSumMs
+			cur.ttftCount += row.TtftCount
 			cur.outputTokens += row.OutputTokens
 			cur.generationMs += row.GenerationMs
 			totals[row.ModelName] = cur

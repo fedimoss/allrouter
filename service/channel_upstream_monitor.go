@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"net/url"
 	"os"
 	"sort"
 	"strconv"
@@ -338,9 +339,23 @@ func resolveModelGroupUpstreamMonitorTarget(cfg upstreammonitor.ModelGroupConfig
 	}, nil
 }
 
+func modelPerformanceEndpointModel(endpoint string) string {
+	parsed, err := url.Parse(strings.TrimSpace(endpoint))
+	if err != nil {
+		return ""
+	}
+	if strings.HasSuffix(strings.TrimSuffix(parsed.Path, "/"), "/model-performance/summary") {
+		return ""
+	}
+	return strings.TrimSpace(parsed.Query().Get("model"))
+}
+
 func projectModelGroupSnapshot(snapshot upstreammonitor.Snapshot, cfg upstreammonitor.ModelGroupConfig, cached bool) upstreammonitor.Snapshot {
 	filtered := upstreammonitor.FilterGroupSelectors(snapshot, cfg.Config.GroupIDs, cfg.UpstreamChannels)
 	targetModel := strings.TrimSpace(cfg.UpstreamModel)
+	if targetModel == "" && snapshot.Adapter == upstreammonitor.ModelPerformanceAdapter {
+		targetModel = modelPerformanceEndpointModel(cfg.Config.Endpoint)
+	}
 	if targetModel == "" {
 		targetModel = strings.TrimSpace(cfg.Model)
 	}
@@ -1094,6 +1109,10 @@ func coalescedFetchUpstreamMonitor(ctx context.Context, target upstreamMonitorRe
 	}
 }
 
+// A gateway reading another gateway's performance API must not trigger a
+// second upstream fetch, including when a URL points back to this instance.
+const MonitorReadHeader = "X-New-Api-Monitor-Read"
+
 func fetchUpstreamMonitor(ctx context.Context, baseClient *http.Client, endpoint string, config upstreammonitor.Config) (upstreammonitor.Snapshot, error) {
 	// Disable redirects and the cookie jar so monitor credentials cannot follow
 	// a redirect, and login HTML cannot be mistaken for an empty healthy result.
@@ -1106,6 +1125,7 @@ func fetchUpstreamMonitor(ctx context.Context, baseClient *http.Client, endpoint
 	for name, value := range config.Headers {
 		request.Header.Set(name, value)
 	}
+	request.Header.Set(MonitorReadHeader, "1")
 	response, err := client.Do(request)
 	if err != nil {
 		// Do not expose URLs (which may contain query tokens), headers, or bodies.
@@ -1132,7 +1152,11 @@ func fetchUpstreamMonitor(ctx context.Context, baseClient *http.Client, endpoint
 	if len(body) > upstreamMonitorMaxBody {
 		return upstreammonitor.Snapshot{}, errors.New("Upstream monitor response exceeds 8 MiB")
 	}
-	snapshot, err := upstreammonitor.Parse(config.Adapter, body)
+	var summaryGroup string
+	if strings.HasSuffix(strings.TrimSuffix(request.URL.Path, "/"), "/model-performance/summary") {
+		summaryGroup = strings.TrimSpace(request.URL.Query().Get("group"))
+	}
+	snapshot, err := upstreammonitor.ParseWithSummaryGroup(config.Adapter, body, summaryGroup)
 	if err != nil {
 		return upstreammonitor.Snapshot{}, err
 	}

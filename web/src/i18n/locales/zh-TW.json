@@ -6023,6 +6023,21 @@
     "Remove the recharged balance requirement?": "移除此模型的儲值餘額限制？",
     "Require recharged balance": "設為僅儲值餘額",
     "Select groups available for the actual model": "請選擇實際模型可呼叫的群組",
-    "Unavailable for this model": "此模型在此群組無法使用"
+    "Unavailable for this model": "此模型在此群組無法使用",
+    "Tool prices": "工具價格",
+    "Tool identifier": "工具識別碼",
+    "Price ($/1K calls)": "價格（美元/千次呼叫）",
+    "Tool prices JSON": "工具價格 JSON",
+    "Save tool prices": "儲存工具價格",
+    "JSON must be an object": "JSON 必須是物件",
+    "Tool identifier cannot be empty": "工具識別碼不可為空",
+    "Tool identifiers must be unique": "工具識別碼不可重複",
+    "Tool prices must be finite non-negative numbers; use 0 to disable a charge": "工具價格必須是有限非負數；設為 0 可免收該項費用",
+    "Please fix JSON errors before saving": "請修正 JSON 錯誤後再儲存",
+    "Configure per-tool unit prices ($/1K calls). Per-request models do not incur additional tool fees.": "設定各工具的呼叫單價（美元/千次呼叫）。按次計費模型不另收工具費用。",
+    "Use tool_name for a default price and tool_name:model_prefix* for a model override. The longest matching prefix wins; 0 disables that charge.": "使用 tool_name 設定預設價格，使用 tool_name:model_prefix* 覆寫指定模型前綴的價格。最長前綴優先；設為 0 可免收該項費用。",
+    "Tool prices apply only when upstream usage is collected; configuring a tool does not enable it.": "僅在取得上游工具用量時收費；設定價格不會主動啟用工具或聯網搜尋。",
+    "Tool fees (included in total)": "工具費用（已包含於總費用中）",
+    "Tool fee subtotal": "工具費用小計"
   }
 }

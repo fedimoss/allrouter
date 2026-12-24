@@ -401,6 +401,10 @@ const ChannelUpstreamMonitorModal = ({ channel, onCancel }) => {
                     optionList={[
                       { value: 'auto', label: t('Auto detect format') },
                       {
+                        value: 'newapi_model_performance',
+                        label: t('Model performance API'),
+                      },
+                      {
                         value: 'sub2api_matrix',
                         label: t('sub2api health matrix'),
                       },

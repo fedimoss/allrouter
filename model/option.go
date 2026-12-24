@@ -261,6 +261,11 @@ func SyncOptions(frequency int) {
 }
 
 func UpdateOption(key string, value string) error {
+	if key == operation_setting.ToolPriceOptionKey {
+		if err := operation_setting.ValidateToolPricesJSON(value); err != nil {
+			return err
+		}
+	}
 	// Validate the client-IP blocklist before writing it to the database. The
 	// controller performs the same validation for the HTTP endpoint, but this
 	// guard also protects internal callers from persisting a malformed list.
@@ -299,6 +304,11 @@ func UpdateOption(key string, value string) error {
 func UpdateOptionsBulk(values map[string]string) error {
 	if len(values) == 0 {
 		return nil
+	}
+	if value, ok := values[operation_setting.ToolPriceOptionKey]; ok {
+		if err := operation_setting.ValidateToolPricesJSON(value); err != nil {
+			return err
+		}
 	}
 	normalizedValues := values
 	if value, ok := values[setting.ClientIPBlacklistOptionKey]; ok {
@@ -721,6 +731,10 @@ func updateOptionMap(key string, value string) (err error) {
 
 // handleConfigUpdate 处理分层配置更新，返回是否已处理
 func handleConfigUpdate(key, value string) bool {
+	if key == operation_setting.ToolPriceOptionKey {
+		operation_setting.LoadToolPricesFromJSONString(value)
+		return true
+	}
 	parts := strings.SplitN(key, ".", 2)
 	if len(parts) != 2 {
 		return false // 不是分层配置

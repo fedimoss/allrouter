@@ -239,12 +239,18 @@ export const useModelPricingData = () => {
     setModels(models);
   };
 
-  // Performance is optional and selected on the server for the default group.
+  // Performance is optional and selected on the server (prefers default group,
+  // falling back to a model's visible group when default is not enabled).
   // Share the pricing refresh signal so stale pages cannot apply late results.
   const loadPerformanceSummary = async (signal) => {
     try {
       const { data } = await API.get('/api/model-performance/summary', {
-        params: { group: 'default', hours: 24, include_series: 1 },
+        params: {
+          group: 'all',
+          hours: 24,
+          history_hours: 720,
+          include_series: 1,
+        },
         signal,
         skipErrorHandler: true,
         disableDuplicate: true,

@@ -84,6 +84,8 @@ type Item struct {
 	Score          *float64        `json:"score,omitempty"`
 	Metrics        Metrics         `json:"metrics"`
 	Buckets        []Bucket        `json:"buckets,omitempty"`
+	HistoryBuckets []Bucket        `json:"history_buckets,omitempty"`
+	Coverage       *Coverage       `json:"coverage,omitempty"`
 	QualityEnabled *bool           `json:"quality_enabled,omitempty"`
 	QualityBuckets []QualityBucket `json:"quality_buckets,omitempty"`
 	Schedule       *Schedule       `json:"schedule,omitempty"`
@@ -142,7 +144,7 @@ type ModelGroupConfig struct {
 	Model            string         `json:"model"`
 	Group            string         `json:"group"`
 	Enabled          bool           `json:"enabled"`
-	Mode             string         `json:"mode"` // "upstream" | "manual"
+	Mode             string         `json:"mode"` // "upstream" | "manual" | "local"
 	Config           Config         `json:"config"`
 	Proxy            string         `json:"proxy,omitempty"`
 	UpstreamModel    string         `json:"upstream_model,omitempty"`

@@ -81,6 +81,15 @@ const renderPreviewCell = (record, t) => {
       </Tag>
     );
   }
+  if (record.mode === 'local' && !preview?.matched_items) {
+    return (
+      <Typography.Text type='secondary' size='small'>
+        {preview
+          ? t('No matching upstream monitoring data')
+          : t('Unable to load model performance')}
+      </Typography.Text>
+    );
+  }
   if (!preview) {
     return (
       <Typography.Text type='secondary' size='small'>
@@ -343,6 +352,7 @@ const ChannelMonitorManager = () => {
     return configs.filter((c) => {
       if (filterGroup !== 'all' && c.group !== filterGroup) return false;
       if (filterMode === 'upstream' && c.mode !== 'upstream') return false;
+      if (filterMode === 'local' && c.mode !== 'local') return false;
       if (filterMode === 'manual' && c.mode !== 'manual') return false;
       if (filterMode === 'disabled' && c.enabled) return false;
       if (!q) return true;
@@ -402,11 +412,17 @@ const ChannelMonitorManager = () => {
             size='small'
             color={record.mode === 'manual' ? 'purple' : 'cyan'}
           >
-            {record.mode === 'manual' ? '手动配置指标' : '外部接口拉取'}
+            {record.mode === 'local'
+              ? t('This instance')
+              : record.mode === 'manual'
+                ? '手动配置指标'
+                : '外部接口拉取'}
           </Tag>
           {record.mode === 'upstream' && (
             <div className='text-xs text-[var(--semi-color-text-2)]'>
-              {ADAPTER_LABELS[record.adapter] || record.adapter}
+              {record.adapter === 'newapi_model_performance'
+                ? t('Model performance API')
+                : ADAPTER_LABELS[record.adapter] || record.adapter}
             </div>
           )}
         </div>
@@ -416,6 +432,7 @@ const ChannelMonitorManager = () => {
       title: '配置摘要',
       key: 'summary',
       render: (_, record) => {
+        if (record.mode === 'local') return '/api/model-performance';
         if (record.mode === 'manual') {
           const m = record.manual || {};
           const parts = [];
@@ -470,7 +487,7 @@ const ChannelMonitorManager = () => {
       },
     },
     {
-      title: '当前健康度（缓存）',
+      title: t('Health'),
       key: 'preview',
       render: (_, record) => renderPreviewCell(record, t),
     },
@@ -670,6 +687,7 @@ const ChannelMonitorManager = () => {
             optionList={[
               { value: 'all', label: '全部模式' },
               { value: 'upstream', label: '外部接口拉取' },
+              { value: 'local', label: t('This instance') },
               { value: 'manual', label: '手动配置指标' },
               { value: 'disabled', label: '已禁用' },
             ]}

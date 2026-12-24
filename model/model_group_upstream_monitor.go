@@ -46,6 +46,34 @@ func parseModelGroupUpstreamMonitorOptionKey(key string) (string, string, bool) 
 	return modelName, group, true
 }
 
+// PathEscape leaves ':' intact (for example, local model tags like llm:8b).
+// Use the saved pair to disambiguate the key, falling back to parsing only
+// legacy records that did not include both names. Keep existing keys valid.
+func decodeModelGroupMonitor(option Option) (upstreammonitor.ModelGroupConfig, error) {
+	var cfg upstreammonitor.ModelGroupConfig
+	invalid := errors.New("Invalid stored upstream monitor configuration")
+	if common.UnmarshalJsonStr(option.Value, &cfg) != nil {
+		return cfg, invalid
+	}
+	if cfg.Model == "" || cfg.Group == "" {
+		name, group, ok := parseModelGroupUpstreamMonitorOptionKey(option.Key)
+		if !ok {
+			return cfg, invalid
+		}
+		if cfg.Model == "" {
+			cfg.Model = name
+		}
+		if cfg.Group == "" {
+			cfg.Group = group
+		}
+	}
+	cfg.Normalize()
+	if modelGroupUpstreamMonitorOptionKey(cfg.Model, cfg.Group) != option.Key {
+		return cfg, invalid
+	}
+	return cfg, nil
+}
+
 func lockUpstreamMonitorOption(tx *gorm.DB, key string) (Option, bool, error) {
 	if tx.Dialector.Name() == "sqlite" {
 		if err := tx.Model(&Option{}).Where(&Option{Key: key}).UpdateColumn("key", key).Error; err != nil {
@@ -76,17 +104,10 @@ func GetModelGroupUpstreamMonitorConfig(modelName, group string) (upstreammonito
 	if err != nil {
 		return upstreammonitor.ModelGroupConfig{}, false, err
 	}
-	var cfg upstreammonitor.ModelGroupConfig
-	if common.UnmarshalJsonStr(option.Value, &cfg) != nil {
+	cfg, err := decodeModelGroupMonitor(option)
+	if err != nil || cfg.Model != strings.TrimSpace(modelName) || cfg.Group != strings.TrimSpace(group) {
 		return upstreammonitor.ModelGroupConfig{}, true, errors.New("Invalid stored upstream monitor configuration")
 	}
-	if cfg.Model == "" {
-		cfg.Model = strings.TrimSpace(modelName)
-	}
-	if cfg.Group == "" {
-		cfg.Group = strings.TrimSpace(group)
-	}
-	cfg.Normalize()
 	return cfg, true, nil
 }
 
@@ -103,21 +124,10 @@ func ListModelGroupUpstreamMonitorConfigs(ctx context.Context) ([]upstreammonito
 	}
 	results := make([]upstreammonitor.ModelGroupConfig, 0, len(options))
 	for _, option := range options {
-		modelName, group, ok := parseModelGroupUpstreamMonitorOptionKey(option.Key)
-		if !ok {
+		cfg, err := decodeModelGroupMonitor(option)
+		if err != nil {
 			continue
 		}
-		var cfg upstreammonitor.ModelGroupConfig
-		if common.UnmarshalJsonStr(option.Value, &cfg) != nil {
-			continue
-		}
-		if cfg.Model == "" {
-			cfg.Model = modelName
-		}
-		if cfg.Group == "" {
-			cfg.Group = group
-		}
-		cfg.Normalize()
 		results = append(results, cfg)
 	}
 	sort.Slice(results, func(i, j int) bool {
@@ -143,13 +153,16 @@ func SaveModelGroupUpstreamMonitorConfig(cfg upstreammonitor.ModelGroupConfig, k
 		}
 		var stored upstreammonitor.ModelGroupConfig
 		if found && option.Value != "" {
-			if common.UnmarshalJsonStr(option.Value, &stored) != nil {
+			stored, err = decodeModelGroupMonitor(option)
+			if err != nil || stored.Model != cfg.Model || stored.Group != cfg.Group {
 				return errors.New("Invalid stored upstream monitor configuration")
 			}
-			stored.Normalize()
 		}
 
 		replaceRefresh := cfg.Config.RefreshToken != ""
+		if cfg.Mode == "local" {
+			keepHeaders, clearRefreshToken = false, true
+		}
 		if err := mergeMonitorCredentials(&cfg.Config, stored.Config, keepHeaders, clearRefreshToken); err != nil {
 			return err
 		}
@@ -204,7 +217,17 @@ func DeleteModelGroupUpstreamMonitorConfig(modelName, group string) error {
 		return errors.New("Model and group are required")
 	}
 	key := modelGroupUpstreamMonitorOptionKey(modelName, group)
-	return upstreamMonitorSecretDB(DB).Where(&Option{Key: key}).Delete(&Option{}).Error
+	return upstreamMonitorSecretDB(DB).Transaction(func(tx *gorm.DB) error {
+		option, found, err := lockUpstreamMonitorOption(tx, key)
+		if err != nil || !found {
+			return err
+		}
+		stored, err := decodeModelGroupMonitor(option)
+		if err != nil || stored.Model != modelName || stored.Group != group {
+			return errors.New("Invalid stored upstream monitor configuration")
+		}
+		return tx.Where(&Option{Key: key}).Delete(&Option{}).Error
+	})
 }
 
 // ListAvailableModelGroups returns all (model -> sorted visible groups) pairs

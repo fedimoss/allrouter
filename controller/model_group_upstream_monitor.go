@@ -131,9 +131,14 @@ func GetChannelMonitorCatalog(c *gin.Context) {
 	}
 
 	views := make([]modelGroupMonitorView, 0, len(configs))
+	local := newLocalMonitorReader(true)
 	for _, cfg := range configs {
 		var snapPtr *upstreammonitor.Snapshot
-		if snap, ok := service.ReadCachedModelGroupUpstreamMonitor(ctx, cfg); ok {
+		if cfg.Mode == "local" && cfg.Enabled && cfg.Validate() == nil {
+			if snapshot, err := local(cfg.Model, cfg.Group); err == nil {
+				snapPtr = &snapshot
+			}
+		} else if snap, ok := service.ReadCachedModelGroupUpstreamMonitor(ctx, cfg); ok {
 			snapCopy := snap
 			snapPtr = &snapCopy
 		}
@@ -236,7 +241,11 @@ func SaveChannelMonitorConfig(c *gin.Context) {
 		service.TriggerModelGroupUpstreamMonitorWarmup(saved)
 	}
 	var snapPtr *upstreammonitor.Snapshot
-	if snap, ok := service.ReadCachedModelGroupUpstreamMonitor(c.Request.Context(), saved); ok {
+	if saved.Mode == "local" && saved.Enabled {
+		if snapshot, err := newLocalMonitorReader(false)(saved.Model, saved.Group); err == nil {
+			snapPtr = &snapshot
+		}
+	} else if snap, ok := service.ReadCachedModelGroupUpstreamMonitor(c.Request.Context(), saved); ok {
 		snapCopy := snap
 		snapPtr = &snapCopy
 	}
@@ -278,7 +287,12 @@ func PreviewChannelMonitorConfig(c *gin.Context) {
 		common.ApiErrorMsg(c, "Channel monitor configuration not found")
 		return
 	}
-	snap, err := service.FetchModelGroupUpstreamMonitor(c.Request.Context(), cfg)
+	var snap upstreammonitor.Snapshot
+	if cfg.Mode == "local" && cfg.Enabled && cfg.Validate() == nil {
+		snap, err = newLocalMonitorReader(false)(cfg.Model, cfg.Group)
+	} else {
+		snap, err = service.FetchModelGroupUpstreamMonitor(c.Request.Context(), cfg)
+	}
 	if err != nil {
 		common.ApiError(c, err)
 		return

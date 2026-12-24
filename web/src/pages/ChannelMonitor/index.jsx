@@ -36,7 +36,9 @@ const MONITOR_OPTION_DEFAULTS = {
   'perf_metrics_setting.enabled': true,
   'perf_metrics_setting.display_priority': 'configured_first',
   'perf_metrics_setting.model_allowlist': '',
+  'perf_metrics_setting.model_display_priorities': '',
   'monitor_setting.auto_test_channel_minutes': 10,
+  'monitor_setting.auto_test_channel_model_allowlist': '',
 };
 
 const ChannelMonitorPage = () => {

@@ -17,7 +17,7 @@ along with this program. If not, see <https://www.gnu.org/licenses/>.
 For commercial licensing, please contact support@quantumnous.com
 */
 
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import {
   Banner,
   Button,
@@ -47,41 +47,53 @@ const ChannelMonitorPreviewModal = ({ record, onCancel }) => {
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
   const [snapshot, setSnapshot] = useState(null);
+  const request = useRef(null);
+  const local = record?.mode === 'local';
 
   const loadPreview = async (model, group) => {
+    request.current?.abort();
+    const abort = new AbortController();
+    request.current = abort;
     setLoading(true);
     setError('');
     setSnapshot(null);
     try {
       const { data } = await API.get('/api/channel-monitor/preview', {
         params: { model, group },
+        signal: abort.signal,
         skipErrorHandler: true,
         disableDuplicate: true,
       });
-      if (!data?.success) {
+      if (abort.signal.aborted) return;
+      if (!data?.success || !Array.isArray(data.data?.items)) {
         throw new Error(data?.message || '无法加载监控预览');
       }
       setSnapshot(data.data);
     } catch (err) {
+      if (abort.signal.aborted) return;
       setError(
         err.response?.data?.message || err.message || '无法加载监控预览',
       );
     } finally {
-      setLoading(false);
+      if (!abort.signal.aborted) setLoading(false);
     }
   };
 
   useEffect(() => {
     if (record?.model && record?.group) {
       void loadPreview(record.model, record.group);
+    } else {
+      setSnapshot(null);
+      setError('');
     }
+    return () => request.current?.abort();
   }, [record]);
 
   const freshness = getUpstreamMonitorFreshness(snapshot);
 
   const columns = [
     {
-      title: '外部分组 / 渠道',
+      title: local ? t('Group') : '外部分组 / 渠道',
       dataIndex: 'name',
       render: (name, item) => (
         <div>
@@ -95,20 +107,20 @@ const ChannelMonitorPreviewModal = ({ record, onCancel }) => {
       ),
     },
     {
-      title: '健康状态',
+      title: t('Health'),
       dataIndex: 'status',
       render: (val) => statusTag(val, t),
     },
     {
-      title: '成功率',
+      title: t('Success rate'),
       render: (_, item) => percent(observedMetrics(item.metrics).success_rate),
     },
     {
-      title: '缓存率',
+      title: t('Cache rate'),
       render: (_, item) => percent(observedMetrics(item.metrics).cache_rate),
     },
     {
-      title: '平均 TTFT',
+      title: t('Average TTFT'),
       render: (_, item) =>
         latency(
           observedMetrics(item.metrics).ttft?.avg_ms ??
@@ -116,7 +128,7 @@ const ChannelMonitorPreviewModal = ({ record, onCancel }) => {
         ),
     },
     {
-      title: '平均耗时',
+      title: t('Average latency'),
       render: (_, item) =>
         latency(
           observedMetrics(item.metrics).duration?.avg_ms ??
@@ -152,10 +164,18 @@ const ChannelMonitorPreviewModal = ({ record, onCancel }) => {
             {snapshot && (
               <>
                 <Tag size='small' color={snapshot.cached ? 'blue' : 'green'}>
-                  {snapshot.cached ? '命中缓存' : '实时拉取'}
+                  {local
+                    ? t('This instance')
+                    : snapshot.cached
+                      ? '命中缓存'
+                      : '实时拉取'}
                 </Tag>
-                <span>格式: {snapshot.adapter}</span>
-                {snapshot.fetched_at > 0 && (
+                <span>
+                  {local
+                    ? t('Model performance API')
+                    : `格式: ${snapshot.adapter}`}
+                </span>
+                {!local && snapshot.fetched_at > 0 && (
                   <span>抓取时间: {dateTime(snapshot.fetched_at * 1000)}</span>
                 )}
                 {freshness.dataThrough != null && (
@@ -183,14 +203,24 @@ const ChannelMonitorPreviewModal = ({ record, onCancel }) => {
           <Banner
             type='danger'
             closeIcon={null}
-            description={monitorErrorMessage(error, t)}
+            description={
+              local
+                ? t('Unable to load model performance')
+                : monitorErrorMessage(error, t)
+            }
           />
         ) : !snapshot ? (
           <div className='py-12 text-center text-sm text-[var(--semi-color-text-2)]'>
             正在获取监控数据...
           </div>
         ) : !snapshot.items?.length ? (
-          <Empty description='未匹配到该模型分组对应的监控条目，请检查外部模型名、外部分组过滤或分组 ID' />
+          <Empty
+            description={
+              local
+                ? t('No matching upstream monitoring data')
+                : '未匹配到该模型分组对应的监控条目，请检查外部模型名、外部分组过滤或分组 ID'
+            }
+          />
         ) : (
           <Table
             columns={columns}
