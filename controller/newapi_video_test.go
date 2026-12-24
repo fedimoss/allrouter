@@ -16,7 +16,7 @@ func TestNewAPIVideoChannelConfig(t *testing.T) {
 	const kind = constant.ChannelTypeNewAPIVideo
 	require.Equal(t, 60, kind)
 	require.Empty(t, constant.ChannelBaseURLs[kind])
-	require.Equal(t, "new-api 视频", constant.GetChannelTypeName(kind))
+	require.Equal(t, "视频模型", constant.GetChannelTypeName(kind))
 	require.Equal(t, []constant.EndpointType{constant.EndpointTypeOpenAIVideo}, common.GetEndpointTypesByChannelType(kind, constant.ModelMiniMaxH3))
 	for _, name := range []string{constant.ModelMiniMaxH3, constant.ModelMiniMaxH3Ref2va, "doubao-seedance-2-0-260128"} {
 		require.Contains(t, channelId2Models[kind], name)

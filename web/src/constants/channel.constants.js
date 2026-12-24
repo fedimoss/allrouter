@@ -202,7 +202,7 @@ export const CHANNEL_OPTIONS = [
   {
     value: 60, // 与后端 ChannelTypeNewAPIVideo 一致
     color: 'purple',
-    label: 'new-api 视频', // 按功能命名，不使用站点品牌
+    label: '视频模型', // 与后端渠道类型名称一致
   },
 ];
 

@@ -57,7 +57,7 @@ func ValidateBaseURL(value string) error {
 	// 拒绝无法解析、非 http(s)、没有主机、带用户信息、带路径或带查询/片段的地址。
 	if err != nil || (u.Scheme != "http" && u.Scheme != "https") || u.Hostname() == "" || u.User != nil ||
 		(u.EscapedPath() != "" && u.EscapedPath() != "/") || strings.ContainsAny(value, "?#") {
-		return errors.New("new-api 视频必须填写 HTTP(S) 站点根地址，不能包含 /v1、其他路径或参数")
+		return errors.New("视频模型必须填写 HTTP(S) 站点根地址，不能包含 /v1、其他路径或参数")
 	}
 	return nil // 根地址合法
 }

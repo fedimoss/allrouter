@@ -1695,7 +1695,7 @@ const EditChannelModal = (props) => {
         URL.canParse?.(root) === false // 浏览器能解析时再确认一次；不支持 canParse 时跳过
       ) {
         showInfo(
-          t('请填写对方 new-api 站点的根地址，不能包含 /v1 或其他 API 路径。'),
+          t('请填写对方视频模型站点的根地址，不能包含 /v1 或其他 API 路径。'),
         );
         return;
       }
@@ -3817,13 +3817,13 @@ const EditChannelModal = (props) => {
                               <Banner
                                 type='info'
                                 description={t(
-                                  '请填写对方 new-api 站点的根地址，不能包含 /v1 或其他 API 路径。',
+                                  '请填写对方视频模型站点的根地址，不能包含 /v1 或其他 API 路径。',
                                 )}
                                 className='!rounded-lg'
                               />
                               <Form.Input
                                 field='base_url'
-                                label={t('new-api 站点根地址')}
+                                label={t('视频模型站点根地址')}
                                 placeholder={t('例如：https://api.example.com')}
                                 rules={[
                                   {

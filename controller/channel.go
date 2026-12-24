@@ -477,7 +477,7 @@ func validateChannel(channel *model.Channel, isAdd bool) error {
 
 	if channel.Type == constant.ChannelTypeNewAPIVideo { // 类型 60 必须有对方站点的根地址和 Key
 		if isAdd && strings.TrimSpace(channel.Key) == "" { // 新建时 Key 不能空；编辑时允许沿用已保存的 Key
-			return fmt.Errorf("new-api 视频需要上游 API Key")
+			return fmt.Errorf("视频模型需要上游 API Key")
 		}
 		if err := newapivideo.ValidateBaseURL(channel.GetBaseURL()); err != nil { // 拒绝带 /v1 或路径的地址
 			return err
