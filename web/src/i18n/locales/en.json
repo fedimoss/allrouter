@@ -6095,6 +6095,20 @@
     "Use tool_name for a default price and tool_name:model_prefix* for a model override. The longest matching prefix wins; 0 disables that charge.": "Use tool_name for a default price and tool_name:model_prefix* for a model override. The longest matching prefix wins; 0 disables that charge.",
     "Tool prices apply only when upstream usage is collected; configuring a tool does not enable it.": "Tool prices apply only when upstream usage is collected; configuring a tool does not enable it.",
     "Tool fees (included in total)": "Tool fees (included in total)",
-    "Tool fee subtotal": "Tool fee subtotal"
+    "Tool fee subtotal": "Tool fee subtotal",
+    "Enter 8 for 80% of the existing price. Leave blank for full price.": "Enter 8 for 80% of the existing price. Leave blank for full price.",
+    "Leave blank to inherit the main-site discount for this group.": "Leave blank to inherit the main-site discount for this group.",
+    "Main-site cache discount": "Main-site cache discount",
+    "Main-site default discounts by billing group": "Main-site default discounts by billing group",
+    "Model discounts by billing group": "Model discounts by billing group",
+    "Save discounts": "Save discounts",
+    "Clear this model discount?": "Clear this model discount?",
+    "Configured model discounts": "Configured model discounts",
+    "Currently unavailable": "Currently unavailable",
+    "Main-site discounts": "Main-site discounts",
+    "No billing groups are available for this model.": "No billing groups are available for this model.",
+    "Search models and billing groups": "Search models and billing groups",
+    "Unknown model": "Unknown model",
+    "Main-site discount {{discount}}x": "Main-site discount {{discount}}x"
   }
 }

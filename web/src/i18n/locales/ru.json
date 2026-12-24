@@ -6086,6 +6086,20 @@
     "Use tool_name for a default price and tool_name:model_prefix* for a model override. The longest matching prefix wins; 0 disables that charge.": "Используйте tool_name для цены по умолчанию и tool_name:model_prefix* для переопределения по префиксу модели. Приоритет имеет самый длинный префикс; 0 отключает эту плату.",
     "Tool prices apply only when upstream usage is collected; configuring a tool does not enable it.": "Плата взимается только при наличии данных об использовании инструментов от провайдера; настройка цены не включает инструмент.",
     "Tool fees (included in total)": "Плата за инструменты (включена в итог)",
-    "Tool fee subtotal": "Промежуточный итог за инструменты"
+    "Tool fee subtotal": "Промежуточный итог за инструменты",
+    "Enter 8 for 80% of the existing price. Leave blank for full price.": "Введите 8, чтобы списывать 80 % от текущей цены. Пустое поле означает полную цену.",
+    "Leave blank to inherit the main-site discount for this group.": "Оставьте поле пустым, чтобы применить скидку основного сайта для этой группы.",
+    "Main-site cache discount": "Скидка на кэш основного сайта",
+    "Main-site default discounts by billing group": "Скидки основного сайта по группам тарификации",
+    "Model discounts by billing group": "Скидки модели по группам тарификации",
+    "Save discounts": "Сохранить скидки",
+    "Clear this model discount?": "Удалить эту скидку для модели?",
+    "Configured model discounts": "Настроенные скидки для моделей",
+    "Currently unavailable": "Сейчас недоступно",
+    "Main-site discounts": "Скидки основного сайта",
+    "No billing groups are available for this model.": "Для этой модели нет доступных групп тарификации.",
+    "Search models and billing groups": "Найти модель или группу тарификации",
+    "Unknown model": "Неизвестная модель",
+    "Main-site discount {{discount}}x": "?????? ????????? ????? {{discount}}x"
   }
 }

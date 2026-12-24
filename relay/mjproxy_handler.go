@@ -212,6 +212,7 @@ func RelaySwapFace(c *gin.Context, info *relaycommon.RelayInfo) *dto.MidjourneyR
 	if err != nil {
 		return service.MidjourneyErrorWrapper(constant.MjRequestError, err.Error())
 	}
+	priceData.Quota = priceData.MainSiteDiscount.ApplyNonCacheQuota(priceData.Quota)
 	info.PriceData = priceData
 
 	// Midjourney tasks outlive the submit request, therefore the full amount
@@ -518,6 +519,7 @@ func RelayMidjourneySubmit(c *gin.Context, relayInfo *relaycommon.RelayInfo) *dt
 	if err != nil {
 		return service.MidjourneyErrorWrapper(constant.MjRequestError, err.Error())
 	}
+	priceData.Quota = priceData.MainSiteDiscount.ApplyNonCacheQuota(priceData.Quota)
 	relayInfo.PriceData = priceData
 
 	// Reserve quota before submitting an asynchronous Midjourney job.  The

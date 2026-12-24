@@ -6055,6 +6055,20 @@
     "Use tool_name for a default price and tool_name:model_prefix* for a model override. The longest matching prefix wins; 0 disables that charge.": "Utilisez tool_name pour le prix par défaut et tool_name:model_prefix* pour un préfixe de modèle. Le préfixe correspondant le plus long est prioritaire ; 0 désactive ces frais.",
     "Tool prices apply only when upstream usage is collected; configuring a tool does not enable it.": "Les frais ne s’appliquent que si l’usage des outils est collecté en amont ; définir un prix n’active pas l’outil.",
     "Tool fees (included in total)": "Frais des outils (inclus dans le total)",
-    "Tool fee subtotal": "Sous-total des frais des outils"
+    "Tool fee subtotal": "Sous-total des frais des outils",
+    "Enter 8 for 80% of the existing price. Leave blank for full price.": "Saisissez 8 pour facturer 80 % du prix actuel. Laissez vide pour appliquer le plein tarif.",
+    "Leave blank to inherit the main-site discount for this group.": "Laissez vide pour appliquer la remise par défaut du site principal pour ce groupe.",
+    "Main-site cache discount": "Remise sur le cache du site principal",
+    "Main-site default discounts by billing group": "Remises par défaut du site principal par groupe de facturation",
+    "Model discounts by billing group": "Remises du modèle par groupe de facturation",
+    "Save discounts": "Enregistrer les remises",
+    "Clear this model discount?": "Supprimer cette remise du modèle ?",
+    "Configured model discounts": "Remises configurées par modèle",
+    "Currently unavailable": "Actuellement indisponible",
+    "Main-site discounts": "Remises du site principal",
+    "No billing groups are available for this model.": "Aucun groupe de facturation disponible pour ce modèle.",
+    "Search models and billing groups": "Rechercher un modèle ou un groupe de facturation",
+    "Unknown model": "Modèle inconnu",
+    "Main-site discount {{discount}}x": "Remise du site principal {{discount}}x"
   }
 }

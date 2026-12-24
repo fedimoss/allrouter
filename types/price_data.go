@@ -3,6 +3,7 @@ package types
 import (
 	"fmt"
 
+	"github.com/QuantumNous/new-api/common"
 	"github.com/shopspring/decimal"
 )
 
@@ -38,8 +39,40 @@ type PriceData struct {
 	QuotaToPreConsume    int // 按量计费的预消耗额度
 	// UserDiscount is the per-user model discount applied to wallet-funded
 	// input/output token charges. Values outside (0,1] mean no discount.
-	UserDiscount   float64
-	GroupRatioInfo GroupRatioInfo
+	UserDiscount     float64
+	GroupRatioInfo   GroupRatioInfo
+	MainSiteDiscount MainSiteDiscount
+}
+
+type MainSiteDiscount struct {
+	Ratio      float64 `json:"ratio,omitempty"`
+	CacheRatio float64 `json:"cache_ratio,omitempty"`
+}
+
+func (d MainSiteDiscount) Active() bool {
+	return (d.Ratio > 0 && d.Ratio < 1) || (d.CacheRatio > 0 && d.CacheRatio < 1)
+}
+
+func (d MainSiteDiscount) Apply(quota, cacheQuota decimal.Decimal) decimal.Decimal {
+	if !d.Active() || !quota.IsPositive() {
+		return quota
+	}
+	cacheQuota = decimal.Min(decimal.Max(cacheQuota, decimal.Zero), quota)
+	nonCacheQuota := quota.Sub(cacheQuota)
+	if d.Ratio > 0 && d.Ratio < 1 {
+		nonCacheQuota = nonCacheQuota.Mul(decimal.NewFromFloat(d.Ratio))
+	}
+	if d.CacheRatio > 0 && d.CacheRatio < 1 {
+		cacheQuota = cacheQuota.Mul(decimal.NewFromFloat(d.CacheRatio))
+	}
+	return nonCacheQuota.Add(cacheQuota)
+}
+
+func (d MainSiteDiscount) ApplyNonCacheQuota(quota int) int {
+	if quota <= 0 || d.Ratio <= 0 || d.Ratio >= 1 {
+		return quota
+	}
+	return max(1, common.QuotaFromDecimal(d.Apply(decimal.NewFromInt(int64(quota)), decimal.Zero)))
 }
 
 // EffectiveUserDiscount normalizes an optional user discount for billing.

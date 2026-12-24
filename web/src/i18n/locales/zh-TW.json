@@ -6038,6 +6038,20 @@
     "Use tool_name for a default price and tool_name:model_prefix* for a model override. The longest matching prefix wins; 0 disables that charge.": "使用 tool_name 設定預設價格，使用 tool_name:model_prefix* 覆寫指定模型前綴的價格。最長前綴優先；設為 0 可免收該項費用。",
     "Tool prices apply only when upstream usage is collected; configuring a tool does not enable it.": "僅在取得上游工具用量時收費；設定價格不會主動啟用工具或聯網搜尋。",
     "Tool fees (included in total)": "工具費用（已包含於總費用中）",
-    "Tool fee subtotal": "工具費用小計"
+    "Tool fee subtotal": "工具費用小計",
+    "Enter 8 for 80% of the existing price. Leave blank for full price.": "填 8 表示按現有價格的 8 折計費，留空按原價計費。",
+    "Leave blank to inherit the main-site discount for this group.": "留空時沿用該分組的主站預設折扣。",
+    "Main-site cache discount": "主站快取折扣",
+    "Main-site default discounts by billing group": "主站預設分組折扣",
+    "Model discounts by billing group": "模型分組折扣",
+    "Save discounts": "儲存折扣",
+    "Clear this model discount?": "清除這筆模型折扣？",
+    "Configured model discounts": "已設定的模型折扣",
+    "Currently unavailable": "目前無法使用",
+    "Main-site discounts": "主站分組折扣",
+    "No billing groups are available for this model.": "此模型目前沒有可用的呼叫分組。",
+    "Search models and billing groups": "搜尋模型或呼叫分組",
+    "Unknown model": "未知模型",
+    "???? {{discount}}x": "???? {{discount}}x"
   }
 }

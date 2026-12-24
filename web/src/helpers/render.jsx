@@ -203,7 +203,7 @@ export function getLucideIcon(key, selected = false) {
     case 'oauth':
       return <BriefcaseBusiness {...commonProps} color={iconColor} />;
     case 'marketing':
-        return <Gift {...commonProps} color={iconColor} />;
+      return <Gift {...commonProps} color={iconColor} />;
     case 'certification':
       return <FileCheck {...commonProps} color={iconColor} />;
     default:
@@ -1345,7 +1345,7 @@ function formatRatioValue(value, digits = 6) {
   return Number(num.toFixed(digits));
 }
 
-function normalizeUserModelDiscount(value) {
+function normalizeDiscount(value) {
   const discount = Number(value);
   if (!Number.isFinite(discount) || discount <= 0 || discount >= 1) {
     return 1;
@@ -1354,7 +1354,7 @@ function normalizeUserModelDiscount(value) {
 }
 
 function getUserModelDiscountText(value) {
-  const discount = normalizeUserModelDiscount(value);
+  const discount = normalizeDiscount(value);
   if (discount === 1) {
     return null;
   }
@@ -1364,7 +1364,7 @@ function getUserModelDiscountText(value) {
 }
 
 function getUserModelDiscountCalculationText(value) {
-  const discount = normalizeUserModelDiscount(value);
+  const discount = normalizeDiscount(value);
   if (discount === 1) {
     return null;
   }
@@ -1391,7 +1391,12 @@ function formatBillingDisplayTotal(usdAmount, rate, digits = 6) {
   return (roundUsdAmountByQuotaUnit(usdAmount) * rate).toFixed(digits);
 }
 
-function formatBillingDisplayTotalByQuota(actualQuota, usdAmount, rate, digits = 6) {
+function formatBillingDisplayTotalByQuota(
+  actualQuota,
+  usdAmount,
+  rate,
+  digits = 6,
+) {
   const numericQuota = Number(actualQuota);
   const quotaPerUnit = getQuotaPerUnit();
 
@@ -1445,14 +1450,28 @@ function renderBillingArticle(lines, { showReferenceNote = true } = {}) {
   );
 }
 
+// 日志保存的是原始倍率。列表、日志详情和计费过程都从这份快照计算单价。
+function getLogDisplayPrices(baseRatio, basePrice, baseCacheRatio, discount) {
+  const nonCacheFactor = normalizeDiscount(discount?.ratio);
+  // 缓存单价按展示模型倍率算，先抵消非缓存折扣，再应用独立的缓存折扣。
+  const cacheFactor = normalizeDiscount(discount?.cache_ratio) / nonCacheFactor;
+  return {
+    modelRatio: baseRatio * nonCacheFactor,
+    modelPrice: basePrice === -1 ? -1 : basePrice * nonCacheFactor,
+    cacheRatio: baseCacheRatio * cacheFactor,
+    cacheFactor,
+    nonCacheFactor,
+  };
+}
+
 // Shared core for simple price rendering (used by OpenAI-like and Claude-like variants)
 function renderPriceSimpleCore({
-  modelRatio,
-  modelPrice = -1,
+  modelRatio: baseModelRatio,
+  modelPrice: baseModelPrice = -1,
   groupRatio,
   user_group_ratio,
   cacheTokens = 0,
-  cacheRatio = 1.0,
+  cacheRatio: baseCacheRatio = 1.0,
   cacheCreationTokens = 0,
   cacheCreationRatio = 1.0,
   cacheCreationTokens5m = 0,
@@ -1465,12 +1484,23 @@ function renderPriceSimpleCore({
   displayMode = 'price',
   outputMode = 'text',
   userModelDiscount,
+  mainSiteDiscount,
 }) {
   const { ratio: effectiveGroupRatio, label: ratioLabel } = getEffectiveRatio(
     groupRatio,
     user_group_ratio,
   );
   const finalGroupRatio = effectiveGroupRatio;
+  const { modelRatio, modelPrice, cacheRatio, cacheFactor } =
+    getLogDisplayPrices(
+      baseModelRatio,
+      baseModelPrice,
+      baseCacheRatio,
+      mainSiteDiscount,
+    );
+  cacheCreationRatio *= cacheFactor;
+  cacheCreationRatio5m *= cacheFactor;
+  cacheCreationRatio1h *= cacheFactor;
 
   const { symbol, rate } = getCurrencyConfig();
   const hasSplitCacheCreation =
@@ -1492,6 +1522,14 @@ function renderPriceSimpleCore({
         text: getGroupRatioText(groupRatio, user_group_ratio),
       },
     ];
+    if (mainSiteDiscount?.ratio > 0 && mainSiteDiscount.ratio < 1) {
+      segments.push({
+        tone: 'secondary',
+        text: i18next.t('主站折扣 {{discount}}x', {
+          discount: mainSiteDiscount.ratio,
+        }),
+      });
+    }
 
     if (modelPrice !== -1) {
       segments.push({
@@ -1783,10 +1821,9 @@ function renderPriceSimpleCore({
 
 export function renderTaskBillingProcess(other, content) {
   if (other?.task_id != null) {
-    return renderBillingArticle(
-      [content].filter(Boolean),
-      { showReferenceNote: false },
-    );
+    return renderBillingArticle([content].filter(Boolean), {
+      showReferenceNote: false,
+    });
   }
   return renderBillingArticle([
     buildBillingText('任务预扣费（将在任务完成后按实际token重算）'),
@@ -1801,9 +1838,7 @@ function getPerSecondBillingDisplay(other = {}, actualQuota) {
       : 1;
   const unitCountValue = Number(other?.unit_count);
   const unitCount =
-    Number.isFinite(unitCountValue) && unitCountValue > 0
-      ? unitCountValue
-      : 0;
+    Number.isFinite(unitCountValue) && unitCountValue > 0 ? unitCountValue : 0;
   const seconds = unitCount > 0 ? unitCount / outputCount : 0;
   const { ratio: groupRatio, label: ratioLabel } = getEffectiveRatio(
     other?.group_ratio,
@@ -1929,13 +1964,13 @@ export function renderPerSecondModelPrice(opts = {}) {
 export function renderModelPrice(
   inputTokens,
   completionTokens,
-  modelRatio,
-  modelPrice = -1,
+  baseModelRatio,
+  baseModelPrice = -1,
   completionRatio,
   groupRatio,
   user_group_ratio,
   cacheTokens = 0,
-  cacheRatio = 1.0,
+  baseCacheRatio = 1.0,
   image = false,
   imageRatio = 1.0,
   imageOutputTokens = 0,
@@ -1953,12 +1988,24 @@ export function renderModelPrice(
   displayMode = 'price',
   actualQuota,
   userModelDiscount,
+  mainSiteDiscount,
 ) {
   const { ratio: effectiveGroupRatio, label: ratioLabel } = getEffectiveRatio(
     groupRatio,
     user_group_ratio,
   );
   groupRatio = effectiveGroupRatio;
+  const { modelRatio, modelPrice, cacheRatio, nonCacheFactor } =
+    getLogDisplayPrices(
+      baseModelRatio,
+      baseModelPrice,
+      baseCacheRatio,
+      mainSiteDiscount,
+    );
+  audioInputPrice *= nonCacheFactor;
+  webSearchPrice *= nonCacheFactor;
+  fileSearchPrice *= nonCacheFactor;
+  imageGenerationCallPrice *= nonCacheFactor;
 
   const { symbol, rate } = getCurrencyConfig();
 
@@ -1996,7 +2043,7 @@ export function renderModelPrice(
     const completionRatioPrice = modelRatio * 2.0 * completionRatio;
     const cacheRatioPrice = modelRatio * 2.0 * cacheRatio;
     const imageRatioPrice = modelRatio * 2.0 * imageRatio;
-    const effectiveUserDiscount = normalizeUserModelDiscount(userModelDiscount);
+    const effectiveUserDiscount = normalizeDiscount(userModelDiscount);
     const hasSeparateAudioInput = audioInputTokens > 0 && audioInputPrice > 0;
     const discountedInputTokens = Math.max(
       inputTokens -
@@ -2426,12 +2473,12 @@ export function renderModelPrice(
 }
 
 export function renderLogContent(
-  modelRatio,
+  baseModelRatio,
   completionRatio,
-  modelPrice = -1,
+  baseModelPrice = -1,
   groupRatio,
   user_group_ratio,
-  cacheRatio = 1.0,
+  baseCacheRatio = 1.0,
   image = false,
   imageRatio = 1.0,
   webSearch = false,
@@ -2440,12 +2487,19 @@ export function renderLogContent(
   fileSearchCallCount = 0,
   displayMode = 'price',
   userModelDiscount,
+  mainSiteDiscount,
 ) {
   const {
     ratio,
     label: ratioLabel,
     useUserGroupRatio: useUserGroupRatio,
   } = getEffectiveRatio(groupRatio, user_group_ratio);
+  const { modelRatio, modelPrice, cacheRatio } = getLogDisplayPrices(
+    baseModelRatio,
+    baseModelPrice,
+    baseCacheRatio,
+    mainSiteDiscount,
+  );
 
   // 获取货币配置
   const { symbol, rate } = getCurrencyConfig();
@@ -2642,9 +2696,7 @@ export function parseTiersFromExpr(exprStr) {
       const conditions = [];
       if (condStr) {
         for (const cp of condStr.split(/\s*&&\s*/)) {
-          const cm = cp
-            .trim()
-            .match(/^(p|c|len)\s*(<|<=|>|>=)\s*([\d.eE+]+)$/);
+          const cm = cp.trim().match(/^(p|c|len)\s*(<|<=|>|>=)\s*([\d.eE+]+)$/);
           if (cm) {
             conditions.push({
               var: cm[1],
@@ -2981,7 +3033,7 @@ export function renderTieredModelPrice(opts) {
   const userDiscountText = getUserModelDiscountText(userModelDiscount);
   if (userDiscountText) {
     lines.push(userDiscountText);
-    const discount = normalizeUserModelDiscount(userModelDiscount);
+    const discount = normalizeDiscount(userModelDiscount);
     const originalQuota = Number(originalQuotaBeforeGroup);
     const discountableQuota = Number(discountableQuotaBeforeGroup);
     const quotaPerUnit = getQuotaPerUnit();
@@ -3132,6 +3184,7 @@ export function renderModelPriceSimple(
   displayMode = 'price',
   outputMode = 'text',
   userModelDiscount,
+  mainSiteDiscount,
 ) {
   return renderPriceSimpleCore({
     modelRatio,
@@ -3152,14 +3205,15 @@ export function renderModelPriceSimple(
     displayMode,
     outputMode,
     userModelDiscount,
+    mainSiteDiscount,
   });
 }
 
 export function renderAudioModelPrice(
   inputTokens,
   completionTokens,
-  modelRatio,
-  modelPrice = -1,
+  baseModelRatio,
+  baseModelPrice = -1,
   completionRatio,
   audioInputTokens,
   audioCompletionTokens,
@@ -3168,16 +3222,23 @@ export function renderAudioModelPrice(
   groupRatio,
   user_group_ratio,
   cacheTokens = 0,
-  cacheRatio = 1.0,
+  baseCacheRatio = 1.0,
   displayMode = 'price',
   actualQuota,
   userModelDiscount,
+  mainSiteDiscount,
 ) {
   const { ratio: effectiveGroupRatio, label: ratioLabel } = getEffectiveRatio(
     groupRatio,
     user_group_ratio,
   );
   groupRatio = effectiveGroupRatio;
+  const { modelRatio, modelPrice, cacheRatio } = getLogDisplayPrices(
+    baseModelRatio,
+    baseModelPrice,
+    baseCacheRatio,
+    mainSiteDiscount,
+  );
 
   // 获取货币配置
   const { symbol, rate } = getCurrencyConfig();
@@ -3214,7 +3275,7 @@ export function renderAudioModelPrice(
     audioRatio = parseFloat(audioRatio).toFixed(6);
     const inputRatioPrice = modelRatio * 2.0;
     const completionRatioPrice = modelRatio * 2.0 * completionRatio;
-    const effectiveUserDiscount = normalizeUserModelDiscount(userModelDiscount);
+    const effectiveUserDiscount = normalizeDiscount(userModelDiscount);
     const undiscountedTextPrice =
       ((inputTokens - cacheTokens + cacheTokens * cacheRatio) / 1000000) *
         inputRatioPrice *
@@ -3477,13 +3538,13 @@ export function renderQuotaWithPrompt(quota, digits) {
 export function renderClaudeModelPrice(
   inputTokens,
   completionTokens,
-  modelRatio,
-  modelPrice = -1,
+  baseModelRatio,
+  baseModelPrice = -1,
   completionRatio,
   groupRatio,
   user_group_ratio,
   cacheTokens = 0,
-  cacheRatio = 1.0,
+  baseCacheRatio = 1.0,
   cacheCreationTokens = 0,
   cacheCreationRatio = 1.0,
   cacheCreationTokens5m = 0,
@@ -3493,12 +3554,23 @@ export function renderClaudeModelPrice(
   displayMode = 'price',
   actualQuota,
   userModelDiscount,
+  mainSiteDiscount,
 ) {
   const { ratio: effectiveGroupRatio, label: ratioLabel } = getEffectiveRatio(
     groupRatio,
     user_group_ratio,
   );
   groupRatio = effectiveGroupRatio;
+  const { modelRatio, modelPrice, cacheRatio, cacheFactor } =
+    getLogDisplayPrices(
+      baseModelRatio,
+      baseModelPrice,
+      baseCacheRatio,
+      mainSiteDiscount,
+    );
+  cacheCreationRatio *= cacheFactor;
+  cacheCreationRatio5m *= cacheFactor;
+  cacheCreationRatio1h *= cacheFactor;
 
   // 获取货币配置
   const { symbol, rate } = getCurrencyConfig();
@@ -3539,7 +3611,7 @@ export function renderClaudeModelPrice(
     const cacheCreationRatioPrice = modelRatio * 2.0 * cacheCreationRatio;
     const cacheCreationRatioPrice5m = modelRatio * 2.0 * cacheCreationRatio5m;
     const cacheCreationRatioPrice1h = modelRatio * 2.0 * cacheCreationRatio1h;
-    const effectiveUserDiscount = normalizeUserModelDiscount(userModelDiscount);
+    const effectiveUserDiscount = normalizeDiscount(userModelDiscount);
     const hasSplitCacheCreation =
       cacheCreationTokens5m > 0 || cacheCreationTokens1h > 0;
     const legacyCacheCreationTokens = hasSplitCacheCreation
@@ -3913,12 +3985,12 @@ export function renderClaudeModelPrice(
 }
 
 export function renderClaudeLogContent(
-  modelRatio,
+  baseModelRatio,
   completionRatio,
-  modelPrice = -1,
+  baseModelPrice = -1,
   groupRatio,
   user_group_ratio,
-  cacheRatio = 1.0,
+  baseCacheRatio = 1.0,
   cacheCreationRatio = 1.0,
   cacheCreationTokens5m = 0,
   cacheCreationRatio5m = 1.0,
@@ -3926,12 +3998,23 @@ export function renderClaudeLogContent(
   cacheCreationRatio1h = 1.0,
   displayMode = 'price',
   userModelDiscount,
+  mainSiteDiscount,
 ) {
   const { ratio: effectiveGroupRatio, label: ratioLabel } = getEffectiveRatio(
     groupRatio,
     user_group_ratio,
   );
   groupRatio = effectiveGroupRatio;
+  const { modelRatio, modelPrice, cacheRatio, cacheFactor } =
+    getLogDisplayPrices(
+      baseModelRatio,
+      baseModelPrice,
+      baseCacheRatio,
+      mainSiteDiscount,
+    );
+  cacheCreationRatio *= cacheFactor;
+  cacheCreationRatio5m *= cacheFactor;
+  cacheCreationRatio1h *= cacheFactor;
 
   // 获取货币配置
   const { symbol, rate } = getCurrencyConfig();

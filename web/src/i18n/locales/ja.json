@@ -6016,6 +6016,20 @@
     "Use tool_name for a default price and tool_name:model_prefix* for a model override. The longest matching prefix wins; 0 disables that charge.": "tool_name で既定料金、tool_name:model_prefix* でモデル接頭辞別の料金を設定します。最長一致が優先され、0 はその料金の請求を無効にします。",
     "Tool prices apply only when upstream usage is collected; configuring a tool does not enable it.": "上流のツール使用量を取得できた場合のみ課金されます。料金を設定してもツールは有効になりません。",
     "Tool fees (included in total)": "ツール料金（合計に含まれます）",
-    "Tool fee subtotal": "ツール料金の小計"
+    "Tool fee subtotal": "ツール料金の小計",
+    "Enter 8 for 80% of the existing price. Leave blank for full price.": "8 を入力すると既存価格の 80% になります。空欄の場合は通常価格です。",
+    "Leave blank to inherit the main-site discount for this group.": "空欄の場合は、このグループのメインサイトの既定割引が適用されます。",
+    "Main-site cache discount": "メインサイトのキャッシュ割引",
+    "Main-site default discounts by billing group": "メインサイトの課金グループ別既定割引",
+    "Model discounts by billing group": "モデルの課金グループ別割引",
+    "Save discounts": "割引を保存",
+    "Clear this model discount?": "このモデル割引を削除しますか？",
+    "Configured model discounts": "設定済みのモデル割引",
+    "Currently unavailable": "現在利用できません",
+    "Main-site discounts": "メインサイトの割引",
+    "No billing groups are available for this model.": "このモデルで利用できる課金グループはありません。",
+    "Search models and billing groups": "モデルまたは課金グループを検索",
+    "Unknown model": "不明なモデル",
+    "Main-site discount {{discount}}x": "???????? {{discount}}x"
   }
 }

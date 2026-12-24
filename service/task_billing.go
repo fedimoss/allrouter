@@ -13,6 +13,7 @@ import (
 	"github.com/QuantumNous/new-api/model"
 	relaycommon "github.com/QuantumNous/new-api/relay/common"
 	"github.com/QuantumNous/new-api/setting/ratio_setting"
+	"github.com/QuantumNous/new-api/types"
 	"github.com/gin-gonic/gin"
 	"github.com/shopspring/decimal"
 )
@@ -70,6 +71,9 @@ func LogTaskConsumption(c *gin.Context, info *relaycommon.RelayInfo) {
 		other["model_ratio"] = info.PriceData.ModelRatio
 	}
 	other["group_ratio"] = info.PriceData.GroupRatioInfo.GroupRatio
+	if discount := info.PriceData.MainSiteDiscount; discount.Active() {
+		other["main_site_discount"] = discount
+	}
 	if info.PriceData.GroupRatioInfo.HasSpecialRatio {
 		other["user_group_ratio"] = info.PriceData.GroupRatioInfo.GroupSpecialRatio
 	}
@@ -787,6 +791,9 @@ func taskBillingOther(task *model.Task) map[string]interface{} {
 			other["model_ratio"] = bc.ModelRatio
 		}
 		other["group_ratio"] = bc.GroupRatio
+		if discount := bc.MainSiteDiscount; discount != nil && discount.Active() {
+			other["main_site_discount"] = discount
+		}
 		if bc.BillingMode != "" {
 			other["billing_mode"] = bc.BillingMode
 			other["billing_unit"] = bc.BillingUnit
@@ -1203,6 +1210,14 @@ func RecalculateTaskQuotaByTokens(ctx context.Context, task *model.Task, totalTo
 
 	// 获取模型价格和倍率
 	modelRatio, hasRatioSetting, _ := ratio_setting.GetModelRatio(modelName)
+	bc := task.PrivateData.BillingContext
+	var mainSiteDiscount *types.MainSiteDiscount
+	if bc != nil && bc.ProviderId == 0 {
+		mainSiteDiscount = bc.MainSiteDiscount
+	}
+	if mainSiteDiscount != nil {
+		modelRatio, hasRatioSetting = bc.ModelRatio, bc.ModelRatio > 0
+	}
 	// 只有配置了倍率(非固定价格)时才按 token 重新计费
 	if !hasRatioSetting || modelRatio <= 0 {
 		return
@@ -1210,24 +1225,23 @@ func RecalculateTaskQuotaByTokens(ctx context.Context, task *model.Task, totalTo
 
 	// 获取用户和组的倍率信息
 	group := task.Group
-	if group == "" {
+	if group == "" && mainSiteDiscount == nil {
 		user, err := model.GetUserById(task.UserId, false)
 		if err == nil {
 			group = user.Group
 		}
 	}
-	if group == "" {
+	if group == "" && mainSiteDiscount == nil {
 		return
 	}
 
-	groupRatio := ratio_setting.GetGroupRatio(group)
-	userGroupRatio, hasUserGroupRatio := ratio_setting.GetGroupGroupRatio(group, group)
-
 	var finalGroupRatio float64
-	if hasUserGroupRatio {
-		finalGroupRatio = userGroupRatio
+	if mainSiteDiscount != nil {
+		finalGroupRatio = bc.GroupRatio
+	} else if specialRatio, ok := ratio_setting.GetGroupGroupRatio(group, group); ok {
+		finalGroupRatio = specialRatio
 	} else {
-		finalGroupRatio = groupRatio
+		finalGroupRatio = ratio_setting.GetGroupRatio(group)
 	}
 
 	// 计算 OtherRatios 乘积（视频折扣、时长等）
@@ -1242,6 +1256,9 @@ func RecalculateTaskQuotaByTokens(ctx context.Context, task *model.Task, totalTo
 
 	// 计算实际应扣费额度: totalTokens * modelRatio * groupRatio * otherMultiplier
 	actualQuota := common.QuotaFromFloat(float64(totalTokens) * modelRatio * finalGroupRatio * otherMultiplier)
+	if mainSiteDiscount != nil {
+		actualQuota = mainSiteDiscount.ApplyNonCacheQuota(actualQuota)
+	}
 
 	reason := fmt.Sprintf("token重算：tokens=%d, modelRatio=%.2f, groupRatio=%.2f, otherMultiplier=%.4f", totalTokens, modelRatio, finalGroupRatio, otherMultiplier)
 	RecalculateTaskQuota(ctx, task, actualQuota, reason)

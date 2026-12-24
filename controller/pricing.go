@@ -113,6 +113,38 @@ func applyProviderPricingView(providerId int, pricing []model.Pricing) []model.P
 	return result
 }
 
+func groupPricingView(pricing model.Pricing) model.ProviderGroupPricing {
+	return model.ProviderGroupPricing{
+		ModelRatio:       pricing.ModelRatio,
+		ModelPrice:       pricing.ModelPrice,
+		CacheRatio:       pricing.CacheRatio,
+		CreateCacheRatio: pricing.CreateCacheRatio,
+		BillingExpr:      pricing.BillingExpr,
+		ResolutionPrices: pricing.ResolutionPrices,
+	}
+}
+
+func applyMainSitePricingView(pricing []model.Pricing, groupRatios map[string]float64) {
+	defaults := model.GetMainSiteDiscountSettings("")
+	for i, item := range pricing {
+		modelDiscount := model.GetMainSiteDiscountSettings(item.ModelName)
+		rule := model.ProviderModelPricing{PublicModelName: item.ModelName, Ratio: 1}
+		for group := range groupRatios {
+			if !common.StringsContains(item.EnableGroup, "all") && !common.StringsContains(item.EnableGroup, group) {
+				continue
+			}
+			discount := defaults.Discount(modelDiscount, group)
+			if !discount.Active() {
+				continue
+			}
+			if pricing[i].GroupPrices == nil {
+				pricing[i].GroupPrices = make(map[string]model.ProviderGroupPricing)
+			}
+			pricing[i].GroupPrices[group] = groupPricingView(applyProviderPricingRule(item, rule, discount.Ratio, discount.CacheRatio))
+		}
+	}
+}
+
 // loadProviderPricingView 构造分站可见定价，并返回 public model 到主站 base model 的映射。
 // 注意：模型广场和分站操练场必须共用这一套过滤，避免两处展示范围再次漂移。
 func loadProviderPricingView(providerId int, pricing []model.Pricing) ([]model.Pricing, map[string]string, error) {
@@ -145,15 +177,7 @@ func loadProviderPricingView(providerId int, pricing []model.Pricing) ([]model.P
 			providerPricing.GroupPrices = make(map[string]model.ProviderGroupPricing)
 			for group := range ratio_setting.GetGroupRatioCopy() {
 				groupImportRatio := model.EffectiveProviderImportPriceRatioForGroup(rule.ImportPriceRatioByGroup, cfg.ImportPriceRatioByGroup, rule.ImportPriceRatio, cfg.ImportPriceRatio, group)
-				groupPricing := applyProviderPricingRule(item, rule, groupImportRatio, cfg.ImportCachePriceRatio)
-				providerPricing.GroupPrices[group] = model.ProviderGroupPricing{
-					ModelRatio:       groupPricing.ModelRatio,
-					ModelPrice:       groupPricing.ModelPrice,
-					CacheRatio:       groupPricing.CacheRatio,
-					CreateCacheRatio: groupPricing.CreateCacheRatio,
-					BillingExpr:      groupPricing.BillingExpr,
-					ResolutionPrices: groupPricing.ResolutionPrices,
-				}
+				providerPricing.GroupPrices[group] = groupPricingView(applyProviderPricingRule(item, rule, groupImportRatio, cfg.ImportCachePriceRatio))
 			}
 		}
 		result = append(result, providerPricing)
@@ -256,6 +280,7 @@ func GetPricing(c *gin.Context) {
 	// Channel state is scoped to the public model names and groups visible to
 	// this user. Provider aliases do not necessarily match local ability names.
 	if providerId == 0 {
+		applyMainSitePricingView(pricing, groupRatio)
 		modelGroups := make(map[string][]string, len(pricing))
 		allUsableGroups := make([]string, 0, len(usableGroup))
 		for group := range usableGroup {

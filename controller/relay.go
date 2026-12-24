@@ -906,6 +906,9 @@ func RelayTask(c *gin.Context) {
 			ProviderOwnerReservedRewardQuota: relayInfo.ProviderOwnerReservedRewardQuota,
 			WalletPaidOnly:                   relayInfo.WalletPaidOnly,
 		}
+		if discount := relayInfo.PriceData.MainSiteDiscount; discount.Active() {
+			task.PrivateData.BillingContext.MainSiteDiscount = &discount
+		}
 		if constant.IsMiniMaxH3Model(task.Properties.OriginModelName) {
 			task.PrivateData.MiniMaxH3OutputShortEdge = service.MiniMaxH3SourceShortEdge
 			task.PrivateData.MiniMaxH3TaskType = c.GetString("minimax_h3_task_type")

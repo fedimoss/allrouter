@@ -261,6 +261,9 @@ func SyncOptions(frequency int) {
 }
 
 func UpdateOption(key string, value string) error {
+	if isMainSiteDiscountOption(key) {
+		return saveMainSiteDiscountOption(Option{Key: key, Value: value})
+	}
 	if key == operation_setting.ToolPriceOptionKey {
 		if err := operation_setting.ValidateToolPricesJSON(value); err != nil {
 			return err
@@ -349,6 +352,9 @@ func UpdateOptionsBulk(values map[string]string) error {
 }
 
 func updateOptionMap(key string, value string) (err error) {
+	if err := validateMainSiteDiscountOption(key, value); err != nil {
+		return err
+	}
 	// Do not expose an invalid persisted blacklist value in OptionMap. This can
 	// happen when a legacy database contains a value written before validation
 	// was introduced; keeping the previous runtime value is safer than showing

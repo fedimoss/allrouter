@@ -689,18 +689,19 @@ export const useLogsData = ({ scope = 'default' } = {}) => {
                 other.model_price,
                 other.group_ratio,
                 other?.user_group_ratio,
-                other.cache_ratio || 1.0,
-                other.cache_creation_ratio || 1.0,
+                other.cache_ratio ?? 1.0,
+                other.cache_creation_ratio ?? 1.0,
                 other.cache_creation_tokens_5m || 0,
-                other.cache_creation_ratio_5m ||
-                  other.cache_creation_ratio ||
+                other.cache_creation_ratio_5m ??
+                  other.cache_creation_ratio ??
                   1.0,
                 other.cache_creation_tokens_1h || 0,
-                other.cache_creation_ratio_1h ||
-                  other.cache_creation_ratio ||
+                other.cache_creation_ratio_1h ??
+                  other.cache_creation_ratio ??
                   1.0,
                 billingDisplayMode,
                 other?.user_model_discount,
+                other?.main_site_discount,
               )
             : renderLogContent(
                 other?.model_ratio,
@@ -708,7 +709,7 @@ export const useLogsData = ({ scope = 'default' } = {}) => {
                 other.model_price,
                 other.group_ratio,
                 other?.user_group_ratio,
-                other.cache_ratio || 1.0,
+                other.cache_ratio ?? 1.0,
                 false,
                 1.0,
                 other.web_search || false,
@@ -717,6 +718,7 @@ export const useLogsData = ({ scope = 'default' } = {}) => {
                 other.file_search_call_count || 0,
                 billingDisplayMode,
                 other?.user_model_discount,
+                other?.main_site_discount,
               ),
         });
         if (logs[i]?.content) {
@@ -769,10 +771,11 @@ export const useLogsData = ({ scope = 'default' } = {}) => {
               other?.group_ratio,
               other?.user_group_ratio,
               other?.cache_tokens || 0,
-              other?.cache_ratio || 1.0,
+              other?.cache_ratio ?? 1.0,
               billingDisplayMode,
               logs[i].quota,
               other?.user_model_discount,
+              other?.main_site_discount,
             );
           } else if (other?.claude) {
             content = renderClaudeModelPrice(
@@ -784,20 +787,21 @@ export const useLogsData = ({ scope = 'default' } = {}) => {
               other.group_ratio,
               other?.user_group_ratio,
               other.cache_tokens || 0,
-              other.cache_ratio || 1.0,
+              other.cache_ratio ?? 1.0,
               other.cache_creation_tokens || 0,
-              other.cache_creation_ratio || 1.0,
+              other.cache_creation_ratio ?? 1.0,
               other.cache_creation_tokens_5m || 0,
-              other.cache_creation_ratio_5m ||
-                other.cache_creation_ratio ||
+              other.cache_creation_ratio_5m ??
+                other.cache_creation_ratio ??
                 1.0,
               other.cache_creation_tokens_1h || 0,
-              other.cache_creation_ratio_1h ||
-                other.cache_creation_ratio ||
+              other.cache_creation_ratio_1h ??
+                other.cache_creation_ratio ??
                 1.0,
               billingDisplayMode,
               logs[i].quota,
               other?.user_model_discount,
+              other?.main_site_discount,
             );
           } else {
             content = renderModelPrice(
@@ -809,7 +813,7 @@ export const useLogsData = ({ scope = 'default' } = {}) => {
               other?.group_ratio,
               other?.user_group_ratio,
               other?.cache_tokens || 0,
-              other?.cache_ratio || 1.0,
+              other?.cache_ratio ?? 1.0,
               other?.image || false,
               other?.image_ratio || 0,
               other?.image_output || 0,
@@ -827,6 +831,7 @@ export const useLogsData = ({ scope = 'default' } = {}) => {
               billingDisplayMode,
               logs[i].quota,
               other?.user_model_discount,
+              other?.main_site_discount,
             );
           }
           expandDataLocal.push({

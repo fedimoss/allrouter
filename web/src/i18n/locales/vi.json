@@ -6536,6 +6536,20 @@
     "Use tool_name for a default price and tool_name:model_prefix* for a model override. The longest matching prefix wins; 0 disables that charge.": "Dùng tool_name cho giá mặc định và tool_name:model_prefix* để ghi đè theo tiền tố mô hình. Tiền tố khớp dài nhất được ưu tiên; 0 miễn khoản phí này.",
     "Tool prices apply only when upstream usage is collected; configuring a tool does not enable it.": "Chỉ tính phí khi thu thập được mức sử dụng công cụ từ nhà cung cấp; cấu hình giá không tự bật công cụ.",
     "Tool fees (included in total)": "Phí công cụ (đã gồm trong tổng phí)",
-    "Tool fee subtotal": "Tổng phụ phí công cụ"
+    "Tool fee subtotal": "Tổng phụ phí công cụ",
+    "Enter 8 for 80% of the existing price. Leave blank for full price.": "Nhập 8 để tính 80% mức giá hiện tại. Để trống để tính theo giá gốc.",
+    "Leave blank to inherit the main-site discount for this group.": "Để trống để dùng chiết khấu mặc định của trang chính cho nhóm này.",
+    "Main-site cache discount": "Chiết khấu bộ nhớ đệm của trang chính",
+    "Main-site default discounts by billing group": "Chiết khấu mặc định của trang chính theo nhóm tính phí",
+    "Model discounts by billing group": "Chiết khấu của mô hình theo nhóm tính phí",
+    "Save discounts": "Lưu chiết khấu",
+    "Clear this model discount?": "Xóa chiết khấu này của mô hình?",
+    "Configured model discounts": "Chiết khấu mô hình đã thiết lập",
+    "Currently unavailable": "Hiện không khả dụng",
+    "Main-site discounts": "Chiết khấu của trang chính",
+    "No billing groups are available for this model.": "Hiện không có nhóm tính phí nào cho mô hình này.",
+    "Search models and billing groups": "Tìm mô hình hoặc nhóm tính phí",
+    "Unknown model": "Mô hình không xác định",
+    "Main-site discount {{discount}}x": "Chi?t kh?u trang ch?nh {{discount}}x"
   }
 }

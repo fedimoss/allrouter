@@ -23,12 +23,8 @@ func ListModelPaidQuotaRules(providerId int) ([]ModelPaidQuotaRule, error) {
 }
 
 func ListModelPaidQuotaEligibleGroups(baseModel string) ([]string, error) {
-	names := []string{baseModel}
-	if matched := ratio_setting.FormatMatchingModelName(baseModel); matched != baseModel {
-		names = append(names, matched)
-	}
 	groups := make([]string, 0)
-	err := DB.Model(&Ability{}).Where("model IN ? AND enabled = ?", names, true).
+	err := DB.Model(&Ability{}).Where("model IN ? AND enabled = ?", abilityModelNames(baseModel), true).
 		Distinct("group").Pluck("group", &groups).Error
 	return groups, err
 }
