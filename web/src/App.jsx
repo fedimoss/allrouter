@@ -115,7 +115,7 @@ const HomeRoute = () => {
   const themeKey = getHomeThemeKey(
     statusState?.status?.provider_config?.home_page_theme,
   );
-  const HomeComp = HomeThemes['style_d']; // 未配置或无效时使用 default 主题
+  const HomeComp = HomeThemes[themeKey]; // 未配置或无效时使用 default 主题
 
   if (!statusLoaded) {
     return <Loading />;
