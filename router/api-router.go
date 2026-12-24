@@ -358,6 +358,8 @@ func SetApiRouter(router *gin.Engine) {
 		channelMonitorRoute.Use(middleware.AdminAuth())
 		{
 			channelMonitorRoute.GET("/catalog", controller.GetChannelMonitorCatalog)
+			channelMonitorRoute.GET("/auto-test/status", middleware.RootAuth(), controller.GetAutomaticChannelTestStatus)
+			channelMonitorRoute.GET("/auto-test/models", middleware.RootAuth(), controller.GetAutomaticChannelTestModels)
 			channelMonitorRoute.PUT("/config", controller.SaveChannelMonitorConfig)
 			channelMonitorRoute.DELETE("/config", controller.DeleteChannelMonitorConfig)
 			channelMonitorRoute.GET("/preview", controller.PreviewChannelMonitorConfig)

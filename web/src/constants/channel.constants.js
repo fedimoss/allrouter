@@ -199,6 +199,11 @@ export const CHANNEL_OPTIONS = [
     color: 'purple',
     label: 'AutoDL',
   },
+  {
+    value: 60, // 与后端 ChannelTypeNewAPIVideo 一致
+    color: 'purple',
+    label: 'new-api 视频', // 按功能命名，不使用站点品牌
+  },
 ];
 
 // Channel types that support upstream model list fetching in UI.

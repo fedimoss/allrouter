@@ -803,6 +803,10 @@ func RelayTask(c *gin.Context) {
 		if taskErr == nil {
 			break
 		}
+		// 本地文件或校验失败换站点也解决不了；无效受理回执可能已经对应一笔已扣费任务。
+		if channel.Type == constant.ChannelTypeNewAPIVideo && taskErr.LocalError {
+			break // 类型 60 的本地错误不再换渠道重试
+		}
 
 		forceBalanceFailover := false
 		if !taskErr.LocalError {
@@ -842,12 +846,9 @@ func RelayTask(c *gin.Context) {
 		// Keep the original video prompt in the public task metadata so the
 		// playground can render it when a historical task is selected. The
 		// upstream response does not consistently include the request prompt.
-		if constant.IsMiniMaxH3Model(task.Properties.OriginModelName) {
-			if request, requestErr := relaycommon.GetTaskRequest(c); requestErr == nil {
-				task.Properties.Input = request.Prompt
-			}
-		}
-		if relayInfo.ChannelType == constant.ChannelTypeDoubaoVideo ||
+		// 类型 60 的回执不含提示词，和 H3、豆包视频一样把原始 prompt 存下来。
+		if constant.IsMiniMaxH3Model(task.Properties.OriginModelName) || result.Platform == constant.TaskPlatformNewAPIVideo ||
+			relayInfo.ChannelType == constant.ChannelTypeDoubaoVideo ||
 			(relayInfo.ChannelType == constant.ChannelTypeVolcEngine &&
 				strings.Contains(strings.ToLower(relayInfo.OriginModelName), "seedance")) {
 			// 上游查询响应通常不带提示词；这里保存原始 prompt 供后续回显。
@@ -856,6 +857,13 @@ func RelayTask(c *gin.Context) {
 			}
 		}
 		task.PrivateData.UpstreamTaskID = result.UpstreamTaskID
+		if result.Queued || result.Platform == constant.TaskPlatformNewAPIVideo { // 入队任务和类型 60 都要钉住提交时选中的 Key
+			task.PrivateData.Key = relayInfo.ApiKey
+		}
+		if result.Platform == constant.TaskPlatformNewAPIVideo {
+			// 之后改渠道地址不能把钉住的 Key 发到另一个站点。
+			task.PrivateData.NewAPIVideoBaseURL = relayInfo.ChannelBaseUrl // 同时钉住提交时的根地址
+		}
 		task.PrivateData.PublicBaseURL = common.GetRequestBaseURL(c, system_setting.ServerAddress)
 		task.PrivateData.MiniMaxH3FrameIDs = c.GetStringSlice(service.MiniMaxH3FrameIDsContextKey)
 		task.PrivateData.MiniMaxH3ReferenceVideoIDs = c.GetStringSlice(service.MiniMaxH3ReferenceVideoIDsContextKey)
@@ -864,7 +872,6 @@ func RelayTask(c *gin.Context) {
 		if result.Queued {
 			task.Status = model.TaskStatusNotStart
 			task.Progress = "0%"
-			task.PrivateData.Key = relayInfo.ApiKey
 			task.PrivateData.PendingRequest = result.PendingRequest
 		}
 		task.PrivateData.BillingSource = relayInfo.BillingSource
@@ -909,7 +916,8 @@ func RelayTask(c *gin.Context) {
 		if discount := relayInfo.PriceData.MainSiteDiscount; discount.Active() {
 			task.PrivateData.BillingContext.MainSiteDiscount = &discount
 		}
-		if constant.IsMiniMaxH3Model(task.Properties.OriginModelName) {
+		// 原生 H3，以及类型 60 上走 H3 队列的任务，都记录输出短边和任务类型。
+		if constant.IsMiniMaxH3Model(task.Properties.OriginModelName) || (result.Platform == constant.TaskPlatformNewAPIVideo && relayInfo.Action == constant.TaskActionMiniMaxH3Generate) {
 			task.PrivateData.MiniMaxH3OutputShortEdge = service.MiniMaxH3SourceShortEdge
 			task.PrivateData.MiniMaxH3TaskType = c.GetString("minimax_h3_task_type")
 			if outputShortEdge := c.GetInt("minimax_h3_output_short_edge"); outputShortEdge > 0 {
@@ -943,8 +951,10 @@ func RelayTask(c *gin.Context) {
 			retainSeedanceMedia = true
 		}
 		service.LogTaskConsumption(c, relayInfo)
-		if result.Queued {
+		if result.Queued || result.Platform == constant.TaskPlatformNewAPIVideo { // 类型 60 的受理回执由适配器生成，这里直接返回
 			c.Data(http.StatusOK, "application/json", result.TaskData)
+		}
+		if result.Queued { // 只有真正入队的任务才唤醒派发，Seedance 不占 H3 并发
 			service.TriggerMiniMaxH3Dispatch()
 		}
 	}

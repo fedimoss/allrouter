@@ -42,6 +42,13 @@ export const formatTps = (row) =>
     ? '—'
     : `${row.avg_tps.toFixed(1)} t/s`;
 
+export const performanceMetricColumns = (groups) => ({
+  hasTps: groups.some((row) => formatTps(row) !== '—'),
+  hasCacheRate: groups.some(
+    (row) => formatPerformanceRate(row?.cache_rate) !== '—',
+  ),
+});
+
 export const highestTpsGroup = (groups) =>
   (Array.isArray(groups) ? groups : []).reduce((best, row) => {
     if (formatTps(row) === '—') return best;
@@ -55,25 +62,40 @@ const hasMeasurement = (point, field) => {
   return value !== null && (field !== 'success_rate' || value <= 100);
 };
 
-// Align bar counts, not timestamps: groups can receive traffic at different
-// times. A group without observations must not hide the other histories.
+// The top card averages only observed periods for the selected group. Older
+// backfill is for history bars only, not the current window or the table rate.
+export const windowSuccessRate = (row) => {
+  const periods = new Map();
+  for (const point of row?.series || []) {
+    if (hasMeasurement(point, 'success_rate')) {
+      periods.set(point.ts, point.success_rate);
+    }
+  }
+  if (periods.size === 0) return row?.success_rate;
+  return (
+    [...periods.values()].reduce((sum, rate) => sum + rate, 0) / periods.size
+  );
+};
+
+// Keep recent history independently per group. Each group can have a different
+// traffic volume, so never truncate one group's bars to match another group's
+// shorter history. The API is queried for up to 30 days to backfill sparse
+// recent windows with older observations.
 export const alignGroupSeries = (groups, limit = 48) => {
   if (!Array.isArray(groups)) return [];
-
-  let count = limit;
-  const histories = groups.map(({ series }) => {
+  return groups.map((group) => {
     const points = new Map();
-    for (const point of Array.isArray(series) ? series : []) {
+    for (const point of [
+      ...(Array.isArray(group.history_series) ? group.history_series : []),
+      ...(Array.isArray(group.series) ? group.series : []),
+    ]) {
       if (hasMeasurement(point, 'success_rate')) points.set(point.ts, point);
     }
-    if (points.size > 0) count = Math.min(count, points.size);
-    return [...points.values()].sort((a, b) => a.ts - b.ts);
+    return {
+      ...group,
+      series: [...points.values()].sort((a, b) => a.ts - b.ts).slice(-limit),
+    };
   });
-
-  return groups.map((group, index) => ({
-    ...group,
-    series: count > 0 ? histories[index].slice(-count) : [],
-  }));
 };
 
 export const performanceThroughput = (row) => {
@@ -112,6 +134,11 @@ export const upstreamPerformance = (source) => ({
   group: source.groups?.join(', ') || '—',
   ...upstreamValues(source.metrics),
   series: (source.buckets || []).map((bucket) => ({
+    ts: Date.parse(bucket.time) / 1000,
+    status: bucket.status,
+    ...upstreamValues(bucket.metrics),
+  })),
+  history_series: (source.history_buckets || []).map((bucket) => ({
     ts: Date.parse(bucket.time) / 1000,
     status: bucket.status,
     ...upstreamValues(bucket.metrics),

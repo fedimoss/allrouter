@@ -608,6 +608,9 @@ func OaiChatToResponsesStreamHandler(c *gin.Context, info *relaycommon.RelayInfo
 		return true
 	}
 
+	var toolCounter chatToolCounter
+	defer toolCounter.commit(info)
+
 	// 使用流式扫描器逐块处理上游 Chat Completions SSE 数据
 	helper.StreamScannerHandler(c, resp, info, func(data string, sr *helper.StreamResult) {
 		// 如果已有错误，停止处理
@@ -625,6 +628,8 @@ func OaiChatToResponsesStreamHandler(c *gin.Context, info *relaycommon.RelayInfo
 			sr.Error(err)
 			return
 		}
+		toolCounter.observe(data)
+		info.ApplyVendorToolUsage([]byte(data))
 		// 用上游返回的值更新响应元数据
 		if chunk.Id != "" {
 			responseID = chunk.Id

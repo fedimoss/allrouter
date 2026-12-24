@@ -10,7 +10,9 @@ import (
 	"github.com/QuantumNous/new-api/dto"
 	"github.com/QuantumNous/new-api/model"
 	"github.com/gin-gonic/gin"
+	"github.com/glebarez/sqlite"
 	"github.com/stretchr/testify/require"
+	"gorm.io/gorm"
 )
 
 // TestGetNoticeLanguageAndProviderVisibility 覆盖公告接口的两个维度：
@@ -19,6 +21,15 @@ import (
 //  2. 服务商站点可见性：服务商访问时受 NoticeShowToProviders 开关控制。
 func TestGetNoticeLanguageAndProviderVisibility(t *testing.T) {
 	gin.SetMode(gin.TestMode)
+	// A provider request also checks for a site-specific notice.
+	db, err := gorm.Open(sqlite.Open(":memory:"), &gorm.Config{})
+	require.NoError(t, err)
+	sqlDB, err := db.DB()
+	require.NoError(t, err)
+	previousDB := model.DB
+	model.DB = db
+	t.Cleanup(func() { model.DB = previousDB; sqlDB.Close() })
+	require.NoError(t, db.AutoMigrate(&model.ProviderOption{}))
 
 	oldOptionMap := common.OptionMap
 	t.Cleanup(func() {

@@ -110,8 +110,9 @@ func SaveMiniMaxH3MediaURL(ctx context.Context, userId int, mediaURL, filename, 
 	if timeout <= 0 {
 		timeout = 120 * time.Second
 	}
-	client.Timeout = timeout
-	response, err := client.Do(request)
+	downloadClient := *client // 复制一份，避免改到共享客户端的超时
+	downloadClient.Timeout = timeout
+	response, err := downloadClient.Do(request)
 	if err != nil {
 		return "", fmt.Errorf("download MiniMax-H3 media: %w", err)
 	}

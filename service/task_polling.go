@@ -87,6 +87,9 @@ func sweepTimedOutTasks(ctx context.Context) {
 			continue
 		}
 		timedOutCount++
+		if task.Platform == constant.TaskPlatformNewAPIVideo && task.Action == constant.TaskActionMiniMaxH3Generate { // 超时的转发 H3 任务同样清理素材
+			CleanupMiniMaxH3TaskMedia(task.UserId, task.PrivateData.MiniMaxH3FrameIDs, task.PrivateData.MiniMaxH3ReferenceVideoIDs)
+		}
 		if !isLegacy && taskRefundQuota(task) > 0 {
 			RefundTaskQuota(ctx, task, reason)
 		}
@@ -169,11 +172,17 @@ func TaskPollingLoop() {
 	}
 }
 
+// isMiniMaxH3Task 判断任务是否按 H3 规则处理：公开名是 H3，或是平台 60 上用 H3 动作入队的任务。
+func isMiniMaxH3Task(task *model.Task) bool {
+	return task != nil && (constant.IsMiniMaxH3Model(task.Properties.OriginModelName) ||
+		(task.Platform == constant.TaskPlatformNewAPIVideo && task.Action == constant.TaskActionMiniMaxH3Generate))
+}
+
 func upstreamTaskIDForPolling(task *model.Task) (string, bool) {
 	if task == nil {
 		return "", false
 	}
-	if constant.IsMiniMaxH3Model(task.Properties.OriginModelName) {
+	if task.Platform == constant.TaskPlatformNewAPIVideo || isMiniMaxH3Task(task) { // 走 H3 队列的任务都按上游任务号轮询
 		upstreamID := strings.TrimSpace(task.PrivateData.UpstreamTaskID)
 		return upstreamID, upstreamID != ""
 	}
@@ -182,7 +191,7 @@ func upstreamTaskIDForPolling(task *model.Task) (string, bool) {
 }
 
 func isLocalMiniMaxH3Task(task *model.Task) bool {
-	if task == nil || !constant.IsMiniMaxH3Model(task.Properties.OriginModelName) {
+	if task == nil || !isMiniMaxH3Task(task) { // 不是 H3 任务就没有本地 H3 排队
 		return false
 	}
 	if strings.TrimSpace(task.PrivateData.UpstreamTaskID) != "" {
@@ -197,14 +206,17 @@ const miniMaxH3TaskMapKeyPrefix = "\x00minimax-h3\x00"
 // MiniMax-H3 upstream task IDs are only unique within their source channel, so
 // its in-memory polling key must include both channel ID and upstream task ID.
 func taskMapKeyForPolling(task *model.Task, upstreamID string) string {
-	if task == nil || !constant.IsMiniMaxH3Model(task.Properties.OriginModelName) {
-		return upstreamID
+	if task != nil && task.Platform == constant.TaskPlatformNewAPIVideo {
+		// 同一个上游任务号可能出现在不同站点或不同 Key 下，平台 60 直接用本站任务号做键。
+		return task.TaskID
+	}
+	if task == nil || !isMiniMaxH3Task(task) {
+		return upstreamID // 其他任务类型沿用上游任务号作键
 	}
 	return miniMaxH3TaskMapKeyPrefix + strconv.Itoa(task.ChannelId) + "\x00" + upstreamID
 }
 
-// authorizationKeyForPolling pins MiniMax-H3 status requests to the channel
-// and key saved when the task was created. Other task types keep their prior behavior.
+// MiniMax-H3 和 new-api 视频任务沿用入库时的渠道和当时选中的 Key。
 func authorizationKeyForPolling(task *model.Task, ch *model.Channel) (string, error) {
 	if task == nil {
 		return "", errors.New("task is required")
@@ -212,7 +224,13 @@ func authorizationKeyForPolling(task *model.Task, ch *model.Channel) (string, er
 	if ch == nil {
 		return "", errors.New("channel is required")
 	}
-	if constant.IsMiniMaxH3Model(task.Properties.OriginModelName) && task.ChannelId != ch.Id {
+	if task.Platform != constant.TaskPlatformNewAPIVideo && ch.Type == constant.ChannelTypeNewAPIVideo { // 旧平台任务不能落到被改成 60 的渠道上
+		return "", errors.New("video channel type changed after submission")
+	}
+	if task.Platform == constant.TaskPlatformNewAPIVideo && (task.ChannelId != ch.Id || ch.Type != constant.ChannelTypeNewAPIVideo || task.PrivateData.Key == "") { // 平台 60 要求渠道未变且钉住的 Key 还在
+		return "", errors.New("video channel or pinned key unavailable")
+	}
+	if isMiniMaxH3Task(task) && task.ChannelId != ch.Id {
 		return "", fmt.Errorf("refuse to poll MiniMax-H3 task %s through channel #%d: source channel is #%d", task.TaskID, ch.Id, task.ChannelId)
 	}
 	if task.PrivateData.Key != "" {
@@ -418,6 +436,10 @@ func updateVideoTasks(ctx context.Context, platform constant.TaskPlatform, chann
 	}
 	cacheGetChannel, err := model.CacheGetChannel(channelId)
 	if err != nil {
+		if platform == constant.TaskPlatformNewAPIVideo {
+			// 查不到渠道不是生成失败，交给正常超时流程退款，不把任务标成失败。
+			return fmt.Errorf("video channel lookup failed: %w", err)
+		}
 		// Collect DB primary key IDs for bulk update (map keys are internal lookup keys, not task_id column values)
 		var failedIDs []int64
 		for _, taskMapKey := range taskMapKeys {
@@ -463,10 +485,6 @@ func updateVideoTasks(ctx context.Context, platform constant.TaskPlatform, chann
 }
 
 func updateVideoSingleTask(ctx context.Context, adaptor TaskPollingAdaptor, ch *model.Channel, taskMapKey string, taskM map[string]*model.Task) error {
-	baseURL := constant.ChannelBaseURLs[ch.Type]
-	if ch.GetBaseURL() != "" {
-		baseURL = ch.GetBaseURL()
-	}
 	channelSettings := ch.GetSetting()
 	proxy := channelSettings.Proxy
 
@@ -484,6 +502,12 @@ func updateVideoSingleTask(ctx context.Context, adaptor TaskPollingAdaptor, ch *
 		logger.LogWarn(ctx, fmt.Sprintf("refuse to poll MiniMax-H3 task %s without a real upstream task id", task.TaskID))
 		return nil
 	}
+	baseURL := ch.GetBaseURL()
+	if task.Platform == constant.TaskPlatformNewAPIVideo { // 平台 60 用提交时钉住的根地址，编辑渠道不影响旧任务
+		baseURL = task.PrivateData.NewAPIVideoBaseURL
+	} else if baseURL == "" { // 其他渠道沿用原逻辑：渠道没填地址时用类型默认地址
+		baseURL = constant.ChannelBaseURLs[ch.Type]
+	}
 	setTaskAdaptorChannelSettings(adaptor, channelSettings)
 	resp, err := adaptor.FetchTask(baseURL, key, map[string]any{
 		"task_id":         upstreamID,
@@ -500,14 +524,18 @@ func updateVideoSingleTask(ctx context.Context, adaptor TaskPollingAdaptor, ch *
 		return fmt.Errorf("readAll failed for task %s: %w", task.TaskID, err)
 	}
 
-	logger.LogDebug(ctx, fmt.Sprintf("updateVideoSingleTask response: %s", string(responseBody)))
-
+	if task.Platform != constant.TaskPlatformNewAPIVideo { // 平台 60 的响应含上游地址和编号，不写调试日志
+		logger.LogDebug(ctx, fmt.Sprintf("updateVideoSingleTask response: %s", string(responseBody)))
+	}
 	snap := task.Snapshot()
 
+	// 解析通用任务信封之前先看适配器是否要求保留本地回执。AutoDL 也会返回 code=success，
+	// 但它的视频在 data.results 里，不在 Task 里。
+	policy, ok := adaptor.(interface{ PreserveTaskDataOnPoll() bool })
+	preserveReceipt := ok && policy.PreserveTaskDataOnPoll() // 声明保留回执的适配器跳过通用解包
 	taskResult := &relaycommon.TaskInfo{}
-	// try parse as All Router response format
 	var responseItems dto.TaskResponse[model.Task]
-	if err = common.Unmarshal(responseBody, &responseItems); err == nil && responseItems.IsSuccess() {
+	if !preserveReceipt && common.Unmarshal(responseBody, &responseItems) == nil && responseItems.IsSuccess() { // 只有允许覆盖回执的适配器才走通用解包
 		logger.LogDebug(ctx, fmt.Sprintf("updateVideoSingleTask parsed as All Router response format: %+v", responseItems))
 		t := responseItems.Data
 		taskResult.TaskID = t.TaskID
@@ -563,11 +591,7 @@ func updateVideoSingleTask(ctx context.Context, adaptor TaskPollingAdaptor, ch *
 		return nil
 	}
 
-	preserveTaskData := constant.IsMiniMaxH3Model(task.Properties.OriginModelName)
-	if policy, ok := adaptor.(interface{ PreserveTaskDataOnPoll() bool }); ok && policy.PreserveTaskDataOnPoll() {
-		preserveTaskData = true
-	}
-	if !preserveTaskData {
+	if !preserveReceipt && !isMiniMaxH3Task(task) { // 保留回执的任务和 H3 都不用上游原文覆盖 Data
 		task.Data = redactVideoResponseBody(responseBody)
 	}
 
@@ -588,7 +612,7 @@ func updateVideoSingleTask(ctx context.Context, adaptor TaskPollingAdaptor, ch *
 
 				// 其他错误认为是任务失败，记录错误信息并更新任务状态
 				taskResult = relaycommon.FailTaskInfo("upstream returned error")
-			} else if constant.IsMiniMaxH3Model(task.Properties.OriginModelName) && errorResult.ToMessage() != "" {
+			} else if isMiniMaxH3Task(task) && errorResult.ToMessage() != "" { // H3 规则的任务保留可读错误信息
 				taskResult = relaycommon.FailTaskInfo(errorResult.ToMessage())
 			} else {
 				// unknown error format, log original response
@@ -680,7 +704,7 @@ func updateVideoSingleTask(ctx context.Context, adaptor TaskPollingAdaptor, ch *
 	if shouldRefund {
 		RefundTaskQuota(ctx, task, task.FailReason)
 	}
-	if isDone && constant.IsMiniMaxH3Model(task.Properties.OriginModelName) {
+	if isDone && isMiniMaxH3Task(task) { // 进入终态后清理 H3 素材
 		CleanupMiniMaxH3TaskMedia(task.UserId, task.PrivateData.MiniMaxH3FrameIDs, task.PrivateData.MiniMaxH3ReferenceVideoIDs)
 	}
 	// Seedance 参考素材只在任务执行期间保留，终态后统一删除。

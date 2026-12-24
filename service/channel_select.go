@@ -2,6 +2,7 @@ package service
 
 import (
 	"errors"
+	"slices"
 
 	"github.com/QuantumNous/new-api/common"
 	"github.com/QuantumNous/new-api/constant"
@@ -19,20 +20,22 @@ type RetryParam struct {
 	resetNextTry bool
 }
 
+// miniMaxH3ChannelTypes 是可承载 MiniMax-H3 的渠道类型，选路和兼容判断共用这一份。
+var miniMaxH3ChannelTypes = []int{
+	constant.ChannelTypeSora,
+	constant.ChannelTypeOpenAI,
+	constant.ChannelTypeAutodl,
+	constant.ChannelTypeNewAPIVideo, // 类型 60 可以转发 H3
+}
+
+// IsChannelTypeCompatibleWithModel 判断渠道能否承载该模型：非 H3 模型不限类型，H3 只认上面几种。
 func IsChannelTypeCompatibleWithModel(modelName string, channelType int) bool {
-	if !constant.IsMiniMaxH3Model(modelName) {
-		return true
-	}
-	return channelType == constant.ChannelTypeSora || channelType == constant.ChannelTypeOpenAI || channelType == constant.ChannelTypeAutodl
+	return !constant.IsMiniMaxH3Model(modelName) || slices.Contains(miniMaxH3ChannelTypes, channelType)
 }
 
 func getRandomSatisfiedChannel(group string, modelName string, retry int) (*model.Channel, error) {
-	if constant.IsMiniMaxH3Model(modelName) {
-		return model.GetChannelByTypes(group, modelName, retry, []int{
-			constant.ChannelTypeSora,
-			constant.ChannelTypeOpenAI,
-			constant.ChannelTypeAutodl,
-		})
+	if constant.IsMiniMaxH3Model(modelName) { // H3 只在这些类型里选，不会落到其他渠道
+		return model.GetChannelByTypes(group, modelName, retry, miniMaxH3ChannelTypes)
 	}
 	return model.GetRandomSatisfiedChannel(group, modelName, retry)
 }

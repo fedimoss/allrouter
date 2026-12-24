@@ -274,6 +274,16 @@ var defaultModelRatio = map[string]float64{
 	"deepseek-ai/DeepSeek-R1":                 0.8,
 	"deepseek-ai/DeepSeek-V3-0324":            0.8,
 	"deepseek-ai/DeepSeek-V3.1":               0.8,
+	"gpt-5.5":                                 2.5, // $5 / 1M tokens
+	"gpt-5.6-sol":                             2.5,
+	"gpt-5.6-terra":                           1.25,
+	"gpt-5.6-luna":                            0.5,
+	"claude-opus-4-8":                         2.5,
+	"claude-opus-4-8-max":                     2.5,
+	"claude-opus-4-8-xhigh":                   2.5,
+	"claude-opus-4-8-high":                    2.5,
+	"claude-opus-4-8-medium":                  2.5,
+	"claude-opus-4-8-low":                     2.5,
 }
 
 var defaultModelPrice = map[string]float64{
@@ -515,7 +525,8 @@ func getHardcodedCompletionModelRatio(name string) (float64, bool) {
 		}
 		// gpt-5 匹配
 		if strings.HasPrefix(name, "gpt-5") {
-			if strings.HasPrefix(name, "gpt-5.5") {
+			if !strings.Contains(name, ".") {
+				// Preserve the fork's legacy GPT-5 completion ratio.
 				return 6, true
 			}
 			if strings.HasPrefix(name, "gpt-5.4") {
@@ -524,11 +535,8 @@ func getHardcodedCompletionModelRatio(name string) (float64, bool) {
 				}
 				return 6, true
 			}
-			//gpt-5价格未匹配默认从8改为6
-			//if strings.HasPrefix(name, "gpt-5.5") {
-			//	return 6, true
-			//}
-			return 6, true
+			// Match upstream: GPT-5.5 and later allow administrator overrides.
+			return 6, false
 		}
 		// gpt-4.5-preview匹配
 		if strings.HasPrefix(name, "gpt-4.5-preview") {

@@ -1,6 +1,9 @@
 package model
 
 import (
+	"context"
+	"slices"
+	"strings"
 	"time"
 
 	"gorm.io/gorm"
@@ -71,6 +74,8 @@ type PerfMetricSummary struct {
 	RequestCount   int64  `json:"request_count"`
 	SuccessCount   int64  `json:"success_count"`
 	TotalLatencyMs int64  `json:"total_latency_ms"`
+	TtftSumMs      int64  `json:"ttft_sum_ms"`
+	TtftCount      int64  `json:"ttft_count"`
 	OutputTokens   int64  `json:"output_tokens"`
 	GenerationMs   int64  `json:"generation_ms"`
 }
@@ -78,7 +83,9 @@ type PerfMetricSummary struct {
 func GetPerfMetricsSummaryAll(startTs int64, endTs int64, groups []string) ([]PerfMetricSummary, error) {
 	var summaries []PerfMetricSummary
 	query := DB.Model(&PerfMetric{}).
-		Select("model_name, "+commonGroupCol+", SUM(request_count) as request_count, SUM(success_count) as success_count, SUM(total_latency_ms) as total_latency_ms, SUM(output_tokens) as output_tokens, SUM(generation_ms) as generation_ms").
+		Select("model_name, "+commonGroupCol+", SUM(request_count) as request_count, SUM(success_count) as success_count, "+
+			"SUM(total_latency_ms) as total_latency_ms, SUM(ttft_sum_ms) as ttft_sum_ms, SUM(ttft_count) as ttft_count, "+
+			"SUM(output_tokens) as output_tokens, SUM(generation_ms) as generation_ms").
 		Where("bucket_ts >= ? AND bucket_ts <= ?", startTs, endTs)
 	if groups != nil {
 		if len(groups) == 0 {
@@ -105,6 +112,36 @@ func GetPerfMetricsBucketsAll(startTs int64, endTs int64, groups []string) ([]Pe
 	}
 	err := query.Order("bucket_ts ASC").Find(&metrics).Error
 	return metrics, err
+}
+
+// GetPerfMetricHistory fetches only the last few persisted observations of
+// each sparse card. Union bounded, indexed subqueries in batches: a shared
+// LIMIT would let busy models displace quiet ones, and MySQL 5.7 has no
+// ROW_NUMBER(). All predicates and values are bound by GORM.
+func GetPerfMetricHistory(ctx context.Context, names []string, group string, start, before int64, limit int) ([]PerfMetric, error) {
+	var history []PerfMetric
+	if limit <= 0 || start >= before {
+		return history, nil
+	}
+	db := DB.WithContext(ctx)
+	for batch := range slices.Chunk(names, 100) {
+		parts := make([]string, 0, len(batch))
+		queries := make([]any, 0, len(batch))
+		for _, name := range batch {
+			q := db.Model(&PerfMetric{}).Select("model_name, bucket_ts, request_count, success_count").
+				Where("model_name = ? AND "+commonGroupCol+" = ?", name, group).
+				Where("bucket_ts >= ? AND bucket_ts < ? AND request_count > 0", start, before).
+				Order("bucket_ts DESC").Limit(limit)
+			parts = append(parts, "SELECT * FROM (?) AS recent")
+			queries = append(queries, q)
+		}
+		var rows []PerfMetric
+		if err := db.Raw(strings.Join(parts, " UNION ALL "), queries...).Scan(&rows).Error; err != nil {
+			return nil, err
+		}
+		history = append(history, rows...)
+	}
+	return history, nil
 }
 
 func DeletePerfMetricsBefore(cutoffTs int64) error {

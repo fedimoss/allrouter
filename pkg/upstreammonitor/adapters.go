@@ -47,6 +47,12 @@ var errFormat = errors.New("Unrecognized upstream monitor response format")
 // envelope, or an unwrapped normalized response. Detection uses structure, never
 // hostnames. A new provider format only needs another parser here.
 func Parse(adapter string, body []byte) (*Snapshot, error) {
+	return ParseWithSummaryGroup(adapter, body, "")
+}
+
+// ParseWithSummaryGroup supplies the requested group for older performance
+// summaries that do not echo it. It must not relabel another group's data.
+func ParseWithSummaryGroup(adapter string, body []byte, summaryGroup string) (*Snapshot, error) {
 	data := bytes.TrimSpace(body)
 	var envelope struct {
 		Code    *int            `json:"code"`
@@ -78,6 +84,9 @@ func Parse(adapter string, body []byte) (*Snapshot, error) {
 				Kind        string          `json:"kind"`
 				Items       json.RawMessage `json:"items"`
 				GroupBy     string          `json:"group_by"`
+				ModelName   string          `json:"model_name"`
+				Groups      json.RawMessage `json:"groups"`
+				Models      json.RawMessage `json:"models"`
 				Summary     json.RawMessage `json:"summary"`
 				HourlyStats json.RawMessage `json:"hourly_stats"`
 				Stats       json.RawMessage `json:"stats"`
@@ -90,6 +99,8 @@ func Parse(adapter string, body []byte) (*Snapshot, error) {
 				adapter = "normalized"
 			case len(shape.Items) > 0 && shape.GroupBy != "":
 				adapter = "sub2api_matrix"
+			case shape.ModelName != "" && len(shape.Groups) > 0, len(shape.Models) > 0 && shape.Models[0] == '{':
+				adapter = ModelPerformanceAdapter
 			case len(shape.Summary) > 0 || len(shape.HourlyStats) > 0 || len(shape.Stats) > 0:
 				adapter = "newapi_monitor_stats"
 			case looksLikeNewAPIMonitorStatsMap(data):
@@ -102,6 +113,8 @@ func Parse(adapter string, body []byte) (*Snapshot, error) {
 	var result *Snapshot
 	var err error
 	switch adapter {
+	case ModelPerformanceAdapter:
+		result, err = parseModelPerformance(data, summaryGroup)
 	case "sub2api_matrix":
 		result, err = parseMatrix(data)
 	case "newapi_monitor_stats":
@@ -135,6 +148,7 @@ func Parse(adapter string, body []byte) (*Snapshot, error) {
 			item.Score = nil
 			item.Metrics = Metrics{}
 			item.Buckets = nil
+			item.HistoryBuckets = nil
 			item.QualityEnabled = nil
 			item.QualityBuckets = nil
 		}
@@ -159,18 +173,20 @@ func Parse(adapter string, body []byte) (*Snapshot, error) {
 				return nil, errFormat
 			}
 		}
-		for j := range item.Buckets {
-			if !validTimestamp(item.Buckets[j].Time) || !validMetrics(item.Buckets[j].Metrics) || !validNumber(item.Buckets[j].Score, 100) {
-				return nil, errFormat
+		for _, buckets := range [][]Bucket{item.Buckets, item.HistoryBuckets} {
+			for j := range buckets {
+				if !validTimestamp(buckets[j].Time) || !validMetrics(buckets[j].Metrics) || !validNumber(buckets[j].Score, 100) {
+					return nil, errFormat
+				}
+				buckets[j].Status = normalizeStatus(buckets[j].Status)
 			}
-			item.Buckets[j].Status = normalizeStatus(item.Buckets[j].Status)
+			sort.SliceStable(buckets, func(i, j int) bool { return timestampBefore(buckets[i].Time, buckets[j].Time) })
 		}
 		for _, bucket := range item.QualityBuckets {
 			if !validTimestamp(bucket.Time) || bucket.Checked < 0 || bucket.Degraded < 0 || bucket.Degraded > bucket.Checked {
 				return nil, errFormat
 			}
 		}
-		sort.SliceStable(item.Buckets, func(i, j int) bool { return timestampBefore(item.Buckets[i].Time, item.Buckets[j].Time) })
 		sort.SliceStable(item.QualityBuckets, func(i, j int) bool { return timestampBefore(item.QualityBuckets[i].Time, item.QualityBuckets[j].Time) })
 	}
 	return result, nil
@@ -192,6 +208,9 @@ func validNumber(value *float64, maximum float64) bool {
 }
 
 func validMetrics(metrics Metrics) bool {
+	if !validNumber(metrics.TPS, math.MaxFloat64) {
+		return false
+	}
 	if metrics.RequestCount != nil && *metrics.RequestCount < 0 {
 		return false
 	}

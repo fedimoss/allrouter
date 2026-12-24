@@ -130,7 +130,10 @@ const normalizePerformanceHealth = (entry) => {
     return null;
   }
   return {
-    group: DEFAULT_HEALTH_GROUP,
+    group:
+      typeof entry.group === 'string' && entry.group.trim()
+        ? entry.group.trim()
+        : DEFAULT_HEALTH_GROUP,
     status:
       successRate !== null
         ? deriveStatusFromRate(successRate)

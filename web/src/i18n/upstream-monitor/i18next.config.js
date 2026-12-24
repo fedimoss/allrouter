@@ -24,6 +24,8 @@ export default {
     input: [
       'src/hooks/channels/upstreamMonitorUtils.js',
       'src/components/table/channel-monitor/ChannelMonitorManager.jsx',
+      'src/components/table/channel-monitor/ChannelMonitorConfigModal.jsx',
+      'src/components/table/channel-monitor/ChannelMonitorPreviewModal.jsx',
       'src/components/table/channels/modals/ChannelUpstreamMonitorModal.jsx',
       'src/components/table/channels/UpstreamMonitorHistory.jsx',
       'src/components/table/model-pricing/ChannelStatusBadge.jsx',

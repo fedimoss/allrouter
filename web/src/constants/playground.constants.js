@@ -85,6 +85,8 @@ export const API_ENDPOINTS = {
 export const MINIMAX_H3_MODEL = 'MiniMax-H3';
 export const MINIMAX_H3_REF2VA_MODEL = 'MiniMax-H3-Ref2va';
 export const MINIMAX_H3_MODELS = [MINIMAX_H3_MODEL, MINIMAX_H3_REF2VA_MODEL];
+export const MINIMAX_H3_VIDEO_PANEL = 'minimax_h3'; // 后端 video_panels 用这个值表示普通 H3 面板
+export const MINIMAX_H3_REF2VA_VIDEO_PANEL = 'minimax_h3_ref2va'; // 后端用这个值表示参考视频面板
 // 后端 video_panels 返回该值时，操练场渲染 Seedance 专用面板。
 export const SEEDANCE_VIDEO_PANEL = 'seedance';
 

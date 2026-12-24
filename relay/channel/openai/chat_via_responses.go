@@ -59,6 +59,11 @@ func OaiResponsesToChatHandler(c *gin.Context, info *relaycommon.RelayInfo, resp
 		return nil, types.WithOpenAIError(*oaiError, service.NormalizeUpstreamStatusCode(resp.StatusCode))
 	}
 
+	counter := &responsesToolCounter{}
+	counter.observeResponse(info, &responsesResp)
+	counter.images.Commit(info)
+	info.ApplyVendorToolUsage(body)
+
 	chatId := helper.GetResponseID(c)
 	chatResp, usage, err := service.ResponsesResponseToChatCompletionsResponse(&responsesResp, chatId)
 	if err != nil {
@@ -298,6 +303,9 @@ func OaiResponsesToChatStreamHandler(c *gin.Context, info *relaycommon.RelayInfo
 		return true
 	}
 
+	counter := &responsesToolCounter{}
+	defer counter.images.Commit(info)
+
 	helper.StreamScannerHandler(c, resp, info, func(data string, sr *helper.StreamResult) {
 		if streamErr != nil {
 			sr.Stop(streamErr)
@@ -311,6 +319,8 @@ func OaiResponsesToChatStreamHandler(c *gin.Context, info *relaycommon.RelayInfo
 			return
 		}
 
+		counter.observeFrame(info, &streamResp)
+		info.ApplyVendorToolUsage([]byte(data))
 		switch streamResp.Type {
 		case "response.created":
 			if streamResp.Response != nil {

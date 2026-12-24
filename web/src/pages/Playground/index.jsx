@@ -36,7 +36,10 @@ import {
   MESSAGE_ROLES,
   ERROR_MESSAGES,
   MINIMAX_H3_MODELS,
-  // 用后端返回的面板类型区分 Seedance，不依赖模型名前缀。
+  MINIMAX_H3_REF2VA_MODEL,
+  MINIMAX_H3_VIDEO_PANEL,
+  MINIMAX_H3_REF2VA_VIDEO_PANEL,
+  // 用后端返回的面板类型区分视频能力，不依赖公开模型名前缀。
   SEEDANCE_VIDEO_PANEL,
 } from '../../constants/playground.constants';
 import {
@@ -144,14 +147,22 @@ const Playground = () => {
     setCustomRequestMode,
     setCustomRequestBody,
   } = state;
-  const isMiniMaxH3 = MINIMAX_H3_MODELS.includes(inputs.model);
-  // 只有后端明确标记为 seedance 的模型才启用该面板。
+  const h3Panel = videoPanels[inputs.model]; // 后端按映射后的模型给出的面板类型
+  const isMiniMaxH3 =
+    MINIMAX_H3_MODELS.includes(inputs.model) || // 标准模型名
+    h3Panel === MINIMAX_H3_VIDEO_PANEL || // 别名映射到普通 H3
+    h3Panel === MINIMAX_H3_REF2VA_VIDEO_PANEL; // 别名映射到参考视频
+  const isMiniMaxH3Ref2va =
+    h3Panel === MINIMAX_H3_REF2VA_VIDEO_PANEL || // 映射结果优先
+    (!h3Panel && inputs.model === MINIMAX_H3_REF2VA_MODEL); // 没有面板信息时才看标准名
+  // 只有后端明确标记为 Seedance 的模型才启用该面板。
   const isSeedanceVideo = videoPanels[inputs.model] === SEEDANCE_VIDEO_PANEL;
   const miniMaxH3VideoController = useMiniMaxH3VideoGeneration({
     enabled: isMiniMaxH3,
     group: inputs.group,
     userId: userState?.user?.id,
     model: inputs.model,
+    isRef2va: isMiniMaxH3Ref2va, // 决定操练场用参考视频表单还是普通 H3 表单
   });
   // 能力矩阵按当前公开模型名索引，内部再解析映射后的上游名。
   const seedanceVideoController = useSeedanceVideoGeneration({
@@ -545,6 +556,7 @@ const Playground = () => {
                   miniMaxH3VideoController={
                     isMiniMaxH3 ? miniMaxH3VideoController : null
                   }
+                  isMiniMaxH3={isMiniMaxH3}
                   isSeedanceVideo={isSeedanceVideo}
                   seedanceVideoController={
                     isSeedanceVideo ? seedanceVideoController : null
@@ -616,6 +628,7 @@ const Playground = () => {
                 miniMaxH3VideoController={
                   isMiniMaxH3 ? miniMaxH3VideoController : null
                 }
+                isMiniMaxH3={isMiniMaxH3}
                 isSeedanceVideo={isSeedanceVideo}
                 seedanceVideoController={
                   isSeedanceVideo ? seedanceVideoController : null

@@ -47,6 +47,23 @@ func fetchMarketplaceMonitor(ctx context.Context, target model.MarketplaceMonito
 // Monitor page take precedence; uncovered (model, group) pairs fall back to
 // legacy enabled channel monitors.
 func FetchMarketplaceMonitors(ctx context.Context, modelGroups map[string][]string) (map[string][]MarketplaceMonitorObservation, error) {
+	return fetchMarketplaceMonitors(ctx, modelGroups, nil, true)
+}
+
+// The unified performance handlers already batch-load the local measurements.
+// Other consumers can supply a request-scoped reader, never an HTTP loopback.
+func FetchMarketplaceMonitorsWithLocal(ctx context.Context, modelGroups map[string][]string, local func(string, string) (upstreammonitor.Snapshot, error)) (map[string][]MarketplaceMonitorObservation, error) {
+	return fetchMarketplaceMonitors(ctx, modelGroups, local, true)
+}
+
+// FetchLocalMarketplaceMonitors resolves explicitly configured local readers
+// without making any outbound HTTP requests. It is used for marked leaf reads
+// to prevent a monitoring request from recursively fanning out.
+func FetchLocalMarketplaceMonitors(ctx context.Context, modelGroups map[string][]string, local func(string, string) (upstreammonitor.Snapshot, error)) (map[string][]MarketplaceMonitorObservation, error) {
+	return fetchMarketplaceMonitors(ctx, modelGroups, local, false)
+}
+
+func fetchMarketplaceMonitors(ctx context.Context, modelGroups map[string][]string, local func(string, string) (upstreammonitor.Snapshot, error), allowRemote bool) (map[string][]MarketplaceMonitorObservation, error) {
 	ctx, cancel := context.WithTimeout(ctx, 20*time.Second)
 	defer cancel()
 
@@ -73,6 +90,19 @@ func FetchMarketplaceMonitors(ctx context.Context, modelGroups map[string][]stri
 			covered[cfg.Model] = make(map[string]bool)
 		}
 		covered[cfg.Model][cfg.Group] = true
+		if cfg.Mode == "local" {
+			if local != nil && cfg.Validate() == nil {
+				snap, err := local(cfg.Model, cfg.Group)
+				byModel[cfg.Model] = append(byModel[cfg.Model], MarketplaceMonitorObservation{Groups: []string{cfg.Group}, Snapshot: snap, Failed: err != nil})
+			}
+			continue // Keep this pair covered: do not fall through to legacy HTTP.
+		}
+		if !allowRemote {
+			if snap, ok := ReadCachedModelGroupUpstreamMonitor(ctx, cfg); ok {
+				byModel[cfg.Model] = append(byModel[cfg.Model], MarketplaceMonitorObservation{Groups: []string{cfg.Group}, Snapshot: snap})
+			}
+			continue
+		}
 		matchedConfigs = append(matchedConfigs, mgJob{cfg: cfg})
 	}
 
@@ -120,7 +150,7 @@ func FetchMarketplaceMonitors(ctx context.Context, modelGroups map[string][]stri
 			remaining[base] = append(remaining[base], g)
 		}
 	}
-	if len(remaining) == 0 {
+	if len(remaining) == 0 || !allowRemote {
 		return byModel, nil
 	}
 
@@ -233,12 +263,13 @@ func monitorModelPlatform(mapped string) string {
 	return ""
 }
 
-const marketplaceMonitorPreviewMaxBuckets = 24
+const MarketplaceMonitorPreviewMaxBuckets = 24
 
 type MarketplaceMonitorBucketPoint struct {
 	Time        string   `json:"time"`
 	Status      string   `json:"status"`
 	SuccessRate *float64 `json:"success_rate,omitempty"`
+	HistoryOnly bool     `json:"history_only,omitempty"`
 }
 
 // Status and source counts use a channel as the counting unit, even if the
@@ -278,13 +309,23 @@ func cloneFloatPtr(value *float64) *float64 {
 	return &v
 }
 
-func extractPreviewBuckets(buckets []upstreammonitor.Bucket) []MarketplaceMonitorBucketPoint {
+func extractPreviewBuckets(item upstreammonitor.Item) []MarketplaceMonitorBucketPoint {
+	buckets := item.PreviewBuckets()
 	if len(buckets) == 0 {
 		return nil
 	}
+	// Another instance may use the card endpoint as its monitoring source.
+	// Preserve the boundary so backfilled bars cannot affect its window average.
+	var current map[string]bool
+	if len(item.HistoryBuckets) > 0 {
+		current = make(map[string]bool, len(item.Buckets))
+		for _, b := range item.Buckets {
+			current[b.Time] = true
+		}
+	}
 	start := 0
-	if len(buckets) > marketplaceMonitorPreviewMaxBuckets {
-		start = len(buckets) - marketplaceMonitorPreviewMaxBuckets
+	if len(buckets) > MarketplaceMonitorPreviewMaxBuckets {
+		start = len(buckets) - MarketplaceMonitorPreviewMaxBuckets
 	}
 	slice := buckets[start:]
 	points := make([]MarketplaceMonitorBucketPoint, 0, len(slice))
@@ -297,6 +338,7 @@ func extractPreviewBuckets(buckets []upstreammonitor.Bucket) []MarketplaceMonito
 			Time:        bucket.Time,
 			Status:      bucket.Status,
 			SuccessRate: rate,
+			HistoryOnly: current != nil && !current[bucket.Time],
 		})
 	}
 	return points
@@ -312,7 +354,7 @@ func (s *MarketplaceMonitorStatus) maybeUpdatePreview(item upstreammonitor.Item)
 		latency = firstLatencyFloat(item.Metrics.Duration.AvgMS, item.Metrics.Duration.P50MS)
 		tps = cloneFloatPtr(item.Metrics.TPS)
 	}
-	buckets := extractPreviewBuckets(item.Buckets)
+	buckets := extractPreviewBuckets(item)
 	if rate == nil && cacheRate == nil && ttft == nil && latency == nil && tps == nil && len(buckets) == 0 {
 		return
 	}

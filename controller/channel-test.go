@@ -38,9 +38,27 @@ import (
 )
 
 type testResult struct {
-	context     *gin.Context
-	localErr    error
-	newAPIError *types.NewAPIError
+	context      *gin.Context
+	localErr     error
+	newAPIError  *types.NewAPIError
+	measurements channelTestMeasurements
+}
+
+func (result testResult) err() error {
+	if result.newAPIError != nil {
+		return result.newAPIError
+	}
+	return result.localErr
+}
+
+func defaultChannelTestModel(channel *model.Channel) string {
+	if channel.TestModel != nil && strings.TrimSpace(*channel.TestModel) != "" {
+		return strings.TrimSpace(*channel.TestModel)
+	}
+	if models := channel.GetModels(); len(models) > 0 && strings.TrimSpace(models[0]) != "" {
+		return strings.TrimSpace(models[0])
+	}
+	return "gpt-4o-mini"
 }
 
 func normalizeChannelTestEndpoint(channel *model.Channel, modelName, endpointType string) string {
@@ -73,6 +91,7 @@ func testChannel(channel *model.Channel, testModel string, endpointType string, 
 		constant.ChannelTypeDoubaoVideo,
 		constant.ChannelTypeVidu,
 		constant.ChannelTypeAutodl,
+		constant.ChannelTypeNewAPIVideo, // 视频渠道不能用聊天请求试通
 	}
 	if lo.Contains(unsupportedTestChannelTypes, channel.Type) {
 		channelTypeName := constant.GetChannelTypeName(channel.Type)
@@ -85,17 +104,7 @@ func testChannel(channel *model.Channel, testModel string, endpointType string, 
 
 	testModel = strings.TrimSpace(testModel)
 	if testModel == "" {
-		if channel.TestModel != nil && *channel.TestModel != "" {
-			testModel = strings.TrimSpace(*channel.TestModel)
-		} else {
-			models := channel.GetModels()
-			if len(models) > 0 {
-				testModel = strings.TrimSpace(models[0])
-			}
-			if testModel == "" {
-				testModel = "gpt-4o-mini"
-			}
-		}
+		testModel = defaultChannelTestModel(channel)
 	}
 
 	endpointType = normalizeChannelTestEndpoint(channel, testModel, endpointType)
@@ -284,7 +293,7 @@ func testChannel(channel *model.Channel, testModel string, endpointType string, 
 	//// 创建一个用于日志的 info 副本，移除 ApiKey
 	//logInfo := info
 	//logInfo.ApiKey = ""
-	common.SysLog(fmt.Sprintf("testing channel %d with model %s , info %+v ", channel.Id, testModel, info.ToString()))
+	common.SysLog(fmt.Sprintf("testing channel %d with model %s", channel.Id, testModel))
 
 	priceData, err := helper.ModelPriceHelper(c, info, 0, request.GetTokenCountMeta())
 	if err != nil {
@@ -473,14 +482,13 @@ func testChannel(channel *model.Channel, testModel string, endpointType string, 
 		if httpResp.StatusCode != http.StatusOK {
 			err := service.RelayErrorHandler(c.Request.Context(), httpResp, true)
 			common.SysError(fmt.Sprintf(
-				"channel test bad response: channel_id=%d name=%s type=%d model=%s endpoint_type=%s status=%d err=%v",
+				"channel test bad response: channel_id=%d name=%s type=%d model=%s endpoint_type=%s status=%d",
 				channel.Id,
 				channel.Name,
 				channel.Type,
 				testModel,
 				endpointType,
 				httpResp.StatusCode,
-				err,
 			))
 			return testResult{
 				context:     c,
@@ -490,6 +498,7 @@ func testChannel(channel *model.Channel, testModel string, endpointType string, 
 		}
 	}
 	usageA, respErr := adaptor.DoResponse(c, httpResp, info)
+	responseEnd := time.Now()
 	if respErr != nil {
 		return testResult{
 			context:     c,
@@ -497,7 +506,7 @@ func testChannel(channel *model.Channel, testModel string, endpointType string, 
 			newAPIError: respErr,
 		}
 	}
-	usage, usageErr := coerceTestUsage(usageA, isStream, info.GetEstimatePromptTokens())
+	usage, usageErr := coerceTestUsage(usageA, info.IsStream, info.GetEstimatePromptTokens())
 	if usageErr != nil {
 		return testResult{
 			context:     c,
@@ -506,7 +515,7 @@ func testChannel(channel *model.Channel, testModel string, endpointType string, 
 		}
 	}
 	result := w.Result()
-	respBody, err := readTestResponseBody(result.Body, isStream)
+	respBody, err := readTestResponseBody(result.Body, info.IsStream)
 	if err != nil {
 		return testResult{
 			context:     c,
@@ -514,7 +523,7 @@ func testChannel(channel *model.Channel, testModel string, endpointType string, 
 			newAPIError: types.NewOpenAIError(err, types.ErrorCodeReadResponseBodyFailed, http.StatusInternalServerError),
 		}
 	}
-	if bodyErr := validateTestResponseBody(respBody, isStream); bodyErr != nil {
+	if bodyErr := validateTestResponseBody(respBody, info.IsStream); bodyErr != nil {
 		return testResult{
 			context:     c,
 			localErr:    bodyErr,
@@ -541,11 +550,12 @@ func testChannel(channel *model.Channel, testModel string, endpointType string, 
 		Group:            info.UsingGroup,
 		Other:            other,
 	})
-	common.SysLog(fmt.Sprintf("testing channel #%d, response: \n%s", channel.Id, string(respBody)))
+	common.SysLog(fmt.Sprintf("channel #%d test completed in %dms", channel.Id, milliseconds))
 	return testResult{
-		context:     c,
-		localErr:    nil,
-		newAPIError: nil,
+		context:      c,
+		localErr:     nil,
+		newAPIError:  nil,
+		measurements: measureChannelTest(info, usage, tik, responseEnd),
 	}
 }
 
@@ -690,8 +700,31 @@ func validateTestResponseBody(respBody []byte, isStream bool) error {
 	return nil
 }
 
-func shouldUseStreamForAutomaticChannelTest(channel *model.Channel) bool {
-	return channel != nil && channel.Type == constant.ChannelTypeCodex
+func shouldUseStreamForAutomaticChannelTest(channel *model.Channel, modelName string) bool {
+	if channel == nil || strings.HasSuffix(modelName, ratio_setting.CompactModelSuffix) {
+		return false
+	}
+	switch channel.Type {
+	case constant.ChannelTypeMokaAI, constant.ChannelTypeJina:
+		return false
+	}
+	name := strings.ToLower(modelName)
+	if channel.Type == constant.ChannelTypeVolcEngine && strings.Contains(name, "seedream") {
+		return false
+	}
+	if strings.Contains(name, "embed") ||
+		strings.Contains(name, "rerank") ||
+		strings.Contains(name, "bge-") ||
+		strings.HasPrefix(name, "m3e") ||
+		strings.Contains(name, "image") ||
+		strings.Contains(name, "seedream") ||
+		strings.Contains(name, "dall-e") ||
+		strings.Contains(name, "flux") ||
+		strings.Contains(name, "whisper") ||
+		strings.Contains(name, "tts") {
+		return false
+	}
+	return true
 }
 
 func detectErrorMessageFromJSONBytes(jsonBytes []byte) string {
@@ -931,8 +964,76 @@ func TestChannel(c *gin.Context) {
 var testAllChannelsLock sync.Mutex
 var testAllChannelsRunning bool = false
 
-func testAllChannels(notify bool) error {
+type channelTestTarget struct {
+	channelID int
+	models    []string
+}
 
+func buildChannelTestPlan(channels []*model.Channel, notify bool, allowlist string) ([]channelTestTarget, int, int) {
+	targets := make([]channelTestTarget, 0, len(channels))
+	allowed := channelTestAllowlist(allowlist)
+	skipped, totalModels := 0, 0
+	for _, channel := range channels {
+		if channel.Status != common.ChannelStatusEnabled && channel.Status != common.ChannelStatusAutoDisabled {
+			skipped++
+			continue
+		}
+		var models []string
+		if notify {
+			models = []string{defaultChannelTestModel(channel)}
+		} else if len(allowed) > 0 {
+			models = channel.GetModels()
+			if len(models) == 0 && channel.TestModel != nil {
+				models = []string{*channel.TestModel}
+			}
+			models = filterAutomaticChannelTestModels(models, allowed)
+		}
+		if len(models) == 0 {
+			skipped++
+			continue
+		}
+		targets = append(targets, channelTestTarget{channelID: channel.Id, models: models})
+		totalModels += len(models)
+	}
+	return targets, skipped, totalModels
+}
+
+type channelTestOutcome struct {
+	result    testResult
+	hasResult bool
+	err       error
+	latencyMS int64
+	shouldBan bool
+}
+
+func (outcome *channelTestOutcome) add(result testResult, latencyMS, disableThreshold int64) error {
+	modelErr := result.err()
+	shouldBan := service.ShouldDisableChannel(result.newAPIError)
+	if common.AutomaticDisableChannelEnabled && !shouldBan && latencyMS > disableThreshold {
+		err := fmt.Errorf("响应时间 %.2fs 超过阈值 %.2fs", float64(latencyMS)/1000, float64(disableThreshold)/1000)
+		result.newAPIError = types.NewOpenAIError(err, types.ErrorCodeChannelResponseTimeExceeded, http.StatusRequestTimeout)
+		shouldBan = true
+		if modelErr == nil {
+			modelErr = result.newAPIError
+		}
+	}
+	// Any ban-worthy model failure must be considered, not just the first
+	// failing model. Never re-enable a channel after a local-only test error.
+	if !outcome.hasResult || (shouldBan && (!outcome.shouldBan || (outcome.result.context == nil && result.context != nil))) {
+		outcome.result = result
+	}
+	outcome.hasResult = true
+	outcome.shouldBan = outcome.shouldBan || shouldBan
+	if modelErr != nil {
+		outcome.err = modelErr
+	}
+	if latencyMS > outcome.latencyMS {
+		outcome.latencyMS = latencyMS
+	}
+	return modelErr
+}
+
+func testAllChannels(notify bool) error {
 	testAllChannelsLock.Lock()
 	if testAllChannelsRunning {
 		testAllChannelsLock.Unlock()
@@ -940,59 +1041,81 @@ func testAllChannels(notify bool) error {
 	}
 	testAllChannelsRunning = true
 	testAllChannelsLock.Unlock()
-	channels, getChannelErr := model.GetAllChannels(0, 0, true, false)
+	channels, getChannelErr := model.ChannelTestCandidates()
 	if getChannelErr != nil {
+		// Publish the failure before releasing the run lock, so it cannot
+		// overwrite the status of a subsequent run.
+		if !notify {
+			abortChannelTestStatus(getChannelErr)
+		}
+		testAllChannelsLock.Lock()
+		testAllChannelsRunning = false
+		testAllChannelsLock.Unlock()
 		return getChannelErr
 	}
-	var disableThreshold = int64(common.ChannelDisableThreshold * 1000)
+	// Freeze the whitelist and model list for this run. Settings changes while
+	// testing must not change the denominator or schedule unplanned requests.
+	allowlist := operation_setting.GetMonitorSetting().AutoTestChannelModelAllowlist
+	targets, skipped, totalModels := buildChannelTestPlan(channels, notify, allowlist)
+	var run *channelTestRun
+	if !notify {
+		run = beginChannelTestStatus(len(channels), skipped, totalModels)
+	}
+	disableThreshold := int64(common.ChannelDisableThreshold * 1000)
 	if disableThreshold == 0 {
-		disableThreshold = 10000000 // a impossible value
+		disableThreshold = 10000000 // preserve the existing disabled-threshold behavior
 	}
 	gopool.Go(func() {
-		// 使用 defer 确保无论如何都会重置运行状态，防止死锁
+		stopHeartbeat := startChannelTestStatusHeartbeat(run)
 		defer func() {
-			testAllChannelsLock.Lock()
-			testAllChannelsRunning = false
-			testAllChannelsLock.Unlock()
+			defer func() {
+				testAllChannelsLock.Lock()
+				testAllChannelsRunning = false
+				testAllChannelsLock.Unlock()
+			}()
+			var runErr error
+			if recovered := recover(); recovered != nil {
+				runErr = fmt.Errorf("channel test panicked (%T)", recovered)
+				common.SysError(runErr.Error())
+			}
+			stopHeartbeat()
+			finishChannelTestStatus(run, runErr)
 		}()
 
-		for _, channel := range channels {
-			if channel.Status == common.ChannelStatusManuallyDisabled {
+		for _, target := range targets {
+			// Only the actual relay test needs a live channel. Do not retain it
+			// in the plan or run a probe if the operator has since disabled it.
+			channel, err := model.GetChannelById(target.channelID, true)
+			if err != nil || (channel.Status != common.ChannelStatusEnabled && channel.Status != common.ChannelStatusAutoDisabled) {
+				// The completion check flags a partial run instead of recording
+				// fabricated model failures or publishing those results as healthy.
 				continue
 			}
 			isChannelEnabled := channel.Status == common.ChannelStatusEnabled
-			tik := time.Now()
-			result := testChannel(channel, "", "", shouldUseStreamForAutomaticChannelTest(channel))
-			tok := time.Now()
-			milliseconds := tok.Sub(tik).Milliseconds()
-
-			shouldBanChannel := false
-			newAPIError := result.newAPIError
-			// request error disables the channel
-			if newAPIError != nil {
-				shouldBanChannel = service.ShouldDisableChannel(result.newAPIError)
-			}
-
-			// 当错误检查通过，才检查响应时间
-			if common.AutomaticDisableChannelEnabled && !shouldBanChannel {
-				if milliseconds > disableThreshold {
-					err := fmt.Errorf("响应时间 %.2fs 超过阈值 %.2fs", float64(milliseconds)/1000.0, float64(disableThreshold)/1000.0)
-					newAPIError = types.NewOpenAIError(err, types.ErrorCodeChannelResponseTimeExceeded, http.StatusRequestTimeout)
-					shouldBanChannel = true
+			outcome := channelTestOutcome{}
+			for index, modelName := range target.models {
+				startedAt := time.Now()
+				stream := channel.Type == constant.ChannelTypeCodex
+				if !notify {
+					stream = shouldUseStreamForAutomaticChannelTest(channel, modelName)
+				}
+				result := testChannel(channel, modelName, "", stream)
+				milliseconds := time.Since(startedAt).Milliseconds()
+				modelErr := outcome.add(result, milliseconds, disableThreshold)
+				recordMeasuredChannelTestResult(run, channel, modelName, milliseconds, modelErr, result.measurements)
+				if index < len(target.models)-1 {
+					time.Sleep(common.RequestInterval)
 				}
 			}
-
-			// disable channel
-			if isChannelEnabled && shouldBanChannel && channel.GetAutoBan() {
-				processChannelError(result.context, *types.NewChannelError(channel.Id, channel.Type, channel.Name, channel.ChannelInfo.IsMultiKey, common.GetContextKeyString(result.context, constant.ContextKeyChannelKey), channel.GetAutoBan()), newAPIError)
+			recordChannelTestChannelResult(run, outcome.err)
+			result := outcome.result
+			if isChannelEnabled && outcome.shouldBan && channel.GetAutoBan() && result.context != nil {
+				processChannelError(result.context, *types.NewChannelError(channel.Id, channel.Type, channel.Name, channel.ChannelInfo.IsMultiKey, common.GetContextKeyString(result.context, constant.ContextKeyChannelKey), channel.GetAutoBan()), result.newAPIError)
 			}
-
-			// enable channel
-			if !isChannelEnabled && service.ShouldEnableChannel(newAPIError, channel.Status) {
+			if !isChannelEnabled && outcome.err == nil && !outcome.shouldBan && result.context != nil && service.ShouldEnableChannel(nil, channel.Status) {
 				service.EnableChannel(channel.Id, common.GetContextKeyString(result.context, constant.ContextKeyChannelKey), channel.Name)
 			}
-
-			channel.UpdateResponseTime(milliseconds)
+			channel.UpdateResponseTime(outcome.latencyMS)
 			time.Sleep(common.RequestInterval)
 		}
 
@@ -1020,6 +1143,13 @@ func TestAllChannels(c *gin.Context) {
 
 var autoTestChannelsOnce sync.Once
 
+func automaticChannelTestInterval(minutes float64) time.Duration {
+	if math.IsNaN(minutes) || math.IsInf(minutes, 0) || minutes < 1 {
+		return time.Minute
+	}
+	return time.Duration(math.Round(math.Min(minutes, 365*24*60))) * time.Minute
+}
+
 func AutomaticallyTestChannels() {
 	// 只在Master节点定时测试渠道
 	if !common.IsMasterNode {
@@ -1033,11 +1163,15 @@ func AutomaticallyTestChannels() {
 			}
 			for {
 				frequency := operation_setting.GetMonitorSetting().AutoTestChannelMinutes
-				time.Sleep(time.Duration(int(math.Round(frequency))) * time.Minute)
+				time.Sleep(automaticChannelTestInterval(frequency))
+				if !operation_setting.GetMonitorSetting().AutoTestChannelEnabled {
+					break
+				}
 				common.SysLog(fmt.Sprintf("automatically test channels with interval %f minutes", frequency))
 				common.SysLog("automatically testing all channels")
-				_ = testAllChannels(false)
-				common.SysLog("automatically channel test finished")
+				if err := testAllChannels(false); err != nil {
+					common.SysError("automatically testing channels: " + err.Error())
+				}
 				if !operation_setting.GetMonitorSetting().AutoTestChannelEnabled {
 					break
 				}

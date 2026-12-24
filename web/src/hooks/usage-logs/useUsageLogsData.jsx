@@ -44,6 +44,7 @@ import {
 import { ITEMS_PER_PAGE } from '../../constants';
 import { useTableCompactMode } from '../common/useTableCompactMode';
 import ParamOverrideEntry from '../../components/table/usage-logs/components/ParamOverrideEntry';
+import ToolSurchargeDetails from '../../components/table/usage-logs/components/ToolSurchargeDetails';
 import { UserContext } from '../../context/User';
 
 const isProviderCostLog = (other) => other?.billing_side === 'provider_cost';
@@ -835,7 +836,7 @@ export const useLogsData = ({ scope = 'default' } = {}) => {
           }
           expandDataLocal.push({
             key: t('计费过程'),
-            value: content,
+            value: <>{content}<ToolSurchargeDetails other={other} /></>,
           });
         }
         if (other?.reasoning_effort) {

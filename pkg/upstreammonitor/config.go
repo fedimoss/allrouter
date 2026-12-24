@@ -31,7 +31,7 @@ func (c *Config) Normalize() {
 
 func (c Config) Validate() error {
 	switch c.Adapter {
-	case "auto", "sub2api_matrix", "newapi_monitor_stats", "sub2api_quality", "normalized":
+	case "auto", "sub2api_matrix", "newapi_monitor_stats", ModelPerformanceAdapter, "sub2api_quality", "normalized":
 	default:
 		return errors.New("Unsupported upstream monitor format")
 	}
@@ -247,6 +247,13 @@ func (m ModelGroupConfig) Validate() error {
 		return errors.New("Proxy URL is too long")
 	}
 	switch m.Mode {
+	case "local":
+		// Local reads are bound to the configured model and group. No URLs,
+		// authentication, proxying or cross-group remapping are allowed.
+		if m.Config.Endpoint != "" || m.Proxy != "" || len(m.Config.Headers) != 0 || m.Config.RefreshToken != "" ||
+			m.UpstreamModel != "" || len(m.UpstreamChannels) != 0 || len(m.Config.GroupIDs) != 0 || m.Manual != nil {
+			return errors.New("Invalid local monitor configuration")
+		}
 	case "upstream":
 		cfg := m.Config
 		cfg.Enabled = m.Enabled

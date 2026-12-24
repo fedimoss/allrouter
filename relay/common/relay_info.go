@@ -175,6 +175,7 @@ type RelayInfo struct {
 	SubscriptionAmountUsedAfterPreConsume int64
 	IsClaudeBetaQuery                     bool // /v1/messages?beta=true
 	IsChannelTest                         bool // channel test request
+	ChannelTestCachedTokens               *int `json:"-"` // original cache counter, including an explicit zero
 	RetryIndex                            int
 	LastError                             *types.NewAPIError
 	RuntimeHeadersOverride                map[string]interface{}
@@ -213,6 +214,12 @@ type RelayInfo struct {
 	FinalRequestRelayFormat types.RelayFormat
 
 	StreamStatus *StreamStatus
+	// Per-channel hooks for vendor-reported hosted-tool usage. Explicit zero
+	// counts replace protocol-item counts, rather than falling back to them.
+	VendorToolUsage        func(raw []byte) map[string]int
+	WebSearchBillingKey    string
+	WebFetchBillingKey     string
+	requestInferredToolKey string
 
 	ThinkingContentInfo
 	TokenCountMeta
@@ -224,6 +231,13 @@ type RelayInfo struct {
 }
 
 func (info *RelayInfo) InitChannelMeta(c *gin.Context) {
+	info.VendorToolUsage = nil
+	info.WebSearchBillingKey = ""
+	info.WebFetchBillingKey = ""
+	if info.requestInferredToolKey != "" && info.ResponsesUsageInfo != nil {
+		delete(info.ResponsesUsageInfo.BuiltInTools, info.requestInferredToolKey)
+	}
+	info.requestInferredToolKey = ""
 	channelType := common.GetContextKeyInt(c, constant.ContextKeyChannelType)
 	paramOverride := common.GetContextKeyStringMap(c, constant.ContextKeyChannelParamOverride)
 	headerOverride := common.GetContextKeyStringMap(c, constant.ContextKeyChannelHeaderOverride)
@@ -279,6 +293,7 @@ func (info *RelayInfo) InitChannelMeta(c *gin.Context) {
 	}
 
 	info.ChannelMeta = channelMeta
+	info.initVendorToolBilling()
 
 	// reset some fields based on channel meta
 	// 重置某些字段，例如模型名称等
@@ -893,6 +908,10 @@ type TaskInfo struct {
 	// Internal marker used by chained task processors.
 	Stage            string `json:"-"`
 	Progress         string `json:"progress,omitempty"`
+	OutputFormat     string `json:"-"`                           // 成品格式，只在本站内部使用，不写进对外 JSON
+	VideoSize        string `json:"-"`                           // 上游回报的尺寸，H3 用来区分 768P 和 1536P
+	VideoQuality     string `json:"-"`                           // 上游回报的质量，1536P 必须是 high 才算最终成品
+	VideoSeconds     string `json:"-"`                           // 上游回报的实际秒数，用于回写受理回执
 	CompletionTokens int    `json:"completion_tokens,omitempty"` // 用于按倍率计费
 	TotalTokens      int    `json:"total_tokens,omitempty"`      // 用于按倍率计费
 }

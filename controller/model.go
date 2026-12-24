@@ -105,6 +105,8 @@ func init() {
 		adaptor.Init(meta)
 		channelId2Models[i] = adaptor.GetModelList()
 	}
+	// 类型 60 的可选模型来自适配器：Seedance 列表加上两个 H3 模型。
+	channelId2Models[constant.ChannelTypeNewAPIVideo] = relay.GetTaskAdaptor(constant.TaskPlatformNewAPIVideo).GetModelList()
 	channelId2Models[constant.ChannelTypeAutodl] = []string{
 		constant.ModelMiniMaxH3,
 		constant.ModelMiniMaxH3Ref2va,

@@ -9,6 +9,7 @@ import (
 	"github.com/QuantumNous/new-api/common"
 	"github.com/QuantumNous/new-api/constant"
 	"github.com/QuantumNous/new-api/model"
+	"github.com/QuantumNous/new-api/service"
 	"github.com/gin-gonic/gin"
 	"github.com/glebarez/sqlite"
 	"github.com/stretchr/testify/assert"
@@ -17,6 +18,10 @@ import (
 )
 
 func TestVolcEngineModelDiscoveryCreateAndEdit(t *testing.T) {
+	// This handler also runs in isolation, without the application's main().
+	if service.GetHttpClient() == nil {
+		service.InitHttpClient()
+	}
 	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		assert.Equal(t, http.MethodGet, r.Method)
 		assert.Equal(t, "/v1/models", r.URL.Path)
