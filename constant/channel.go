@@ -132,7 +132,7 @@ var ChannelBaseURLs = []string{
 	"https://chatgpt.com",                       //57
 	"https://open.bigmodel.cn/api/coding/paas/v4", //58 Responses→Chat
 	"https://autodl.art",                          //59 AutoDL ComfyUI API
-	"",                                            //60 new-api 视频没有默认地址，必须填写对方站点根地址
+	"",                                            //60 视频模型没有默认地址，必须填写对方站点根地址
 }
 
 var ChannelTypeNames = map[int]string{
@@ -192,7 +192,7 @@ var ChannelTypeNames = map[int]string{
 	ChannelTypeCodex:          "Codex",
 	ChannelTypeResponsesChat:  "Responses→Chat",
 	ChannelTypeAutodl:         "autodl",
-	ChannelTypeNewAPIVideo:    "new-api 视频", // 按功能命名，不使用站点品牌
+	ChannelTypeNewAPIVideo:    "视频模型", // 渠道列表和编辑页显示的名称
 }
 
 func GetChannelTypeName(channelType int) string {

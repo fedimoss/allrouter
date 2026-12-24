@@ -216,7 +216,7 @@ func taskMapKeyForPolling(task *model.Task, upstreamID string) string {
 	return miniMaxH3TaskMapKeyPrefix + strconv.Itoa(task.ChannelId) + "\x00" + upstreamID
 }
 
-// MiniMax-H3 和 new-api 视频任务沿用入库时的渠道和当时选中的 Key。
+// MiniMax-H3 和视频模型任务沿用入库时的渠道和当时选中的 Key。
 func authorizationKeyForPolling(task *model.Task, ch *model.Channel) (string, error) {
 	if task == nil {
 		return "", errors.New("task is required")
