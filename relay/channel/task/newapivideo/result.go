@@ -22,12 +22,25 @@ import (
 	"github.com/QuantumNous/new-api/setting/system_setting"
 )
 
-// quotaMessage 是额度不足时对外展示的固定短句，内部另用标识触发故障转移。
+// quotaMessage 是没有可读句子时额度不足的固定短句，内部另用标识触发故障转移。
 const quotaMessage = "Insufficient quota."
 
-// publicError 只返回简短的固定错误。网关有时会把另一层 JSON 错误塞进 message。
+// publicError 返回上游错误原文。没有可读句子时才用固定短句。
 func publicError(body []byte) string {
+	message, quota := unwrapVideoError(body)
+	if message == "" {
+		if quota { // 只有错误码、没有句子时，额度不足仍用原来的固定短句
+			return quotaMessage
+		}
+		return "video request failed"
+	}
+	return message
+}
+
+// unwrapVideoError 剥开网关套住的 JSON，并认出额度不足，供故障转移使用。
+func unwrapVideoError(body []byte) (string, bool) {
 	message := ""
+	quota := false
 	for depth := 0; depth < 3; depth++ { // 最多剥三层，避免异常响应死循环
 		var e struct {
 			Code         string               `json:"code"`
@@ -35,46 +48,68 @@ func publicError(body []byte) string {
 			ErrorMessage string               `json:"errorMessage"`
 			Error        dto.OpenAIVideoError `json:"error"`
 		}
-		if common.Unmarshal(body, &e) != nil { // 不是 JSON 时不回原文
-			return "video request failed"
+		if common.Unmarshal(body, &e) != nil { // 不是 JSON 时停在已取出的句子
+			break
 		}
 		for _, code := range []string{e.Code, e.Error.Code} { // 顶层和 error 里的错误码都认
 			switch strings.ToLower(code) {
 			case "insufficient_quota", "insufficient_user_quota", "pre_consume_token_quota_failed", "provider_quota_not_enough":
-				return quotaMessage
+				quota = true
 			}
 		}
 		message = firstValue(e.Error.Message, e.ErrorMessage, e.Message) // 按这个顺序取第一条非空说明
-		if !strings.HasPrefix(message, "{") {                            // 不是嵌套 JSON 就可以停
+		lower := strings.ToLower(message)
+		if strings.Contains(lower, "insufficient quota") || strings.Contains(lower, "insufficient_quota") ||
+			strings.Contains(lower, "insufficient balance") || strings.Contains(message, "额度不足") || strings.Contains(message, "余额不足") {
+			quota = true
+		}
+		if !strings.HasPrefix(strings.TrimSpace(message), "{") { // 不是嵌套 JSON 就可以停
 			break
 		}
 		body = []byte(message) // 再解析内层
 	}
-	lower := strings.ToLower(message)
-	// 厂商原文可能含路径、任务号或凭据，只翻译认得的几类，其余一律用固定句子。
-	switch {
-	case strings.Contains(lower, "insufficient quota"), strings.Contains(lower, "insufficient_quota"),
-		strings.Contains(lower, "insufficient balance"), strings.Contains(message, "额度不足"), strings.Contains(message, "余额不足"):
-		return quotaMessage
-	case strings.Contains(lower, "rate limit"), strings.Contains(lower, "too many requests"):
-		return "video request rate limited"
-	case strings.Contains(lower, "content policy"), strings.Contains(lower, "moderation"), strings.Contains(message, "内容审核"):
-		return "video request rejected by content policy"
-	case strings.Contains(lower, "invalid request"), strings.Contains(lower, "invalid parameter"), strings.Contains(message, "参数错误"):
-		return "invalid video request parameters"
-	case strings.Contains(lower, "timeout"), strings.Contains(lower, "timed out"), strings.Contains(message, "超时"):
-		return "video generation timed out"
-	default:
-		return "video request failed"
-	}
+	return strings.TrimSpace(message), quota
 }
 
-// NormalizeHTTPError 把上游 HTTP 错误换成公开短句；额度不足时改写内部原因供故障转移识别。
+// StripUpstreamBaseURL 只从错误原文里去掉渠道根地址，其余句子保持不变。
+func StripUpstreamBaseURL(message, baseURL string) string {
+	message = strings.TrimSpace(message)
+	baseURL = strings.TrimSuffix(strings.TrimSpace(baseURL), "/")
+	if message == "" || baseURL == "" {
+		return message
+	}
+	lowerMessage := strings.ToLower(message)
+	lowerBase := strings.ToLower(baseURL)
+	if len(message) != len(lowerMessage) || len(baseURL) != len(lowerBase) {
+		return strings.TrimSpace(strings.ReplaceAll(message, baseURL, ""))
+	}
+	var b strings.Builder
+	for {
+		i := strings.Index(lowerMessage, lowerBase)
+		if i < 0 {
+			b.WriteString(message)
+			break
+		}
+		b.WriteString(message[:i])
+		message = message[i+len(baseURL):]
+		lowerMessage = lowerMessage[i+len(lowerBase):]
+	}
+	return strings.TrimSpace(b.String())
+}
+
+// NormalizeHTTPError 保留上游错误原文；额度不足时只改写内部原因供故障转移识别。
 func (*TaskAdaptor) NormalizeHTTPError(body []byte, statusCode int) *dto.TaskError {
-	message := publicError(body)
+	message, quota := unwrapVideoError(body)
+	if message == "" {
+		if quota {
+			message = quotaMessage
+		} else {
+			message = "video request failed"
+		}
+	}
 	taskErr := service.TaskErrorWrapper(errors.New(message), "video_request_failed", statusCode)
-	if message == quotaMessage {
-		// 公共的余额故障转移看的是非公开原因，不看 Code。
+	if quota {
+		// 对外仍是上游原文。内部原因只用来触发原来的额度故障转移。
 		taskErr.Error = errors.New("insufficient_quota")
 	}
 	return taskErr
@@ -93,7 +128,7 @@ func responseTaskID(id, legacyID string) string {
 }
 
 // readSubmission 读取提交回执，只在成功且任务号合法时返回上游任务号。
-func readSubmission(resp *http.Response) (string, error) {
+func readSubmission(resp *http.Response, baseURL string) (string, error) {
 	if resp == nil || resp.Body == nil {
 		return "", errors.New("empty video submission response")
 	}
@@ -103,13 +138,13 @@ func readSubmission(resp *http.Response) (string, error) {
 		return "", errors.New("cannot read video submission response")
 	}
 	var video dto.OpenAIVideo
-	// 非 200、不是视频对象、已失败或带 error 都按公开错误返回。
+	// 非 200、不是视频对象、已失败或带 error 都返回上游错误原文。
 	if resp.StatusCode != http.StatusOK || common.Unmarshal(body, &video) != nil || video.Status == dto.VideoStatusFailed || video.Error != nil {
-		return "", errors.New(publicError(body))
+		return "", errors.New(StripUpstreamBaseURL(publicError(body), baseURL))
 	}
 	id := responseTaskID(video.ID, video.TaskID)
-	if id == "" { // 没有可用任务号时同样不暴露原文
-		return "", errors.New(publicError(body))
+	if id == "" { // 没有可用任务号时返回上游原文
+		return "", errors.New(StripUpstreamBaseURL(publicError(body), baseURL))
 	}
 	return id, nil
 }
@@ -208,7 +243,7 @@ func (*TaskAdaptor) ParseTaskResult(body []byte) (*relaycommon.TaskInfo, error) 
 		result.CompletionTokens = max(0, v.Metadata.Usage.Completion)
 	case dto.VideoStatusFailed:
 		result.Status, result.Progress = model.TaskStatusFailure, "100%"
-		result.Reason = publicError(body) // 失败原因只用公开短句
+		result.Reason = publicError(body) // 失败原因沿用上游原文
 	default:
 		return nil, errors.New("unrecognized video status response")
 	}
@@ -247,7 +282,8 @@ func (*TaskAdaptor) ProcessTaskResultBeforePersist(ctx context.Context, task *mo
 	if result.TaskID == "" || result.TaskID != task.PrivateData.UpstreamTaskID { // 不属于这条任务的结果不能落盘或退款
 		return errors.New("unexpected video task id")
 	}
-	if result.Status != model.TaskStatusSuccess { // 排队、进行中和失败都不下载
+	result.Reason = StripUpstreamBaseURL(result.Reason, task.PrivateData.NewAPIVideoBaseURL) // 只去掉渠道根地址
+	if result.Status != model.TaskStatusSuccess {                                            // 排队、进行中和失败都不下载
 		return nil
 	}
 	h3 := task.Action == constant.TaskActionMiniMaxH3Generate

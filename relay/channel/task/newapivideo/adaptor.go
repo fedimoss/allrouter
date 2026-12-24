@@ -307,7 +307,7 @@ func (a *TaskAdaptor) DoRequest(c *gin.Context, info *relaycommon.RelayInfo, bod
 
 // DoResponse 把上游回执换成只含本站任务号的受理响应，上游任务号单独返回。
 func (*TaskAdaptor) DoResponse(_ *gin.Context, resp *http.Response, info *relaycommon.RelayInfo) (string, []byte, *dto.TaskError) {
-	upstreamID, err := readSubmission(resp) // 校验状态并取出上游公开任务号
+	upstreamID, err := readSubmission(resp, info.ChannelBaseUrl) // 校验状态并取出上游公开任务号
 	if err != nil {
 		return "", nil, service.TaskErrorWrapperLocal(err, "invalid_video_response", http.StatusBadGateway)
 	}

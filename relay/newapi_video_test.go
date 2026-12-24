@@ -54,6 +54,22 @@ func TestNewAPIVideoNativeRouting(t *testing.T) {
 	}
 }
 
+// TestTaskDTOSetsUpstreamModelToOrigin 确认公开响应的 upstream_model_name 与 origin_model_name 一致。
+func TestTaskDTOSetsUpstreamModelToOrigin(t *testing.T) {
+	task := &model.Task{
+		Platform:   constant.TaskPlatform("54"),
+		TaskID:     "task_local",
+		Properties: model.Properties{OriginModelName: "Seedance 2.0", UpstreamModelName: "dreamina-seedance-2-0-260128-normal"},
+		Data:       []byte(`{}`),
+	}
+	item := TaskModel2Dto(task)
+	properties, ok := item.Properties.(model.Properties)
+	require.True(t, ok)
+	require.Equal(t, "Seedance 2.0", properties.OriginModelName)
+	require.Equal(t, "Seedance 2.0", properties.UpstreamModelName)
+	require.Equal(t, "dreamina-seedance-2-0-260128-normal", task.Properties.UpstreamModelName, "stored task stays unchanged")
+}
+
 // TestNewAPIVideoFailedHistory 确认失败任务的公开历史不带上游地址和映射名，派发失败时尺寸回退到 768P。
 func TestNewAPIVideoFailedHistory(t *testing.T) {
 	for _, action := range []string{constant.TaskActionGenerate, constant.TaskActionMiniMaxH3Generate} {

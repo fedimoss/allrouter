@@ -3,6 +3,7 @@ package relay
 import (
 	"bytes"
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
@@ -758,6 +759,9 @@ func RelayTaskSubmit(c *gin.Context, info *relaycommon.RelayInfo) (*TaskSubmitRe
 		service.CloseResponseBodyGracefully(resp)
 		if normalizer, ok := adaptor.(channel.TaskHTTPErrorNormalizer); ok {
 			if normalized := normalizer.NormalizeHTTPError(responseBody, resp.StatusCode); normalized != nil {
+				if info.ChannelType == constant.ChannelTypeNewAPIVideo {
+					normalized.Message = newapivideo.StripUpstreamBaseURL(normalized.Message, info.ChannelBaseUrl)
+				}
 				return nil, normalized
 			}
 		}
@@ -1156,7 +1160,11 @@ func TaskModel2Dto(task *model.Task) *dto.TaskDto {
 			common.SysLog(fmt.Sprintf("cannot rebuild video history for %s: %v", task.TaskID, err))
 			data = nil // 公开历史里留空，不输出上游原文
 		}
+	} else if properties.OriginModelName != "" {
+		properties.UpstreamModelName = properties.OriginModelName // 对外不让映射后的上游模型名出现
 	}
+	// 旧查询和历史仍带库存原文。按本站公开信息替换响应副本里的映射模型名和厂商临时地址。
+	data = localizePublicTaskData(data, resultURL, properties.OriginModelName)
 	return &dto.TaskDto{
 		ID:         task.ID,
 		CreatedAt:  task.CreatedAt,
@@ -1177,6 +1185,72 @@ func TaskModel2Dto(task *model.Task) *dto.TaskDto {
 		Progress:   task.Progress,
 		Properties: properties, // 平台 60 时已去掉上游模型名
 		Username:   task.Username,
-		Data:       data, // 平台 60 时是重建后的公开视频对象
+		Data:       data, // 平台 60 时是重建后的公开视频对象；有本站成品时已换掉 content.video_url
 	}
+}
+
+// localizePublicTaskData 把响应副本里的映射模型名换成本站公开模型名，把 content.video_url 换成本站成品地址。
+// 本站成品还没落盘时清空厂商视频地址。结算仍读取库存 task.Data，所以这里只返回副本，不改原切片。
+func localizePublicTaskData(data json.RawMessage, resultURL, originModelName string) json.RawMessage {
+	resultURL = strings.TrimSpace(resultURL)
+	originModelName = strings.TrimSpace(originModelName)
+	if len(data) == 0 {
+		return data
+	}
+	var payload map[string]json.RawMessage
+	if err := common.Unmarshal(data, &payload); err != nil || len(payload) == 0 {
+		return data
+	}
+	changed := false
+	if originModelName != "" {
+		if rawModel, ok := payload["model"]; ok {
+			var modelName string
+			if err := common.Unmarshal(rawModel, &modelName); err == nil && modelName != originModelName {
+				if replaced, err := common.Marshal(originModelName); err == nil {
+					payload["model"] = replaced
+					changed = true
+				}
+			}
+		}
+	}
+	if contentRaw, ok := payload["content"]; ok && len(bytes.TrimSpace(contentRaw)) > 0 {
+		var content map[string]json.RawMessage
+		if err := common.Unmarshal(contentRaw, &content); err == nil && len(content) > 0 {
+			if rawURL, ok := content["video_url"]; ok {
+				var videoURL string
+				if err := common.Unmarshal(rawURL, &videoURL); err == nil {
+					videoURL = strings.TrimSpace(videoURL)
+					targetURL := ""
+					if isHTTPResultURL(resultURL) {
+						targetURL = resultURL
+					}
+					if videoURL != "" && videoURL != targetURL && (targetURL != "" || isHTTPResultURL(videoURL)) {
+						if replaced, err := common.Marshal(targetURL); err == nil {
+							content["video_url"] = replaced
+							if rewrittenContent, err := common.Marshal(content); err == nil {
+								payload["content"] = rewrittenContent
+								changed = true
+							}
+						}
+					}
+				}
+			}
+		}
+	}
+	if !changed {
+		return data
+	}
+	out, err := common.Marshal(payload)
+	if err != nil {
+		return data
+	}
+	return out
+}
+
+func isHTTPResultURL(raw string) bool {
+	parsed, err := url.Parse(raw)
+	if err != nil || parsed.Host == "" {
+		return false // FailReason 里的错误文本不能写进视频地址
+	}
+	return parsed.Scheme == "http" || parsed.Scheme == "https"
 }
