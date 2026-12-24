@@ -2,7 +2,7 @@ AllRouter.AI là cổng truy cập mô hình AI hợp nhất, được xây dự
 
 # Tổng quan nền tảng
 
-AllRouter.AI tích hợp hơn 50 mô hình nổi bật như OpenAI, Claude, Llama... Thông qua API thống nhất, bạn có thể sử dụng đầy đủ năng lực AI mà không cần chuyển đổi qua nhiều nền tảng.
+AllRouter.AI tích hợp các mô hình lớn nổi tiếng như Kimi, Deepseek và GLM. Thông qua API thống nhất, bạn có thể sử dụng đầy đủ năng lực AI mà không cần chuyển đổi qua nhiều nền tảng.
 
 Ưu điểm chính:
 

@@ -2,7 +2,7 @@ AllRouter.AI is a unified large language model \(LLM\) gateway designed to provi
 
 # Platform Overview
 
-AllRouter.AI integrates more than 50 well\-known large models, including OpenAI, Claude, and Llama. Through a unified API interface, it enables users to access the full range of AI capabilities without switching between multiple platforms.
+AllRouter.AI integrates well\-known large models models such as  Kimi、Deepseek、GLM. Through a unified API interface, it enables users to access the full range of AI capabilities without switching between multiple platforms.
 
 Key Advantages:
 

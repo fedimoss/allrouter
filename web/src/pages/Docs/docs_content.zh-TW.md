@@ -2,7 +2,7 @@ AllRouter.AI 是一個統一的大模型閘道，旨在為您提供便捷、高�
 
 # 平台概覽
 
-AllRouter.AI 整合了 OpenAI、Claude、Llama 等 50+ 知名大模型，透過統一 API 介面，讓您無需在多個平台之間切換即可調用完整 AI 能力。
+AllRouter.AI 整合了 Kimi、Deepseek、GLM 等知名大模型，透過統一 API 介面，讓您無需在多個平台之間切換即可調用完整 AI 能力。
 
 核心優勢：
 

@@ -5066,7 +5066,7 @@
     "在 {{network}} 网络上可用": "Available on {{network}}",
     "在 AGENTIC 驱动 AI 产业变化的当下，通过软硬一体化的深度协同，重点产出能够满足 AGENTIC 时代复杂推理（1M 长文本）任务的、具备高性价比的 TOKEN 产品。": "In the current era of AGENTIC-driven AI industry changes, through deep collaboration of software and hardware, we focus on producing TOKEN products that meet the complex reasoning tasks of the AGENTIC era (1M long text) with high cost-effectiveness.",
     "在 Agentic AI、模型路由、企业工作流与生态合作上的探索方向。": "Exploration & Research in Agentic AI, Model Routing, Enterprise Workflows, and Ecosystem Cooperation.",
-    "在 OpenAI、Claude、Llama 及 50+ 模型间即时切换。通过智能路由与自建算力，为每次调用选择更稳、更快、更划算的路径。": "Switch seamlessly between OpenAI, Claude, Llama and over 50+ models. Through intelligent routing and self-built computing power, select the more stable, faster and more cost-effective path for each call.",
+    "在 Kimi、Deepseek、GLM 等模型间即时切换。通过智能路由与自建算力，为每次调用选择更稳、更快、更划算的路径。": "Switch instantly between models such as Kimi, Deepseek, and GLM. Through intelligent routing and self-built computing power, select the more stable, faster and more cost-effective path for each call.",
     "在此输入 Logo 图片地址": "Enter the Logo image URL here",
     "在此输入首页内容，支持 Markdown & HTML 代码，设置后首页的状态信息将不再显示。如果输入的是一个链接，则会使用该链接作为 iframe 的 src 属性，这允许你设置任意网页作为首页": "Enter the home page content here, supports Markdown",
     "在此输入系统名称": "Enter the system name here",

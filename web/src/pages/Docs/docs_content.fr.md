@@ -2,7 +2,7 @@ AllRouter.AI est une passerelle unifiée de modèles IA, conçue pour vous offri
 
 # Vue d'ensemble de la plateforme
 
-AllRouter.AI intègre plus de 50 modèles de référence, notamment OpenAI, Claude et Llama. Grâce à une API unifiée, vous pouvez exploiter l'ensemble des capacités IA sans changer de plateforme.
+AllRouter.AI intègre des modèles de langage populaires tels que Kimi, Deepseek et GLM. Grâce à une API unifiée, vous pouvez exploiter l'ensemble des capacités IA sans changer de plateforme.
 
 Atouts principaux :
 

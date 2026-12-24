@@ -201,6 +201,7 @@ const HOME_PAGE_OPTIONS = [
   { label: '默认', value: 'default' },
   { label: '风格一', value: 'style_a' },
   { label: '风格三', value: 'style_c' },
+  { label: '风格四', value: 'style_d' },
 ];
 
 const emptyDomain = {

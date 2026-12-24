@@ -99,6 +99,7 @@ const HomeThemes = {
   style_a: lazy(() => import('./pages/Home/theme/pageTheme1')),
   style_b: lazy(() => import('./pages/Home/theme/pageTheme2')),
   style_c: lazy(() => import('./pages/Home/theme/pageTheme3')),
+  style_d: lazy(() => import('./pages/Home/theme/pageTheme4')), // 针对easyinfer 的定制主题（不显示国外模型文案）
 };
 
 const getHomeThemeKey = (theme) => {
@@ -114,7 +115,7 @@ const HomeRoute = () => {
   const themeKey = getHomeThemeKey(
     statusState?.status?.provider_config?.home_page_theme,
   );
-  const HomeComp = HomeThemes[themeKey]; // 默认使用 style_c 主题
+  const HomeComp = HomeThemes['style_d']; // 未配置或无效时使用 default 主题
 
   if (!statusLoaded) {
     return <Loading />;
