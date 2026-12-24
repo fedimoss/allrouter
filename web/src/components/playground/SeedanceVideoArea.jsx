@@ -45,12 +45,15 @@ import {
 import { useTranslation } from 'react-i18next';
 import { API, copy } from '../../helpers';
 import { API_ENDPOINTS } from '../../constants/playground.constants';
+import { resolveVideoDownload } from './videoDownload';
 
 // Seedance 独立的操练场面板与任务状态机，不复用 H3 的控制器。
 // 参考素材只在当前会话展示；刷新后文件已按 H3 生命周期清理，无法回放。
 const terminalStatuses = new Set(['completed', 'failed']);
 const activeStatuses = new Set(['queued', 'in_progress']);
-const seedancePlatforms = new Set(['54', '45']);
+const seedancePlatforms = new Set(['54', '45', '60']); // 60 是转发渠道，历史任务同样进这个面板
+// 只有转发渠道（60）的成品保存在本站，网关一定能代为下载。
+const forwardingVideoPlatform = '60';
 
 // 兼容：能力接口异常时按 2.0 保守回退，避免放开发送不支持的参数。
 const defaultSeedanceCapabilities = {
@@ -614,6 +617,44 @@ export const useSeedanceVideoGeneration = ({
     loadTaskHistory();
   }, [loadTaskHistory]);
 
+  // 提交回执和查询接口都不带平台号，而下载方式取决于平台：
+  // 转发渠道的成品保存在本站，直链跨源时才能改由网关下载。
+  // 新提交的任务进入终态后从历史接口补齐平台号，取不到就保持直链。
+  const platformLookupsRef = useRef(new Set()); // 记下已查过的任务，避免每次渲染都请求
+  useEffect(() => {
+    const pending = tasks.filter(
+      (item) =>
+        item.platform === undefined && // 本次会话提交的任务还没有平台号
+        terminalStatuses.has(item.status) && // 只有终态才影响下载方式
+        !platformLookupsRef.current.has(item.id),
+    );
+    if (pending.length === 0) return; // 没有待补齐的任务
+    pending.forEach((item) => platformLookupsRef.current.add(item.id)); // 先标记，失败也不反复请求
+    (async () => {
+      try {
+        const response = await API.get(
+          `${API_ENDPOINTS.VIDEO_TASKS}?p=1&page_size=20&action=generate`,
+          { skipErrorHandler: true, disableDuplicate: true },
+        );
+        const payload = response.data?.success ? response.data.data : null; // 失败响应不当成空历史
+        const platforms = new Map(
+          (payload?.items || [])
+            .filter((item) => item?.platform !== undefined) // 没有平台号的记录不能用来补
+            .map((item) => [item.task_id || item.id, String(item.platform)]), // 统一成字符串再比较
+        );
+        setTasks((previous) =>
+          previous.map((item) =>
+            item.platform === undefined && platforms.has(item.id)
+              ? { ...item, platform: platforms.get(item.id) } // 只补平台号，其他字段保持不变
+              : item,
+          ),
+        );
+      } catch {
+        // 平台号只影响下载方式，取不到时保持直链。
+      }
+    })();
+  }, [tasks]);
+
   useEffect(() => {
     if (!enabled) return undefined;
 
@@ -746,11 +787,15 @@ export const useSeedanceVideoGeneration = ({
   const videoContentURL =
     directVideoURL ||
     (task?.id ? `/v1/videos/${encodeURIComponent(task.id)}/content` : '');
-  const videoDownloadURL = directVideoURL
-    ? directVideoURL
-    : videoContentURL
-      ? `${videoContentURL}?download=1`
-      : '';
+  // 原生渠道的直链指向厂商存储，网关未必能代取，跨源时保持直链；
+  // 转发渠道跨源时改由网关接口下载，避免浏览器忽略 download 属性。
+  const { url: videoDownloadURL, filename: videoDownloadName } =
+    resolveVideoDownload(directVideoURL, task?.id, {
+      crossOrigin:
+        String(task?.platform) === forwardingVideoPlatform
+          ? 'gateway' // 转发渠道的成品在本站，跨源改走网关
+          : 'direct', // 原生渠道直链指向厂商存储，保持直链
+    });
   const videoShareURL = useMemo(() => {
     if (!videoContentURL) return '';
     try {
@@ -809,6 +854,7 @@ export const useSeedanceVideoGeneration = ({
     isActive,
     videoContentURL,
     videoDownloadURL,
+    videoDownloadName,
     videoShareURL,
     handleSubmit,
     handleNewTask,
@@ -1177,9 +1223,6 @@ const ReferenceMediaDisplay = ({ references }) => {
   );
 };
 
-const directDownloadName = (task) =>
-  task?.url && task?.id ? `${task.id}.mp4` : undefined;
-
 const SeedanceVideoArea = ({ controller, styleState, onToggleSettings }) => {
   const { t } = useTranslation();
   const {
@@ -1189,6 +1232,7 @@ const SeedanceVideoArea = ({ controller, styleState, onToggleSettings }) => {
     isActive,
     videoContentURL,
     videoDownloadURL,
+    videoDownloadName,
     videoShareURL,
     handleNewTask,
     handleCopyVideoURL,
@@ -1341,7 +1385,7 @@ const SeedanceVideoArea = ({ controller, styleState, onToggleSettings }) => {
               <a
                 className='playground-v2-primary-command'
                 href={videoDownloadURL}
-                download={directDownloadName(task)}
+                download={videoDownloadName}
               >
                 <Download size={16} />
                 {t('Download video')}

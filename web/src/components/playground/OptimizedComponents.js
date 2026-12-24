@@ -76,6 +76,7 @@ export const OptimizedSettingsPanel = React.memo(
         JSON.stringify(nextProps.previewPayload) &&
       JSON.stringify(prevProps.messages) ===
         JSON.stringify(nextProps.messages) &&
+      prevProps.isMiniMaxH3 === nextProps.isMiniMaxH3 && // 面板类型变化时必须重新渲染
       prevProps.miniMaxH3VideoController ===
         nextProps.miniMaxH3VideoController &&
       // Seedance 面板依赖的 props 变化时必须重新渲染，否则控件会卡住。

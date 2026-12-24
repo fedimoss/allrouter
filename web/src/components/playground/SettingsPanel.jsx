@@ -64,13 +64,15 @@ const SettingsPanel = ({
   previewPayload,
   messages,
   miniMaxH3VideoController,
+  isMiniMaxH3: isMiniMaxH3Override, // 操练场按面板类型算好后传入，覆盖仅按模型名的判断
   // 由 Playground 传入当前模型是否命中 Seedance 面板及其控制器。
   isSeedanceVideo,
   seedanceVideoController,
 }) => {
   const { t } = useTranslation();
   console.log('groups==', groups);
-  const isMiniMaxH3 = MINIMAX_H3_MODELS.includes(inputs.model);
+  const isMiniMaxH3 =
+    isMiniMaxH3Override ?? MINIMAX_H3_MODELS.includes(inputs.model); // 没传入时退回按标准模型名判断
   // 视频面板统一隐藏通用聊天参数，只保留模型专用表单。
   const isVideoPanel = isMiniMaxH3 || isSeedanceVideo;
 

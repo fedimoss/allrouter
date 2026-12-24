@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"io/fs"
 	"mime/multipart"
 	"net/http"
 	"net/url"
@@ -20,6 +21,7 @@ import (
 	"github.com/QuantumNous/new-api/model"
 	"github.com/QuantumNous/new-api/relay/channel"
 	taskautodl "github.com/QuantumNous/new-api/relay/channel/task/autodl"
+	"github.com/QuantumNous/new-api/relay/channel/task/newapivideo"
 	"github.com/QuantumNous/new-api/relay/channel/task/taskcommon"
 	relaycommon "github.com/QuantumNous/new-api/relay/common"
 	relayconstant "github.com/QuantumNous/new-api/relay/constant"
@@ -216,6 +218,12 @@ func SubmitQueuedMiniMaxH3Task(ctx context.Context, task *model.Task) (*service.
 	ch, err := model.GetChannelById(task.ChannelId, true)
 	if err != nil {
 		return nil, fmt.Errorf("get MiniMax-H3 channel: %w", err)
+	}
+	if task.Platform == constant.TaskPlatformNewAPIVideo {
+		return newapivideo.SubmitQueuedTask(ctx, task, ch) // 入库时就是平台 60，按公开视频 API 派发
+	}
+	if ch.Type == constant.ChannelTypeNewAPIVideo {
+		return nil, errors.New("video task channel changed before dispatch") // 渠道后来被改成 60，不能用新协议派发旧任务
 	}
 	if ch.Type == constant.ChannelTypeAutodl {
 		return submitQueuedAutoDLMiniMaxH3Task(ctx, task, ch)
@@ -459,6 +467,9 @@ func resolveTaskSubmissionPlatform(c *gin.Context, info *relaycommon.RelayInfo) 
 	if info != nil && info.ChannelMeta != nil && info.ChannelType != 0 {
 		channelType = info.ChannelType
 	}
+	if channelType == constant.ChannelTypeNewAPIVideo {
+		return constant.TaskPlatformNewAPIVideo // 类型 60 固定走自己的平台，不能被 H3 模型名改成 Sora
+	}
 	if info != nil && constant.IsMiniMaxH3Model(info.OriginModelName) && channelType != constant.ChannelTypeAutodl {
 		return constant.TaskPlatform(strconv.Itoa(constant.ChannelTypeSora))
 	}
@@ -471,10 +482,15 @@ func resolveTaskSubmissionPlatform(c *gin.Context, info *relaycommon.RelayInfo) 
 }
 
 func validateMiniMaxH3OutputBilling(c *gin.Context, modelName string) *dto.TaskError {
-	if c == nil || !constant.IsMiniMaxH3Model(modelName) {
+	if c == nil {
 		return nil
 	}
 	outputShortEdge := c.GetInt("minimax_h3_output_short_edge")
+	// 公开名被映射成 H3 时，模型名本身不是 H3，但已经解析出短边，仍要校验 1536P 价格。
+	mappedH3 := c.GetInt("channel_type") == constant.ChannelTypeNewAPIVideo && outputShortEdge > 0
+	if !constant.IsMiniMaxH3Model(modelName) && !mappedH3 { // 既不是 H3 也不是映射过来的 H3
+		return nil
+	}
 	if outputShortEdge <= 0 {
 		if req, err := relaycommon.GetTaskRequest(c); err == nil {
 			outputShortEdge, _ = service.MiniMaxH3RequestedShortEdge(req.ShortEdge)
@@ -633,6 +649,14 @@ func RelayTaskSubmit(c *gin.Context, info *relaycommon.RelayInfo) (*TaskSubmitRe
 	// 8. 构建请求体
 	requestBody, err := adaptor.BuildRequestBody(c, info)
 	if err != nil {
+		if platform == constant.TaskPlatformNewAPIVideo {
+			var pathErr *fs.PathError     // 路径类错误单独处理，避免把本地路径回给调用方
+			if errors.As(err, &pathErr) { // 素材目录打不开属于服务端故障
+				common.SysLog("video media storage failed: " + err.Error())
+				return nil, service.TaskErrorWrapperLocal(errors.New("video media storage unavailable"), "video_media_storage_failed", http.StatusInternalServerError) // 只记日志，对外用固定句子
+			}
+			return nil, service.TaskErrorWrapperLocal(err, "invalid_video_request", http.StatusBadRequest) // 其余构建失败视为请求不合法
+		}
 		return nil, service.TaskErrorWrapper(err, "build_request_failed", http.StatusInternalServerError)
 	}
 
@@ -641,6 +665,19 @@ func RelayTaskSubmit(c *gin.Context, info *relaycommon.RelayInfo) (*TaskSubmitRe
 		pendingRequest, err := io.ReadAll(requestBody)
 		if err != nil {
 			return nil, service.TaskErrorWrapper(err, "read_minimax_h3_request_failed", http.StatusInternalServerError)
+		}
+		if platform == constant.TaskPlatformNewAPIVideo {
+			req, _ := relaycommon.GetTaskRequest(c)
+			video := service.BuildMiniMaxH3QueuedVideoResponse(info.PublicTaskID, modelName, miniMaxH3ResponseSize(c), time.Now().Unix())
+			video["prompt"] = req.Prompt // 受理回执带上调用方的提示词
+			data, err := common.Marshal(video)
+			if err != nil {
+				return nil, service.TaskErrorWrapperLocal(err, "marshal_minimax_h3_queued_response_failed", http.StatusInternalServerError)
+			}
+			return &TaskSubmitResult{
+				TaskData: data, PendingRequest: pendingRequest, Platform: platform, // 待派发字段随任务入库
+				Quota: info.PriceData.Quota, Queued: true, // 标记入队，控制器据此唤醒派发
+			}, nil
 		}
 		if info.ChannelType == constant.ChannelTypeAutodl {
 			// AutoDL 渠道：请求体（媒体上传已完成）与 workflow 一并持久化，
@@ -920,6 +957,13 @@ func videoFetchByIDRespBodyBuilder(c *gin.Context) (respBody []byte, taskResp *d
 				taskResp = service.TaskErrorWrapper(err, "convert_to_openai_video_failed", http.StatusInternalServerError)
 				return
 			}
+			if c.Query("include") == "usage" { // 只有显式要求时才补 Seedance 用量
+				openAIVideoData, err = newapivideo.WithSeedanceUsage(originTask, openAIVideoData) // 归属已在前面核对过
+				if err != nil {
+					taskResp = service.TaskErrorWrapper(err, "video_usage_failed", http.StatusInternalServerError)
+					return
+				}
+			}
 			respBody, err = rewriteVideoFileResponse(c, openAIVideoData)
 			if err != nil {
 				taskResp = service.TaskErrorWrapper(err, "rewrite_video_file_response_failed", http.StatusInternalServerError)
@@ -976,6 +1020,9 @@ func rewriteVideoFileResponse(c *gin.Context, data []byte) ([]byte, error) {
 // 仅当渠道类型为 Gemini 或 Vertex 时触发；其他渠道或出错时返回 nil。
 // 当非 OpenAI Video API 时，还会构建自定义格式的响应体。
 func tryRealtimeFetch(task *model.Task, isOpenAIVideoAPI bool) []byte {
+	if task.Platform == constant.TaskPlatformNewAPIVideo { // 平台 60 不走 Gemini/Vertex 的实时查询
+		return nil // 直接交给本地任务状态
+	}
 	channelModel, err := model.GetChannelById(task.ChannelId, true)
 	if err != nil {
 		return nil
@@ -1096,6 +1143,20 @@ func mapTaskStatusToSimple(status model.TaskStatus) string {
 }
 
 func TaskModel2Dto(task *model.Task) *dto.TaskDto {
+	properties, resultURL, data := task.Properties, task.GetResultURL(), task.Data
+	if task.Platform == constant.TaskPlatformNewAPIVideo {
+		// 库存 Data 只是受理回执，不是当前状态。历史和两条查询都用同一份公开视图，
+		// 失败时也一样。
+		properties.UpstreamModelName = ""      // 不把映射后的上游模型名暴露出去
+		resultURL = task.PrivateData.ResultURL // 只用本站成品地址
+		var err error
+		data, err = (&newapivideo.TaskAdaptor{}).ConvertToOpenAIVideo(task) // 按本站当前状态重建公开对象
+		if err != nil {
+			// 重建失败时不退回未校验的受理回执。
+			common.SysLog(fmt.Sprintf("cannot rebuild video history for %s: %v", task.TaskID, err))
+			data = nil // 公开历史里留空，不输出上游原文
+		}
+	}
 	return &dto.TaskDto{
 		ID:         task.ID,
 		CreatedAt:  task.CreatedAt,
@@ -1109,13 +1170,13 @@ func TaskModel2Dto(task *model.Task) *dto.TaskDto {
 		Action:     task.Action,
 		Status:     string(task.Status),
 		FailReason: task.FailReason,
-		ResultURL:  task.GetResultURL(),
+		ResultURL:  resultURL, // 平台 60 时已换成本站地址
 		SubmitTime: task.SubmitTime,
 		StartTime:  task.StartTime,
 		FinishTime: task.FinishTime,
 		Progress:   task.Progress,
-		Properties: task.Properties,
+		Properties: properties, // 平台 60 时已去掉上游模型名
 		Username:   task.Username,
-		Data:       task.Data,
+		Data:       data, // 平台 60 时是重建后的公开视频对象
 	}
 }

@@ -908,6 +908,10 @@ type TaskInfo struct {
 	// Internal marker used by chained task processors.
 	Stage            string `json:"-"`
 	Progress         string `json:"progress,omitempty"`
+	OutputFormat     string `json:"-"`                           // 成品格式，只在本站内部使用，不写进对外 JSON
+	VideoSize        string `json:"-"`                           // 上游回报的尺寸，H3 用来区分 768P 和 1536P
+	VideoQuality     string `json:"-"`                           // 上游回报的质量，1536P 必须是 high 才算最终成品
+	VideoSeconds     string `json:"-"`                           // 上游回报的实际秒数，用于回写受理回执
 	CompletionTokens int    `json:"completion_tokens,omitempty"` // 用于按倍率计费
 	TotalTokens      int    `json:"total_tokens,omitempty"`      // 用于按倍率计费
 }

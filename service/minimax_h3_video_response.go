@@ -3,6 +3,7 @@ package service
 import (
 	"strings"
 
+	"github.com/QuantumNous/new-api/constant"
 	"github.com/QuantumNous/new-api/dto"
 	"github.com/QuantumNous/new-api/model"
 )
@@ -56,7 +57,7 @@ func sanitizeMiniMaxH3PublicValue(value any) any {
 	return value
 }
 
-// MiniMaxH3VideoSeconds 是 MiniMax-H3 两个渠道（sora / AutoDL）固定的生成时长，
+// MiniMaxH3VideoSeconds 是各渠道（原生和转发）MiniMax-H3 固定的生成时长，
 // 提交与查询响应统一返回该值（秒）。
 const MiniMaxH3VideoSeconds = "10"
 
@@ -72,7 +73,7 @@ var miniMaxH3NullFields = []string{
 }
 
 // BuildMiniMaxH3QueuedVideoResponse 构造 MiniMax-H3 提交即入队时的统一响应，
-// sora 与 AutoDL 两个渠道返回完全一致的字段集。
+// 原生和转发渠道共用相同的基础字段；转发渠道由调用方再补上提示词。
 func BuildMiniMaxH3QueuedVideoResponse(taskID, modelName, size string, createdAt int64) map[string]any {
 	response := map[string]any{
 		"id":           taskID,
@@ -119,10 +120,11 @@ func NormalizeMiniMaxH3VideoResponse(task *model.Task, passthrough map[string]an
 	response["url"] = nil
 
 	requestedUpscale := task.MiniMaxH3RequestedShortEdge() == MiniMaxH3UpscaleShortEdge
-	upscaleCompleted := requestedUpscale &&
-		strings.TrimSpace(task.PrivateData.MiniMaxH3UpscaleTaskID) != "" &&
-		strings.EqualFold(strings.TrimSpace(task.PrivateData.MiniMaxH3UpscaleStatus), "completed") &&
-		strings.TrimSpace(task.PrivateData.ResultURL) != ""
+	// 转发站只保存最终的 1536P 成品，本身没有超分任务。原生渠道仍要求超分任务号存在且已完成。
+	upscaleCompleted := requestedUpscale && strings.TrimSpace(task.PrivateData.ResultURL) != "" &&
+		(task.Platform == constant.TaskPlatformNewAPIVideo ||
+			(strings.TrimSpace(task.PrivateData.MiniMaxH3UpscaleTaskID) != "" &&
+				strings.EqualFold(strings.TrimSpace(task.PrivateData.MiniMaxH3UpscaleStatus), "completed")))
 
 	if requestedUpscale {
 		// 两个渠道的源视频固定 768P；1536P 请求在生成与超分两个阶段

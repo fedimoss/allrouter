@@ -1242,8 +1242,15 @@ func buildVideoCapabilitiesWithBaseModel(modelNames []string, owners map[string]
 				upstreamModel = resolved
 			}
 		}
-		// 豆包视频渠道直接进入视频面板；其他渠道只识别 Seedance 上游名。
-		// 这里刻意不按公开模型名前缀判断，避免自定义别名误入面板。
+		// 混合渠道按映射后的模型选择面板，不能用整条渠道或公开别名前缀判断。
+		if owner.ChannelType == constant.ChannelTypeNewAPIVideo && constant.IsMiniMaxH3Model(upstreamModel) {
+			if upstreamModel == constant.ModelMiniMaxH3Ref2va { // 参考视频用单独面板
+				panels[modelName] = "minimax_h3_ref2va"
+			} else { // 普通 H3 面板
+				panels[modelName] = "minimax_h3"
+			}
+			continue // 已选定面板，不再按 Seedance 规则判断
+		}
 		if owner.ChannelType != constant.ChannelTypeDoubaoVideo && !service.IsSeedanceModelName(upstreamModel) {
 			continue
 		}

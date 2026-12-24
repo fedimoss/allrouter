@@ -48,7 +48,8 @@ func VideoProxy(c *gin.Context) {
 		videoProxyError(c, http.StatusNotFound, "invalid_request_error", "Task not found")
 		return
 	}
-	if constant.IsMiniMaxH3Model(task.Properties.OriginModelName) &&
+	// 类型 60 的 1536P 成品已在本站，不要求它有原生超分任务号。
+	if task.Platform != constant.TaskPlatformNewAPIVideo && constant.IsMiniMaxH3Model(task.Properties.OriginModelName) &&
 		task.MiniMaxH3RequestedShortEdge() == service.MiniMaxH3UpscaleShortEdge &&
 		(strings.TrimSpace(task.PrivateData.MiniMaxH3UpscaleTaskID) == "" ||
 			!strings.EqualFold(task.PrivateData.MiniMaxH3UpscaleStatus, "completed") ||
@@ -60,6 +61,11 @@ func VideoProxy(c *gin.Context) {
 	if task.Status != model.TaskStatusSuccess {
 		videoProxyError(c, http.StatusBadRequest, "invalid_request_error",
 			fmt.Sprintf("Task is not completed yet, current status: %s", task.Status))
+		return
+	}
+
+	if task.Platform == constant.TaskPlatformNewAPIVideo { // 转发任务的成品在本站，不再回源取流
+		serveNewAPIVideo(c, task)
 		return
 	}
 
@@ -153,7 +159,7 @@ func VideoProxy(c *gin.Context) {
 	}
 
 	if strings.HasPrefix(videoURL, "data:") {
-		setVideoDownloadHeader(c, taskID)
+		setVideoDownloadHeader(c, taskID, "mp4") // data URL 目前只有 mp4
 		if err := writeVideoDataURL(c, videoURL); err != nil {
 			logger.LogError(c.Request.Context(), fmt.Sprintf("Failed to decode video data URL for task %s: %s", taskID, err.Error()))
 			videoProxyError(c, http.StatusBadGateway, "server_error", "Failed to fetch video content")
@@ -197,7 +203,7 @@ func VideoProxy(c *gin.Context) {
 			c.Writer.Header().Add(key, value)
 		}
 	}
-	setVideoDownloadHeader(c, taskID)
+	setVideoDownloadHeader(c, taskID, "mp4") // 回源播放的附件名仍用 mp4
 
 	c.Writer.Header().Set("Cache-Control", "public, max-age=86400")
 	c.Writer.WriteHeader(resp.StatusCode)
@@ -206,7 +212,34 @@ func VideoProxy(c *gin.Context) {
 	}
 }
 
-func setVideoDownloadHeader(c *gin.Context, taskID string) {
+// serveNewAPIVideo 只按本站任务号打开已落盘的成品，不使用渠道 Key，也不回源。
+func serveNewAPIVideo(c *gin.Context, task *model.Task) {
+	format := "mp4"                                        // 默认 mp4
+	if task.PrivateData.NewAPIVideoOutputFormat == "mov" { // 落盘时记下的格式优先
+		format = "mov"
+	}
+	if task.PrivateData.ResultURL == "" { // 没有本站成品地址就还不能播放
+		videoProxyError(c, http.StatusNotFound, "server_error", "Video result unavailable")
+		return
+	}
+	file, err := service.OpenPersistedVideoResult(task.TaskID, format) // 文件名只由任务号和格式推导
+	if err != nil {
+		videoProxyError(c, http.StatusNotFound, "server_error", "Video result unavailable")
+		return
+	}
+	defer file.Close()
+	stat, err := file.Stat()
+	if err != nil || !stat.Mode().IsRegular() || stat.Size() == 0 { // 空文件或非常规文件不算成品
+		videoProxyError(c, http.StatusNotFound, "server_error", "Video result unavailable")
+		return
+	}
+	setVideoDownloadHeader(c, task.TaskID, format)                            // download=1 时带上对应扩展名
+	c.Header("Cache-Control", "private, max-age=86400")                       // 成品属于当前用户，不让共享缓存保存
+	http.ServeContent(c.Writer, c.Request, stat.Name(), stat.ModTime(), file) // 支持 Range
+}
+
+// setVideoDownloadHeader 仅在 download=1 时声明附件名，扩展名由调用方传入。
+func setVideoDownloadHeader(c *gin.Context, taskID, format string) {
 	if c.Query("download") != "1" {
 		return
 	}
@@ -222,7 +255,7 @@ func setVideoDownloadHeader(c *gin.Context, taskID string) {
 	if filename.Len() == 0 {
 		filename.WriteString("video")
 	}
-	c.Header("Content-Disposition", fmt.Sprintf(`attachment; filename="%s.mp4"`, filename.String()))
+	c.Header("Content-Disposition", fmt.Sprintf(`attachment; filename="%s.%s"`, filename.String(), format)) // 扩展名跟成品实际格式走
 }
 
 func writeVideoDataURL(c *gin.Context, dataURL string) error {

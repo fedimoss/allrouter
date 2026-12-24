@@ -173,6 +173,16 @@ const maxPersistedVideoBytes int64 = 1 << 30
 // PersistVideoResult downloads a temporary video URL to local disk and returns
 // the public URL path that should be mapped to MiniMaxH3ResultDir by the web server.
 func PersistVideoResult(ctx context.Context, resultURL, publicBaseURL, taskID, filename string) (string, error) {
+	return persistVideoResult(ctx, resultURL, publicBaseURL, taskID, filename, false) // 原生渠道保持原有宽松校验
+}
+
+// PersistPublicVideoResult 要求拿到完整的静态视频文件，不接受上游站点回的 HTML 兜底页或 HTTP 200 的 JSON 错误。
+func PersistPublicVideoResult(ctx context.Context, resultURL, publicBaseURL, taskID, filename string) (string, error) {
+	return persistVideoResult(ctx, resultURL, publicBaseURL, taskID, filename, true) // 类型 60 用严格校验
+}
+
+// persistVideoResult 下载并原子落盘，publicVideo 为 true 时额外检查响应不是错误页。
+func persistVideoResult(ctx context.Context, resultURL, publicBaseURL, taskID, filename string, publicVideo bool) (string, error) {
 	resultURL = strings.TrimSpace(resultURL)
 	if resultURL == "" {
 		return "", fmt.Errorf("result URL is empty")
@@ -189,16 +199,7 @@ func PersistVideoResult(ctx context.Context, resultURL, publicBaseURL, taskID, f
 		return "", err
 	}
 
-	fileName := filepath.Base(filename)
-	if fileName == "." || fileName == string(filepath.Separator) || fileName == "" {
-		fileName = "video.mp4"
-	}
-	extension := strings.ToLower(filepath.Ext(fileName))
-	if extension == "" {
-		extension = ".mp4"
-	}
-	taskHash := sha256.Sum256([]byte(taskID))
-	fileName = hex.EncodeToString(taskHash[:]) + extension
+	fileName := persistedVideoFilename(taskID, filename) // 文件名只由任务号和扩展名决定
 	resultDir, err = filepath.Abs(resultDir)
 	if err != nil {
 		return "", fmt.Errorf("resolve MiniMax-H3 result directory: %w", err)
@@ -232,11 +233,12 @@ func PersistVideoResult(ctx context.Context, resultURL, publicBaseURL, taskID, f
 	if timeout <= 0 {
 		timeout = 120 * time.Second
 	}
-	client.Timeout = timeout
+	downloadClient := *client // 复制一份，避免改到共享客户端的超时
+	downloadClient.Timeout = timeout
 
 	logger.LogInfo(ctx, fmt.Sprintf("PersistVideoResult: downloading with timeout=%v", timeout))
 
-	resp, err := client.Do(req)
+	resp, err := downloadClient.Do(req)
 	if err != nil {
 		logger.LogError(ctx, fmt.Sprintf("PersistVideoResult: download failed - error=%v, timeout=%v", err, timeout))
 		return "", fmt.Errorf("download video result: %w", SanitizeURLError(err))
@@ -247,6 +249,13 @@ func PersistVideoResult(ctx context.Context, resultURL, publicBaseURL, taskID, f
 		return "", fmt.Errorf("download video result status %d", resp.StatusCode)
 	}
 
+	if publicVideo { // 只对公开视频结果做严格检查，原生渠道行为不变
+		mediaType, _, _ := strings.Cut(strings.ToLower(resp.Header.Get("Content-Type")), ";") // 去掉 charset 等参数
+		// 必须是 200，且不是文本页或 JSON（含 +json 类型）。
+		if resp.StatusCode != http.StatusOK || strings.HasPrefix(mediaType, "text/") || mediaType == "application/json" || strings.HasSuffix(mediaType, "+json") {
+			return "", fmt.Errorf("expected a complete video file from the public result URL")
+		}
+	}
 	logger.LogInfo(ctx, fmt.Sprintf("PersistVideoResult: saving response body - contentType=%s, contentLength=%d", resp.Header.Get("Content-Type"), resp.ContentLength))
 	temporaryFile, err := os.CreateTemp(resultDir, ".minimax-h3-*.tmp")
 	if err != nil {
@@ -313,6 +322,11 @@ func miniMaxH3ResultURL(publicBaseURL, taskID, filename string) (string, error) 
 	if !strings.HasPrefix(urlPath, "/") {
 		urlPath = "/" + urlPath
 	}
+	return publicBaseURL + path.Join(urlPath, persistedVideoFilename(taskID, filename)), nil // 与落盘文件名用同一规则
+}
+
+// persistedVideoFilename 用任务号的 SHA-256 加扩展名作为文件名，避免暴露任务信息。
+func persistedVideoFilename(taskID, filename string) string {
 	fileName := filepath.Base(filename)
 	if fileName == "." || fileName == string(filepath.Separator) || fileName == "" {
 		fileName = "video.mp4"
@@ -322,7 +336,16 @@ func miniMaxH3ResultURL(publicBaseURL, taskID, filename string) (string, error) 
 		extension = ".mp4"
 	}
 	taskHash := sha256.Sum256([]byte(taskID))
-	return publicBaseURL + path.Join(urlPath, hex.EncodeToString(taskHash[:])+extension), nil
+	return hex.EncodeToString(taskHash[:]) + extension
+}
+
+// OpenPersistedVideoResult 只按公开任务号和格式推导本地文件，播放时既不需要上游地址，也不需要当前渠道。
+func OpenPersistedVideoResult(taskID, format string) (*os.File, error) {
+	if format != "mp4" && format != "mov" { // 只允许这两种扩展名
+		return nil, fmt.Errorf("invalid video format")
+	}
+	// 在结果目录内打开，编号里带路径分隔符也出不去。
+	return os.OpenInRoot(strings.TrimSpace(constant.MiniMaxH3ResultDir), persistedVideoFilename(taskID, "video."+format))
 }
 
 func PersistAutoDLResult(ctx context.Context, resultURL, publicBaseURL, taskID string) (string, error) {

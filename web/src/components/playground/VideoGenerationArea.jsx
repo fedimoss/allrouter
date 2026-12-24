@@ -50,6 +50,7 @@ import {
   MINIMAX_H3_REF2VA_MODEL,
   MINIMAX_H3_MODELS,
 } from '../../constants/playground.constants';
+import { resolveVideoDownload } from './videoDownload';
 
 const terminalStatuses = new Set(['completed', 'failed']);
 const activeStatuses = new Set(['queued', 'in_progress']);
@@ -215,9 +216,10 @@ export const useMiniMaxH3VideoGeneration = ({
   group,
   userId,
   model,
+  isRef2va: isRef2vaOverride,
 }) => {
   const { t } = useTranslation();
-  const isRef2va = model === MINIMAX_H3_REF2VA_MODEL;
+  const isRef2va = isRef2vaOverride ?? model === MINIMAX_H3_REF2VA_MODEL;
   const storageKey = `minimax_h3_playground_task_${model || MINIMAX_H3_MODEL}_${userId || 'unknown'}`;
   const [prompt, setPrompt] = useState('');
   const [taskType, setTaskType] = useState('t2va');
@@ -450,16 +452,17 @@ export const useMiniMaxH3VideoGeneration = ({
 
   const isActive = submitting || (task && !terminalStatuses.has(task.status));
   const minimaxH3VideoURL =
-    MINIMAX_H3_MODELS.includes(task?.model) &&
+    (MINIMAX_H3_MODELS.includes(task?.model) ||
+      (enabled && task?.model === model)) &&
     ((typeof task?.url === 'string' && task.url.trim()) ||
       (typeof task?.result_url === 'string' && task.result_url.trim()) ||
       '');
   const videoContentURL =
     minimaxH3VideoURL ||
     (task?.id ? `/v1/videos/${encodeURIComponent(task.id)}/content` : '');
-  const videoDownloadURL = minimaxH3VideoURL
-    ? minimaxH3VideoURL
-    : `${videoContentURL}?download=1`;
+  // 成品地址与控制台跨源时浏览器会忽略 download 属性，改由网关接口触发下载。
+  const { url: videoDownloadURL, filename: videoDownloadName } =
+    resolveVideoDownload(minimaxH3VideoURL, task?.id); // H3 成品在本站，跨源时走网关下载
   const videoShareURL = useMemo(() => {
     if (!videoContentURL) return '';
     try {
@@ -520,6 +523,7 @@ export const useMiniMaxH3VideoGeneration = ({
     minimaxH3VideoURL,
     videoContentURL,
     videoDownloadURL,
+    videoDownloadName,
     videoShareURL,
     handleSubmit,
     handleNewTask,
@@ -579,7 +583,10 @@ export const MiniMaxH3VideoForm = ({ controller, compact = false }) => {
     >
       <div className='playground-v2-video-model-note'>
         <Video size={15} />
-        <span>{isRef2va ? MINIMAX_H3_REF2VA_MODEL : MINIMAX_H3_MODEL}</span>
+        <span>
+          {controller.model ||
+            (isRef2va ? MINIMAX_H3_REF2VA_MODEL : MINIMAX_H3_MODEL)}
+        </span>
       </div>
       {!isRef2va && (
         <div className='playground-v2-field'>
@@ -822,6 +829,7 @@ const VideoGenerationArea = ({ controller, styleState, onToggleSettings }) => {
     minimaxH3VideoURL,
     videoContentURL,
     videoDownloadURL,
+    videoDownloadName,
     videoShareURL,
     handleNewTask,
     handleCopyVideoURL,
@@ -973,9 +981,7 @@ const VideoGenerationArea = ({ controller, styleState, onToggleSettings }) => {
               <a
                 className='playground-v2-primary-command'
                 href={videoDownloadURL}
-                download={
-                  minimaxH3VideoURL && task?.id ? `${task.id}.mp4` : undefined
-                }
+                download={videoDownloadName}
               >
                 <Download size={16} />
                 {t('下载视频')}

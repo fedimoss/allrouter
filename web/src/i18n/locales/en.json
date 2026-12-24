@@ -2997,6 +2997,8 @@
     "请输入组织org-xxx": "Please enter organization org-xxx",
     "请输入API地址": "Please enter the API address",
     "请输入API地址！": "Please enter the API address!",
+    "new-api 站点根地址": "new-api site root URL",
+    "请填写对方 new-api 站点的根地址，不能包含 /v1 或其他 API 路径。": "Enter the upstream new-api site's root URL without /v1 or any other API path.",
     "请输入Bark推送URL": "Please enter Bark push URL",
     "请输入Bark推送URL，例如: https://api.day.app/yourkey/{{title}}/{{content}}": "Please enter Bark push URL, e.g.: https://api.day.app/yourkey/{{title}}/{{content}}",
     "请输入Gotify服务器地址": "Please enter Gotify server address",

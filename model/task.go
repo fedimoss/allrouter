@@ -125,6 +125,10 @@ type TaskPrivateData struct {
 	MiniMaxH3TaskType             string   `json:"minimax_h3_task_type,omitempty"`
 	SeedanceMediaIDs              []string `json:"seedance_media_ids,omitempty"`
 	SeedanceResultPersistFailures int      `json:"seedance_result_persist_failures,omitempty"`
+	NewAPIVideoBaseURL            string   `json:"allrouter_video_base_url,omitempty"`          // 提交时钉住的上游根地址，编辑渠道后仍用它
+	NewAPIVideoOutputFormat       string   `json:"allrouter_video_output_format,omitempty"`     // 落盘后的 mp4 或 mov，播放时按它找文件
+	NewAPIVideoTotalTokens        int      `json:"allrouter_video_total_tokens,omitempty"`      // Seedance 实际总用量，缺省时保留预扣
+	NewAPIVideoCompletionTokens   int      `json:"allrouter_video_completion_tokens,omitempty"` // Seedance 输出用量
 	// 计费上下文：用于异步退款/差额结算（轮询阶段读取）
 	BillingSource           string              `json:"billing_source,omitempty"` // "wallet" 或 "subscription"
 	TokenUsageSettled       bool                `json:"token_usage_settled,omitempty"`
@@ -481,6 +485,8 @@ func ClaimMiniMaxH3UpscaleRecoveryTask(cutoffUnix int64) (*Task, error) {
 	var candidates []*Task
 	if err := DB.Where("action IN ? AND status = ? AND created_at >= ?",
 		sourceActions, TaskStatusSuccess, cutoffUnix).
+		// 转发来的视频已是最终成品，不能占住原生超分恢复的候选名额。
+		Where("platform IS NULL OR platform <> ?", constant.TaskPlatformNewAPIVideo).
 		Order("id DESC").
 		Limit(candidateLimit).
 		Find(&candidates).Error; err != nil {
@@ -703,6 +709,9 @@ type taskSnapshot struct {
 	MiniMaxH3UpscaleURL           string
 	MiniMaxH3PersistFailures      int
 	SeedanceResultPersistFailures int
+	NewAPIVideoOutputFormat       string // 与私有数据一起比较，避免格式变更被快照漏掉
+	NewAPIVideoTotalTokens        int    // 用量没进快照就不会被持久化
+	NewAPIVideoCompletionTokens   int    // 输出用量没进快照就不会被持久化
 	Data                          json.RawMessage
 }
 
@@ -719,8 +728,11 @@ func (s taskSnapshot) Equal(other taskSnapshot) bool {
 		s.MiniMaxH3UpscaleStatus == other.MiniMaxH3UpscaleStatus &&
 		s.MiniMaxH3UpscaleURL == other.MiniMaxH3UpscaleURL &&
 		s.MiniMaxH3PersistFailures == other.MiniMaxH3PersistFailures &&
-		// 注意：漏掉这个字段会导致重试次数无法持久化。
+		// 注意：漏掉这些字段会导致落盘失败重试次数或用量无法持久化。
 		s.SeedanceResultPersistFailures == other.SeedanceResultPersistFailures &&
+		s.NewAPIVideoOutputFormat == other.NewAPIVideoOutputFormat && // 格式变化也要写回
+		s.NewAPIVideoTotalTokens == other.NewAPIVideoTotalTokens && // 总用量变化也要写回
+		s.NewAPIVideoCompletionTokens == other.NewAPIVideoCompletionTokens && // 输出用量变化也要写回
 		bytes.Equal(s.Data, other.Data)
 }
 
@@ -740,6 +752,9 @@ func (t *Task) Snapshot() taskSnapshot {
 		MiniMaxH3UpscaleURL:           t.PrivateData.MiniMaxH3UpscaleURL,
 		MiniMaxH3PersistFailures:      t.PrivateData.MiniMaxH3PersistFailures,
 		SeedanceResultPersistFailures: t.PrivateData.SeedanceResultPersistFailures,
+		NewAPIVideoOutputFormat:       t.PrivateData.NewAPIVideoOutputFormat,     // 从私有数据抄到快照
+		NewAPIVideoTotalTokens:        t.PrivateData.NewAPIVideoTotalTokens,      // 从私有数据抄到快照
+		NewAPIVideoCompletionTokens:   t.PrivateData.NewAPIVideoCompletionTokens, // 从私有数据抄到快照
 		Data:                          t.Data,
 	}
 }

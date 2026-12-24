@@ -2965,6 +2965,8 @@
     "请输入组织org-xxx": "組織ID（例：org-xxx）を入力してください",
     "请输入API地址": "ベースURLを入力してください",
     "请输入API地址！": "ベースURLを入力してください！",
+    "new-api 站点根地址": "new-api サイトのルート URL",
+    "请填写对方 new-api 站点的根地址，不能包含 /v1 或其他 API 路径。": "接続先の new-api サイトのルート URL を入力してください。/v1 などの API パスは含めないでください。",
     "请输入Bark推送URL": "BarkプッシュURLを入力してください",
     "请输入Bark推送URL，例如: https://api.day.app/yourkey/{{title}}/{{content}}": "BarkプッシュURLを入力してください（例: https://api.day.app/yourkey/{{title}}/{{content}}）",
     "请输入Gotify服务器地址": "GotifyサーバーURLを入力してください",
