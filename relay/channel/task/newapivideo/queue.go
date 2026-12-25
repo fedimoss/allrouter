@@ -286,7 +286,7 @@ func SubmitQueuedTask(ctx context.Context, task *model.Task, ch *model.Channel) 
 	if err != nil { // 网络失败留给队列按原规则重试或退款，这里不重发
 		return nil, errors.New("video submission failed")
 	}
-	id, err := readSubmission(resp) // 只有拿到合法上游任务号才算派发成功
+	id, err := readSubmission(resp, task.PrivateData.NewAPIVideoBaseURL) // 只有拿到合法上游任务号才算派发成功
 	if err != nil {
 		return nil, err
 	}

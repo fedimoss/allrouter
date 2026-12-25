@@ -432,19 +432,22 @@ func TestNewAPIVideoRejectsStaticErrorPages(t *testing.T) {
 	}
 }
 
-// 额度不足统一转成固定文案，内部原因交给原有故障转移逻辑。
+// 额度不足仍触发故障转移。对外文案保持上游原文，没有句子时才用固定短句。
 func TestNewAPIVideoQuotaFailover(t *testing.T) {
 	a := &TaskAdaptor{}
-	for _, raw := range []string{
-		`{"message":"{\"error\":{\"message\":\"Insufficient quota.\"}}"}`,
-		`{"code":"insufficient_user_quota","message":"private account detail"}`,
-		`{"error":{"code":"insufficient_quota","message":"private account detail"}}`,
-		`{"code":"pre_consume_token_quota_failed"}`,
-		`{"message":"余额不足"}`,
+	for _, tc := range []struct {
+		raw     string
+		message string
+	}{
+		{`{"message":"{\"error\":{\"message\":\"Insufficient quota.\"}}"}`, "Insufficient quota."},
+		{`{"code":"insufficient_user_quota","message":"private account detail"}`, "private account detail"},
+		{`{"error":{"code":"insufficient_quota","message":"private account detail"}}`, "private account detail"},
+		{`{"code":"pre_consume_token_quota_failed"}`, "Insufficient quota."},
+		{`{"message":"余额不足"}`, "余额不足"},
 	} {
-		upstream := a.NormalizeHTTPError([]byte(raw), http.StatusPaymentRequired)
+		upstream := a.NormalizeHTTPError([]byte(tc.raw), http.StatusPaymentRequired)
 		require.False(t, upstream.LocalError)
-		require.Equal(t, "Insufficient quota.", upstream.Message)
+		require.Equal(t, tc.message, upstream.Message)
 		require.NotContains(t, upstream.Error.Error(), "private")
 		public := service.NormalizeUpstreamAccountBalanceTaskError(upstream)
 		require.Equal(t, http.StatusServiceUnavailable, public.StatusCode)
@@ -454,7 +457,7 @@ func TestNewAPIVideoQuotaFailover(t *testing.T) {
 	require.Same(t, other, service.NormalizeUpstreamAccountBalanceTaskError(other))
 }
 
-// 错误响应不泄露原文，未完成状态进度封顶 99%，1536P 只接受最终高清成品。
+// 失败原因保持上游原文，未完成状态进度封顶 99%，1536P 只接受最终高清成品。
 func TestNewAPIVideoErrorsAndProgress(t *testing.T) {
 	a := &TaskAdaptor{}
 	// 编号矛盾、路径字符或失败回执都不能被接受。
@@ -463,9 +466,13 @@ func TestNewAPIVideoErrorsAndProgress(t *testing.T) {
 		`{"id":"task_rejected","error":{"message":"private-key"}}`,
 		`{"status":"failed","id":"task_rejected","error":{"message":"private-key"}}`,
 	} {
-		_, err := readSubmission(&http.Response{StatusCode: 200, Body: io.NopCloser(strings.NewReader(raw))})
+		_, err := readSubmission(&http.Response{StatusCode: 200, Body: io.NopCloser(strings.NewReader(raw))}, "")
 		require.Error(t, err)
-		require.NotContains(t, err.Error(), "private-key")
+		if strings.Contains(raw, "private-key") {
+			require.Contains(t, err.Error(), "private-key")
+		} else {
+			require.NotContains(t, err.Error(), "private-key")
+		}
 	}
 	// 未结束却报 100% 时进度封顶 99%。
 	for _, status := range []string{"in_progress", "queued"} {
@@ -485,7 +492,7 @@ func TestNewAPIVideoErrorsAndProgress(t *testing.T) {
 	bad, err := a.ParseTaskResult([]byte(`{"id":"task_other","status":"failed","error":{"message":"/disk/private task_remote https://site.example"}}`))
 	require.NoError(t, err)
 	require.Equal(t, model.TaskStatusFailure, bad.Status)
-	require.NotContains(t, bad.Reason, "private")
+	require.Equal(t, "/disk/private task_remote https://site.example", bad.Reason)
 	service.InitHttpClient()
 	for _, code := range []int{429, 503} {
 		server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -528,4 +535,21 @@ func TestNewAPIVideoErrorsAndProgress(t *testing.T) {
 			}
 		}
 	}
+}
+
+func TestNewAPIVideoPassesThroughFailureReason(t *testing.T) {
+	a := &TaskAdaptor{}
+	const vendor = "The request failed because the output audio may be related to copyright restrictions. Request id: 02179810512046800000000000000000000ffffc0a85bfda72127"
+	result, err := a.ParseTaskResult([]byte(`{"id":"task_remote","status":"failed","error":{"message":"` + vendor + `"}}`))
+	require.NoError(t, err)
+	require.Equal(t, vendor, result.Reason)
+
+	task := &model.Task{TaskID: "task_local", Action: constant.TaskActionGenerate}
+	task.PrivateData.UpstreamTaskID = "task_remote"
+	task.PrivateData.NewAPIVideoBaseURL = "http://203.0.113.10:2026"
+	result.Reason = vendor + " at http://203.0.113.10:2026/v1/videos"
+	result.Status = model.TaskStatusFailure
+	require.NoError(t, a.ProcessTaskResultBeforePersist(context.Background(), task, result))
+	require.Equal(t, vendor+" at /v1/videos", result.Reason)
+	require.NotContains(t, result.Reason, "203.0.113.10")
 }
