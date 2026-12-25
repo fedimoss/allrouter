@@ -57,6 +57,8 @@ const HOME_PAGE_THEME_OPTIONS = [
   { label: '默认', value: 'default' },
   { label: '风格一', value: 'style_a' },
   { label: '风格二', value: 'style_c' },
+  { label: '风格四', value: 'style_easyinfer' },
+
 ];
 
 // 解析单个渠道的二维码列表：qrcodeValue 为后端存储原值

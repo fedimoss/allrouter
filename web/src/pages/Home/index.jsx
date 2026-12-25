@@ -50,6 +50,7 @@ import { COOPERATION_APPLICATION_PATH } from '../../constants/navigation';
 import MarqueeLogos from '../../components/common/MarqueeLogos';
 import PageTheme1Home from './theme/pageTheme1';
 import PageTheme3Home from './theme/pageTheme3';
+import PageTheme4Home from './theme/pageTheme4';
 
 import { getLogo, getSystemName } from '../../helpers';
 
@@ -157,9 +158,10 @@ const Home = () => {
   const docsLink = statusState?.status?.docs_link || '';
   const serverAddress = `${window.location.origin}`;
   const providerConfig = statusState?.status?.provider_config;
-  const homePageTheme = providerConfig?.enabled
-    ? providerConfig?.home_page_theme || 'default'
-    : statusState?.status?.home_page_theme || 'default';
+  const homePageTheme =
+    providerConfig?.home_page_theme ||
+    statusState?.status?.home_page_theme ||
+    'default';
   const hasCustomHomePageContent =
     homePageContentLoaded && String(homePageContent || '').trim() !== '';
   const showStyleAHome =
@@ -170,11 +172,16 @@ const Home = () => {
     homePageContentLoaded &&
     !hasCustomHomePageContent &&
     homePageTheme === 'style_c';
+  const showStyleEasyinferHome =
+    homePageContentLoaded &&
+    !hasCustomHomePageContent &&
+    homePageTheme === 'style_easyinfer';
   const showDefaultHome =
     homePageContentLoaded &&
     !hasCustomHomePageContent &&
     !showStyleAHome &&
-    !showStyleCHome;
+    !showStyleCHome &&
+    !showStyleEasyinferHome;
   const docsLangPrefix = i18n.language.startsWith('zh') ? 'zh' : 'en';
 
   const docsHref = docsLink || withBrowserBaseUrl(`/${docsLangPrefix}/docs`);
@@ -446,6 +453,10 @@ const Home = () => {
 
   if (showStyleCHome) {
     return <PageTheme3Home />;
+  }
+
+  if (showStyleEasyinferHome) {
+    return <PageTheme4Home />;
   }
 
   return (
