@@ -25,9 +25,10 @@ func convertDeepSeekFlashMessagesThinking(messages *dto.ClaudeRequest, chat *dto
 			return invalid("output_config must be an object with a string effort")
 		}
 	}
-	// DeepSeek Flash 只支持 high 和 max 两档，其他值直接拒绝。
-	if options.Effort != "" && options.Effort != "high" && options.Effort != "max" {
-		return invalid("output_config.effort must be \"high\" or \"max\" for DeepSeek Flash")
+	// 官方接受三档和别名；未知值仍拒绝，避免把非法档位送给上游。
+	mappedEffort, disableByEffort, ok := mapDeepSeekFlashMessagesEffort(options.Effort)
+	if !ok {
+		return invalid("output_config.effort must be one of \"none\", \"minimal\", \"low\", \"medium\", \"high\", \"xhigh\", \"ultra\" or \"max\" for DeepSeek Flash")
 	}
 	// 客户端既没开启思考也没指定 effort 时，不需要改写 Chat 请求。
 	if messages.Thinking == nil && options.Effort == "" {
@@ -36,11 +37,13 @@ func convertDeepSeekFlashMessagesThinking(messages *dto.ClaudeRequest, chat *dto
 
 	// 默认按开启处理，再根据客户端 thinking.type 调整。
 	mode := "enabled"
+	explicitEnable := false
 	if t := messages.Thinking; t != nil {
 		// 官方兼容规则会忽略 budget_tokens，实际强度由 output_config.effort 决定。
 		switch t.Type {
 		case "adaptive", "enabled":
-			// adaptive 与 enabled 都映射为上游 Chat 的 enabled。
+			// adaptive 与 enabled 都映射为上游 Chat 的 enabled，并压过 effort=none。
+			explicitEnable = true
 		case "disabled":
 			// 明确关闭时保留关闭语义。
 			mode = "disabled"
@@ -48,6 +51,10 @@ func convertDeepSeekFlashMessagesThinking(messages *dto.ClaudeRequest, chat *dto
 			// 未知类型直接拒绝，避免静默猜测客户端意图。
 			return invalid("DeepSeek Flash requires thinking type \"adaptive\", \"enabled\" or \"disabled\"")
 		}
+	}
+	// none 只在客户端没有显式开启思考时关闭；显式 enabled/adaptive 仍保持开启。
+	if disableByEffort && !explicitEnable {
+		mode = "disabled"
 	}
 	// 序列化最终 thinking 对象，只保留 type，不携带被忽略的预算。
 	thinking, err := common.Marshal(dto.Thinking{Type: mode})
@@ -58,13 +65,31 @@ func convertDeepSeekFlashMessagesThinking(messages *dto.ClaudeRequest, chat *dto
 	// 把转换后的开关写回 Chat 请求。
 	chat.THINKING = thinking
 	if mode == "enabled" {
-		// 客户端显式指定的 effort 优先。
-		chat.ReasoningEffort = options.Effort
+		// 使用折算后的档位；none 在显式开启时没有有效档位，回落默认 high。
+		chat.ReasoningEffort = mappedEffort
 		if chat.ReasoningEffort == "" {
-			// 客户端未显式给 effort 时，才补默认档位。
 			chat.ReasoningEffort = relaycommon.DeepSeekFlashDefaultEffort
 		}
 	}
 	// 关闭模式不设置 effort，避免上游误开启思考。
 	return nil
+}
+
+// mapDeepSeekFlashMessagesEffort 把 Messages 的 output_config.effort 折成 DeepSeek Flash 的三档。
+// disable 为 true 表示客户端传入 none；是否真正关闭由 thinking.type 决定。
+func mapDeepSeekFlashMessagesEffort(effort string) (mapped string, disable bool, ok bool) {
+	switch effort {
+	case "":
+		return "", false, true
+	case "none":
+		return "", true, true
+	case "minimal", "low":
+		return "low", false, true
+	case "medium", "high", "xhigh":
+		return "high", false, true
+	case "ultra", "max":
+		return "max", false, true
+	default:
+		return "", false, false
+	}
 }

@@ -26,8 +26,19 @@ func TestConvertDeepSeekFlashMessagesThinking(t *testing.T) {
 		{name: "disabled clears effort", thinkingType: "disabled", withBudget: true, outputConfig: `{"effort":"max"}`, wantThinking: `{"type":"disabled"}`},
 		// 只传 effort 时，自动开启思考并使用该档位。
 		{name: "effort without thinking enables thinking", outputConfig: `{"effort":"max"}`, wantThinking: `{"type":"enabled"}`, wantEffort: "max"},
-		// 不支持的 effort 档位必须拒绝。
-		{name: "unsupported effort", thinkingType: "enabled", outputConfig: `{"effort":"low"}`, wantErr: true},
+		// 官方低档必须原样通过，不能再被网关拒绝。
+		{name: "low passes through", thinkingType: "enabled", outputConfig: `{"effort":"low"}`, wantThinking: `{"type":"enabled"}`, wantEffort: "low"},
+		// 别名折成三档，不把别名原样送给上游。
+		{name: "minimal maps to low", outputConfig: `{"effort":"minimal"}`, wantThinking: `{"type":"enabled"}`, wantEffort: "low"},
+		{name: "medium maps to high", thinkingType: "enabled", outputConfig: `{"effort":"medium"}`, wantThinking: `{"type":"enabled"}`, wantEffort: "high"},
+		{name: "xhigh maps to high", outputConfig: `{"effort":"xhigh"}`, wantThinking: `{"type":"enabled"}`, wantEffort: "high"},
+		{name: "ultra maps to max", outputConfig: `{"effort":"ultra"}`, wantThinking: `{"type":"enabled"}`, wantEffort: "max"},
+		// none 在没有显式开启时关闭思考。
+		{name: "none disables without explicit enable", outputConfig: `{"effort":"none"}`, wantThinking: `{"type":"disabled"}`},
+		// 显式 enabled 压过 none，并回落默认 high。
+		{name: "none keeps explicit enable", thinkingType: "enabled", outputConfig: `{"effort":"none"}`, wantThinking: `{"type":"enabled"}`, wantEffort: "high"},
+		// 不在官方列表里的值仍然拒绝。
+		{name: "unsupported effort", thinkingType: "enabled", outputConfig: `{"effort":"extreme"}`, wantErr: true},
 		// 不支持的 thinking 类型必须拒绝。
 		{name: "unsupported type", thinkingType: "invalid", wantErr: true},
 	}
