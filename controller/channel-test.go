@@ -814,8 +814,9 @@ func buildTestRequest(model string, endpointType string, channel *model.Channel,
 				MaxTokens: &maxTokens,
 			}
 		case constant.EndpointTypeGemini, constant.EndpointTypeOpenAI:
-			// 返回 GeneralOpenAIRequest
-			maxTokens := uint(16)
+			// 返回 GeneralOpenAIRequest。
+			// 16 会让强制思考模型在思考阶段耗尽预算，上游网关返回笼统 502；与 Anthropic 测试一样使用 1024。
+			maxTokens := uint(1024)
 			if constant.EndpointType(endpointType) == constant.EndpointTypeGemini {
 				maxTokens = 3000
 			}

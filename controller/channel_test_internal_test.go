@@ -88,3 +88,17 @@ func TestResponsesChatChannelTestUsesArkCodingChatPath(t *testing.T) {
 
 	require.Equal(t, "/api/coding/v3/chat/completions", path)
 }
+
+func TestBuildOpenAIChatTestRequestUsesThinkingBudget(t *testing.T) {
+	req := buildTestRequest("glm-5.3", string(constant.EndpointTypeOpenAI), nil, false)
+	chat, ok := req.(*dto.GeneralOpenAIRequest)
+	require.True(t, ok)
+	require.NotNil(t, chat.MaxTokens)
+	require.Equal(t, uint(1024), *chat.MaxTokens)
+
+	gemini := buildTestRequest("gemini-test", string(constant.EndpointTypeGemini), nil, false)
+	geminiReq, ok := gemini.(*dto.GeneralOpenAIRequest)
+	require.True(t, ok)
+	require.NotNil(t, geminiReq.MaxTokens)
+	require.Equal(t, uint(3000), *geminiReq.MaxTokens)
+}
