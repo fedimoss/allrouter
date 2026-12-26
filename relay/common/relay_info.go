@@ -8,6 +8,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/MoeForge/moego/ojson"
 	"github.com/QuantumNous/new-api/common"
 	"github.com/QuantumNous/new-api/constant"
 	"github.com/QuantumNous/new-api/dto"
@@ -247,6 +248,13 @@ func (info *RelayInfo) InitChannelMeta(c *gin.Context) {
 		info.preserveRelayKitMetaOnNextInit = false
 	} else {
 		info.relayKitMeta = nil
+	}
+	// Per-attempt only. A retry may switch channels; stale Claude conversion
+	// state would suppress message_start or terminate the new stream early.
+	info.SendResponseCount = 0
+	info.ClaudeConvertInfo = nil
+	if info.RelayFormat == types.RelayFormatClaude {
+		info.ClaudeConvertInfo = &ClaudeConvertInfo{LastMessagesType: LastMessageTypeNone}
 	}
 	info.VendorToolUsage = nil
 	info.WebSearchBillingKey = ""
@@ -947,6 +955,49 @@ func FailTaskInfo(reason string) *TaskInfo {
 // store: 数据存储授权字段，涉及用户隐私（仅 OpenAI、Responses API 支持，默认允许透传，禁用后可能导致 Codex 无法使用）
 // safety_identifier: 安全标识符，用于向 OpenAI 报告违规用户（仅 OpenAI 支持，涉及用户隐私）
 // stream_options.include_obfuscation: 响应流混淆控制字段（仅 OpenAI Responses API 支持）
+// DeleteJSONMember removes every copy of the member at path. A client body
+// may repeat a key, and most upstream parsers read the last copy, so a
+// surviving copy could reach the upstream after the gateway removed or
+// replaced the first one.
+func DeleteJSONMember(doc *ojson.Doc, path string) error {
+	for doc.Get(path).Exists() {
+		size := doc.Len()
+		if err := doc.Delete(path); err != nil {
+			return err
+		}
+		if doc.Len() == size {
+			return fmt.Errorf("delete %s: member was not removed", path)
+		}
+	}
+	return nil
+}
+
+// SetJSONMember sets member key of the object at parent ("" for the root) to
+// value and leaves one copy. A key that appears once is replaced where it
+// stands, so the object keeps its member order; a repeated key is removed
+// everywhere and written once at the end.
+func SetJSONMember(doc *ojson.Doc, parent, key string, value any) error {
+	path := ojson.Escape(key)
+	object := doc.Get("@this")
+	if parent != "" {
+		path = parent + "." + path
+		object = doc.Get(parent)
+	}
+	copies := 0
+	object.ForEach(func(member, _ ojson.Result) bool {
+		if member.Str == key {
+			copies++
+		}
+		return copies < 2
+	})
+	if copies > 1 {
+		if err := DeleteJSONMember(doc, path); err != nil {
+			return err
+		}
+	}
+	return doc.Set(path, value)
+}
+
 func RemoveDisabledFields(jsonData []byte, channelOtherSettings dto.ChannelOtherSettings, channelPassThroughEnabled bool) ([]byte, error) {
 	if model_setting.GetGlobalSettings().PassThroughRequestEnabled || channelPassThroughEnabled {
 		return jsonData, nil

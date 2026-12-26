@@ -158,6 +158,10 @@ func formatUserLogs(logs []*Log, startIdx int) {
 			delete(otherMap, "stream_status")
 		}
 		logs[i].Other = common.MapToJsonStr(otherMap)
+		logs[i].Other = common.PublicErrorFieldsJSON(logs[i].Other)
+		if logs[i].Type == LogTypeError || logs[i].Type == LogTypeRefund {
+			logs[i].Content = common.PublicErrorText(logs[i].Content)
+		}
 		logs[i].Id = startIdx + i + 1
 	}
 }
@@ -829,8 +833,9 @@ func sumUsageStats(userId *int, startTimestamp int64, endTimestamp int64, modelN
 	// 只统计最近60秒的rpm和tpm
 	rpmTpmQuery = rpmTpmQuery.Where("created_at >= ?", time.Now().Add(-60*time.Second).Unix())
 
-	// 执行查询
-	if err := tx.Scan(&stat).Error; err != nil {
+	// 执行查询。GORM 1.31 的 Scan 会先清零目标结构体，两个查询必须使用独立目标。
+	var quotaStat Stat
+	if err := tx.Scan(&quotaStat).Error; err != nil {
 		common.SysError("failed to query log stat: " + err.Error())
 		return stat, errors.New("查询统计数据失败")
 	}
@@ -838,6 +843,7 @@ func sumUsageStats(userId *int, startTimestamp int64, endTimestamp int64, modelN
 		common.SysError("failed to query rpm/tpm stat: " + err.Error())
 		return stat, errors.New("查询统计数据失败")
 	}
+	stat.Quota = quotaStat.Quota
 
 	return stat, nil
 }
@@ -911,7 +917,8 @@ func SumAdminCallUsedQuota(startTimestamp int64, endTimestamp int64, modelName s
 
 	rpmTpmQuery = rpmTpmQuery.Where("created_at >= ?", time.Now().Add(-60*time.Second).Unix())
 
-	if err := tx.Scan(&stat).Error; err != nil {
+	var quotaStat Stat
+	if err := tx.Scan(&quotaStat).Error; err != nil {
 		common.SysError("failed to query admin call log stat: " + err.Error())
 		return stat, errors.New("查询调用日志统计失败")
 	}
@@ -919,6 +926,7 @@ func SumAdminCallUsedQuota(startTimestamp int64, endTimestamp int64, modelName s
 		common.SysError("failed to query admin call log rpm/tpm stat: " + err.Error())
 		return stat, errors.New("查询调用日志统计失败")
 	}
+	stat.Quota = quotaStat.Quota
 
 	return stat, nil
 }
@@ -977,7 +985,8 @@ func SumProviderUserUsedQuota(providerId int, logType int, startTimestamp int64,
 	rpmTpmQuery = rpmTpmQuery.Where("type = ?", LogTypeConsume)
 	rpmTpmQuery = rpmTpmQuery.Where("created_at >= ?", time.Now().Add(-60*time.Second).Unix())
 
-	if err := tx.Scan(&stat).Error; err != nil {
+	var quotaStat Stat
+	if err := tx.Scan(&quotaStat).Error; err != nil {
 		common.SysError("failed to query provider log stat: " + err.Error())
 		return stat, errors.New("查询服务商日志统计失败")
 	}
@@ -985,6 +994,7 @@ func SumProviderUserUsedQuota(providerId int, logType int, startTimestamp int64,
 		common.SysError("failed to query provider rpm/tpm stat: " + err.Error())
 		return stat, errors.New("查询服务商日志统计失败")
 	}
+	stat.Quota = quotaStat.Quota
 
 	return stat, nil
 }

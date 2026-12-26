@@ -25,12 +25,20 @@ func InitChannelCache() {
 	}
 	newChannelId2channel := make(map[int]*Channel)
 	var channels []*Channel
-	DB.Find(&channels)
+	if err := DB.Find(&channels).Error; err != nil {
+		// Publishing a cache built from no channels would drop every route.
+		common.SysError(fmt.Sprintf("channel cache: failed to load channels, keeping the previous cache: %v", err))
+		return
+	}
 	for _, channel := range channels {
 		newChannelId2channel[channel.Id] = channel
 	}
 	var abilities []*Ability
-	DB.Find(&abilities)
+	abilitiesErr := DB.Find(&abilities).Error
+	if abilitiesErr != nil {
+		// Routes below come from channels; abilities only names the groups.
+		common.SysError(fmt.Sprintf("channel cache: failed to load abilities, building routes from channels only: %v", abilitiesErr))
+	}
 	groups := make(map[string]bool)
 	for _, ability := range abilities {
 		groups[ability.Group] = true
@@ -45,12 +53,20 @@ func InitChannelCache() {
 		}
 		groups := strings.Split(channel.Group, ",")
 		for _, group := range groups {
-			models := strings.Split(channel.Models, ",")
-			for _, model := range models {
-				if _, ok := newGroup2model2channels[group][model]; !ok {
-					newGroup2model2channels[group][model] = make([]int, 0)
+			// Channels and abilities are read in separate queries without a
+			// shared snapshot, and channel writes update the two tables
+			// separately. An edit between the reads can leave a group out of
+			// abilities; create its map instead of writing to a nil map.
+			model2channels := newGroup2model2channels[group]
+			if model2channels == nil {
+				if abilitiesErr == nil {
+					common.SysLog(fmt.Sprintf("channel cache: group %q of channel #%d has no abilities rows", group, channel.Id))
 				}
-				newGroup2model2channels[group][model] = append(newGroup2model2channels[group][model], channel.Id)
+				model2channels = make(map[string][]int)
+				newGroup2model2channels[group] = model2channels
+			}
+			for _, model := range channel.GetModels() {
+				model2channels[model] = append(model2channels[model], channel.Id)
 			}
 		}
 	}

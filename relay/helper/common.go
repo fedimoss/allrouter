@@ -6,8 +6,10 @@ import (
 	"net/http"
 
 	"github.com/QuantumNous/new-api/common"
+	"github.com/QuantumNous/new-api/constant"
 	"github.com/QuantumNous/new-api/dto"
 	"github.com/QuantumNous/new-api/logger"
+	relaycommon "github.com/QuantumNous/new-api/relay/common"
 	"github.com/QuantumNous/new-api/types"
 
 	"github.com/gin-gonic/gin"
@@ -66,16 +68,32 @@ func ClaudeData(c *gin.Context, resp dto.ClaudeResponse) error {
 	return nil
 }
 
-func ClaudeChunkData(c *gin.Context, resp dto.ClaudeResponse, data string) {
-	c.Render(-1, common.CustomEvent{Data: fmt.Sprintf("event: %s\n", resp.Type)})
-	c.Render(-1, common.CustomEvent{Data: fmt.Sprintf("data: %s", data)})
-	_ = FlushWriter(c)
+func ClaudeChunkData(c *gin.Context, resp dto.ClaudeResponse, data string) error {
+	return writeStreamEvent(c, resp.Type, data)
 }
 
-func ResponseChunkData(c *gin.Context, resp dto.ResponsesStreamResponse, data string) {
-	c.Render(-1, common.CustomEvent{Data: fmt.Sprintf("event: %s\n", resp.Type)})
-	c.Render(-1, common.CustomEvent{Data: fmt.Sprintf("data: %s", data)})
-	_ = FlushWriter(c)
+func ResponseChunkData(c *gin.Context, resp dto.ResponsesStreamResponse, data string) error {
+	return writeStreamEvent(c, resp.Type, data)
+}
+
+func requestContextDone(c *gin.Context) bool {
+	return c != nil && c.Request != nil && c.Request.Context().Err() != nil
+}
+
+func writeStreamEvent(c *gin.Context, eventType, data string) error {
+	if requestContextDone(c) {
+		return fmt.Errorf("request context done: %w", c.Request.Context().Err())
+	}
+
+	event := common.CustomEvent{Data: fmt.Sprintf("event: %s\n", eventType)}
+	if err := event.Render(c.Writer); err != nil {
+		return err
+	}
+	event.Data = fmt.Sprintf("data: %s", data)
+	if err := event.Render(c.Writer); err != nil {
+		return err
+	}
+	return FlushWriter(c)
 }
 
 func StringData(c *gin.Context, str string) error {
@@ -83,7 +101,7 @@ func StringData(c *gin.Context, str string) error {
 		return errors.New("context or writer is nil")
 	}
 
-	if c.Request != nil && c.Request.Context().Err() != nil {
+	if requestContextDone(c) {
 		return fmt.Errorf("request context done: %w", c.Request.Context().Err())
 	}
 
@@ -96,7 +114,7 @@ func PingData(c *gin.Context) error {
 		return errors.New("context or writer is nil")
 	}
 
-	if c.Request != nil && c.Request.Context().Err() != nil {
+	if requestContextDone(c) {
 		return fmt.Errorf("request context done: %w", c.Request.Context().Err())
 	}
 
@@ -119,6 +137,43 @@ func ObjectData(c *gin.Context, object interface{}) error {
 
 func Done(c *gin.Context) {
 	_ = StringData(c, "[DONE]")
+}
+
+// StreamErrorData ends a stream whose response has already started with an
+// error event in the client's protocol, and records the failure on the
+// response stream status.
+func StreamErrorData(c *gin.Context, format types.RelayFormat, apiError *types.NewAPIError) {
+	status, _ := common.GetContextKeyType[*relaycommon.StreamStatus](c, constant.ContextKeyResponseStreamStatus)
+	// An adaptor can return an error for a refund after it has already sent
+	// response.failed. Appending a Chat error and [DONE] corrupts that stream.
+	if format == types.RelayFormatOpenAIResponses && status.ResponseFailed() {
+		return
+	}
+	if status == nil {
+		status = relaycommon.NewStreamStatus()
+		common.SetContextKey(c, constant.ContextKeyResponseStreamStatus, status)
+	}
+	status.MarkFailed(string(apiError.GetErrorCode()), string(apiError.GetErrorType()), apiError.StatusCode)
+	StreamErrorEvent(c, format, apiError)
+	if format != types.RelayFormatClaude && format != types.RelayFormatGemini {
+		Done(c)
+	}
+}
+
+// StreamErrorEvent writes only the error frame. The caller owns stream termination.
+func StreamErrorEvent(c *gin.Context, format types.RelayFormat, apiError *types.NewAPIError) {
+	if format == types.RelayFormatClaude {
+		_ = ClaudeData(c, dto.ClaudeResponse{Type: "error", Error: apiError.ToClaudeError()})
+		return
+	}
+	if format == types.RelayFormatGemini {
+		_ = ObjectData(c, gin.H{"error": gin.H{
+			"code":    apiError.StatusCode,
+			"message": apiError.ToOpenAIError().Message,
+		}})
+		return
+	}
+	_ = ObjectData(c, gin.H{"error": apiError.ToOpenAIError()})
 }
 
 func WssString(c *gin.Context, ws *websocket.Conn, str string) error {

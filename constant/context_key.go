@@ -88,6 +88,8 @@ const (
 	ContextKeyModelContentAuditResponseText  ContextKey = "model_content_audit_response_text"
 	ContextKeyModelContentAuditReasoningText ContextKey = "model_content_audit_reasoning_text"
 
+	ContextKeyResponseStreamStatus ContextKey = "response_stream_status"
+
 	// ContextKeyLanguage stores the user's language preference for i18n
 	ContextKeyLanguage ContextKey = "language"
 	ContextKeyIsStream ContextKey = "is_stream"

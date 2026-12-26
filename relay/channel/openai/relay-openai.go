@@ -146,6 +146,7 @@ func OaiStreamHandler(c *gin.Context, info *relaycommon.RelayInfo, resp *http.Re
 	isAudioModel := strings.Contains(strings.ToLower(model), "audio")
 
 	helper.StreamScannerHandler(c, resp, info, func(data string, sr *helper.StreamResult) {
+		observeChatStreamStatus(info, data)
 		if lastStreamData != "" {
 			// 转换上一帧的内容，但把延迟收尾的决定传给 Messages 转换器。
 			if err := handleStreamFormat(c, info, lastStreamData, info.ChannelSetting.ForceFormat, info.ChannelSetting.ThinkingToContent, deferClaudeFinish); err != nil {
@@ -226,6 +227,34 @@ func OaiStreamHandler(c *gin.Context, info *relaycommon.RelayInfo, resp *http.Re
 	HandleFinalResponse(c, info, lastStreamData, responseId, createAt, model, systemFingerprint, usage, containStreamUsage)
 
 	return usage, nil
+}
+
+// observeChatStreamStatus records upstream Chat error and terminal outcomes
+// before the buffered converter runs, so an error frame is never mistaken for
+// a successful completion.
+func observeChatStreamStatus(info *relaycommon.RelayInfo, data string) {
+	if info == nil || info.StreamStatus == nil || data == "" {
+		return
+	}
+	if errorField := gjson.Get(data, "error"); errorField.Exists() && errorField.Type != gjson.Null {
+		info.StreamStatus.MarkFailed("", gjson.Get(data, "error.type").Str, 0)
+		return
+	}
+	if gjson.Get(data, "type").Str == "error" {
+		info.StreamStatus.MarkFailed("", gjson.Get(data, "error.type").Str, 0)
+		return
+	}
+	gjson.Get(data, "choices").ForEach(func(_, choice gjson.Result) bool {
+		finishReason := choice.Get("finish_reason")
+		if finishReason.Type == gjson.String && finishReason.Str != "" {
+			if finishReason.Str == "error" {
+				info.StreamStatus.MarkFailed("", "", 0)
+			} else {
+				info.StreamStatus.MarkCompleted()
+			}
+		}
+		return true
+	})
 }
 
 func OpenaiHandler(c *gin.Context, info *relaycommon.RelayInfo, resp *http.Response) (*dto.Usage, *types.NewAPIError) {

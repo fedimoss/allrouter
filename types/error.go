@@ -101,6 +101,7 @@ type NewAPIError struct {
 	recordErrorLog           *bool
 	errorType                ErrorType
 	errorCode                ErrorCode
+	clientDetail             *OpenAIError
 	StatusCode               int
 	Metadata                 json.RawMessage
 }
@@ -568,6 +569,23 @@ func IsSkipRetryError(err *NewAPIError) bool {
 	}
 
 	return err.skipRetry
+}
+
+// ErrOptionWithClientDetail keeps diagnostics used to render a response
+// separate from the failure used by billing, retry and channel policy.
+func ErrOptionWithClientDetail(detail OpenAIError) NewAPIErrorOptions {
+	return func(e *NewAPIError) {
+		e.clientDetail = &detail
+	}
+}
+
+// ForClient selects the final wire error, after policy decisions are complete.
+// The regular protocol serializers still apply their public-field filters.
+func (e *NewAPIError) ForClient() *NewAPIError {
+	if e == nil || e.clientDetail == nil {
+		return e
+	}
+	return WithOpenAIError(*e.clientDetail, e.StatusCode)
 }
 
 func ErrOptionWithSkipRetry() NewAPIErrorOptions {

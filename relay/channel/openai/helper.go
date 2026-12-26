@@ -28,39 +28,79 @@ func HandleStreamFormat(c *gin.Context, info *relaycommon.RelayInfo, data string
 }
 
 func handleStreamFormat(c *gin.Context, info *relaycommon.RelayInfo, data string, forceFormat bool, thinkToContent bool, deferClaudeFinish bool) error {
-	info.SendResponseCount++
-
 	switch info.RelayFormat {
 	case types.RelayFormatOpenAI:
+		info.SendResponseCount++
 		return sendStreamData(c, info, data, forceFormat, thinkToContent)
 	case types.RelayFormatClaude:
-		return handleClaudeFormat(c, data, info, deferClaudeFinish) // 只有 Messages 转换使用延迟收尾标记。
+		return handleClaudeFormat(c, data, info, deferClaudeFinish, nil) // 只有 Messages 转换使用延迟收尾标记。
 	case types.RelayFormatGemini:
+		info.SendResponseCount++
 		return handleGeminiFormat(c, data, info)
 	}
 	return nil
 }
 
-func handleClaudeFormat(c *gin.Context, data string, info *relaycommon.RelayInfo, deferFinish bool) error {
+func handleClaudeFormat(c *gin.Context, data string, info *relaycommon.RelayInfo, deferFinish bool, finalUsage *dto.Usage) error {
+	if info.ClaudeConvertInfo != nil && info.ClaudeConvertInfo.Done {
+		return nil
+	}
 	var streamResponse dto.ChatCompletionsStreamResponse
 	if err := common.Unmarshal(common.StringToByteSlice(data), &streamResponse); err != nil {
 		return err
 	}
+	info.SendResponseCount++
 
-	// 不让空或全零占位 usage 触发提前结束（导致丢弃后续真实 usage 帧）或覆盖已保存的有效计数。
-	if !service.ValidUsage(streamResponse.Usage) {
+	// The Chat DTO has no error field. An upstream error must not turn into a
+	// successful terminal chunk when finalUsage is supplied by the host.
+	if info.StreamStatus != nil && info.StreamStatus.ResponseFailed() &&
+		(len(streamResponse.Choices) == 0 || streamResponse.IsFinished()) {
+		if info.ClaudeConvertInfo != nil {
+			info.ClaudeConvertInfo.Done = true
+		}
+		helper.StreamErrorData(c, info.RelayFormat, types.NewError(fmt.Errorf("upstream chat stream failed"), types.ErrorCodeBadResponse))
+		return nil
+	}
+
+	if finalUsage != nil {
+		// finalUsage is already normalized by the host; preserve it on the frame.
+		streamResponse.Usage = finalUsage
+	} else if !service.ValidUsage(streamResponse.Usage) {
+		// 不让空或全零占位 usage 触发提前结束（导致丢弃后续真实 usage 帧）或覆盖已保存的有效计数。
 		streamResponse.Usage = nil
 	} else {
 		// 归一化当前 usage 后保存，使后续流帧与最终结算复用同一计数。
 		applyUsagePostProcessing(info, streamResponse.Usage, common.StringToByteSlice(data))
 	}
-	if streamResponse.Usage != nil {
+	if streamResponse.Usage != nil && info.ClaudeConvertInfo != nil {
 		info.ClaudeConvertInfo.Usage = streamResponse.Usage
 	}
-	// 内容增量照常输出，专用模式把最终用量和收尾事件留到流结束时处理。
-	claudeResponses := service.StreamResponseOpenAI2Claude(&streamResponse, info, deferFinish)
+
+	useLegacyDeepSeekConverter := usesDeepSeekMessagesChat(info)
+	var claudeResponses []*dto.ClaudeResponse
+	if useLegacyDeepSeekConverter {
+		// DeepSeek Messages relies on deferred terminal events; on the final pass
+		// deferFinish is false so the legacy converter emits message_delta/stop.
+		claudeResponses = service.StreamResponseOpenAI2ClaudeLegacy(&streamResponse, info, deferFinish)
+	} else {
+		// 内容增量照常输出；非 DeepSeek 路径使用 relaykit 状态转换器。
+		claudeResponses = service.StreamResponseOpenAI2Claude(&streamResponse, info, false)
+	}
+
+	// The converter waits for trailing usage after a finish. If no finish
+	// arrived, only a clean [DONE]/completed stream can confirm completion.
+	if finalUsage != nil && !useLegacyDeepSeekConverter && info.StreamStatus != nil {
+		end := info.StreamStatus.OutcomeSnapshot()
+		if end.Response == relaycommon.ResponseOutcomeCompleted ||
+			(end.Response == relaycommon.ResponseOutcomeUnknown && end.EndReason == relaycommon.StreamEndReasonDone && !end.HasErrors) {
+			claudeResponses = append(claudeResponses, service.FinalizeStreamOpenAI2Claude(info, finalUsage)...)
+		}
+	}
 	for _, resp := range claudeResponses {
-		helper.ClaudeData(c, *resp)
+		if resp.Type == "error" && info.StreamStatus != nil {
+			info.StreamStatus.MarkFailed(string(types.ErrorCodeBadResponse), "api_error", 0)
+		}
+		_ = helper.ClaudeData(c, *resp)
 	}
 	return nil
 }
@@ -269,45 +309,14 @@ func HandleFinalResponse(c *gin.Context, info *relaycommon.RelayInfo, lastStream
 
 	case types.RelayFormatClaude:
 		if lastStreamData == "" {
-			if !usesDeepSeekMessagesChat(info) {
-				for _, resp := range service.FinalizeStreamOpenAI2Claude(info, usage) {
-					_ = helper.ClaudeData(c, *resp)
-				}
-				if info.ClaudeConvertInfo != nil {
-					info.ClaudeConvertInfo.Done = true
-				}
-			}
 			return
 		}
-		var streamResponse dto.ChatCompletionsStreamResponse
-		if err := common.Unmarshal(common.StringToByteSlice(lastStreamData), &streamResponse); err != nil {
-			common.SysLog("error unmarshalling stream response: " + err.Error())
-			return
+		if err := handleClaudeFormat(c, lastStreamData, info, false, usage); err != nil {
+			common.SysLog("error converting Claude stream response: " + err.Error())
 		}
-
-		info.ClaudeConvertInfo.Usage = usage
-		// 转换器优先取末帧自己的用量，避免末帧原始值覆盖渠道归一后的缓存计数。
-		if usage != nil {
-			streamResponse.Usage = usage
+		if info.ClaudeConvertInfo != nil {
+			info.ClaudeConvertInfo.Done = true
 		}
-
-		// 最终事件已经由调用方选择了权威 usage，此处不再延迟收尾。
-		useLegacyDeepSeekConverter := usesDeepSeekMessagesChat(info)
-		var claudeResponses []*dto.ClaudeResponse
-		if useLegacyDeepSeekConverter {
-			claudeResponses = service.StreamResponseOpenAI2ClaudeLegacy(&streamResponse, info, false)
-		} else {
-			claudeResponses = service.StreamResponseOpenAI2Claude(&streamResponse, info, false)
-		}
-		for _, resp := range claudeResponses {
-			_ = helper.ClaudeData(c, *resp)
-		}
-		if !useLegacyDeepSeekConverter {
-			for _, resp := range service.FinalizeStreamOpenAI2Claude(info, usage) {
-				_ = helper.ClaudeData(c, *resp)
-			}
-		}
-		info.ClaudeConvertInfo.Done = true
 
 	case types.RelayFormatGemini:
 		var streamResponse dto.ChatCompletionsStreamResponse

@@ -218,7 +218,6 @@ func InitDB() (err error) {
 		if common.UsingMySQL {
 			//_, _ = sqlDB.Exec("ALTER TABLE channels MODIFY model_mapping TEXT;") // TODO: delete this line when most users have upgraded
 		}
-		common.SysLog("database migration started")
 		err = migrateDB()
 		return err
 	} else {
@@ -255,7 +254,6 @@ func InitLogDB() (err error) {
 		if !common.IsMasterNode {
 			return nil
 		}
-		common.SysLog("database migration started")
 		err = migrateLOGDB()
 		return err
 	} else {
@@ -265,6 +263,10 @@ func InitLogDB() (err error) {
 }
 
 func migrateDB() error {
+	// 启动期自动建表/改表已完全关闭（不再调用 GORM AutoMigrate，也不再自动维护微信表结构）。
+	// 新部署或升级请先手动执行 docs/sql/allrouter.sql 及对应迁移 SQL。
+	return nil
+	/* ---- 原自动迁移逻辑（已停用，保留以便恢复）----
 	if err := migrateWechatOfficialConfigSchema(); err != nil {
 		return err
 	}
@@ -273,10 +275,6 @@ func migrateDB() error {
 	//if err := migrateSubscriptionSchema(); err != nil {
 	//	return err
 	//}
-	// ⚠️ 除订阅专用迁移外，启动期全局表结构维护仍保持禁用；其他表结构
-	// 变更请按项目部署流程手动执行 SQL。
-	return nil
-	/* ---- 原自动迁移逻辑（已停用，保留以便恢复）----
 	// Migrate price_amount column from float/double to decimal for existing tables
 	migrateSubscriptionPlanPriceAmount()
 	// Migrate model_limits column from varchar to text for existing tables

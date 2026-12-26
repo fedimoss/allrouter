@@ -3,8 +3,6 @@ package helper
 import (
 	"bufio"
 	"context"
-	"encoding/json"
-	"errors"
 	"fmt"
 	"io"
 	"net/http"
@@ -53,6 +51,7 @@ func StreamScannerHandler(c *gin.Context, resp *http.Response, info *relaycommon
 	if info.StreamStatus == nil {
 		info.StreamStatus = relaycommon.NewStreamStatus()
 	}
+	common.SetContextKey(c, constant.ContextKeyResponseStreamStatus, info.StreamStatus)
 
 	// 确保响应体总是被关闭
 	defer func() {
@@ -258,10 +257,6 @@ func StreamScannerHandler(c *gin.Context, resp *http.Response, info *relaycommon
 			if data == "" {
 				continue
 			}
-			if isUpstreamStreamError(data) {
-				info.StreamStatus.SetEndReason(relaycommon.StreamEndReasonHandlerStop, errors.New("upstream sent a stream error event"))
-				return
-			}
 			if !strings.HasPrefix(data, "[DONE]") {
 				info.SetFirstResponseTime()
 				info.ReceivedResponseCount++
@@ -304,17 +299,6 @@ func StreamScannerHandler(c *gin.Context, resp *http.Response, info *relaycommon
 	} else {
 		logger.LogError(c, fmt.Sprintf("stream ended: %s, received=%d", info.StreamStatus.Summary(), info.ReceivedResponseCount))
 	}
-}
-
-func isUpstreamStreamError(data string) bool {
-	var event struct {
-		Type  string          `json:"type"`
-		Error json.RawMessage `json:"error"`
-	}
-	if err := common.Unmarshal([]byte(data), &event); err != nil {
-		return false
-	}
-	return strings.EqualFold(event.Type, "error") || (len(event.Error) > 0 && string(event.Error) != "null")
 }
 
 func writeStreamTerminalError(c *gin.Context, info *relaycommon.RelayInfo) {

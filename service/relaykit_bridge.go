@@ -106,7 +106,11 @@ func RelayKitFinalizeStream(c *gin.Context, info *relaycommon.RelayInfo, state *
 // RelayKitFailResponsesStream emits protocol-native error events when a
 // Claude/OpenAI stream fails after output reached the client.
 func RelayKitFailResponsesStream(c *gin.Context, info *relaycommon.RelayInfo, state *relayconvert.ResponseStreamState, err error) ([]relayconvert.ResponseResult, bool) {
-	message := err.Error()
+	raw := err.Error()
+	if public := common.PublicErrorText(raw); public != raw {
+		return state.FailResponsesStream("server_error", public, "")
+	}
+	message := types.NewError(err, types.ErrorCodeBadResponse).MaskSensitiveError()
 	return state.FailResponsesStream("server_error", message, "")
 }
 
@@ -306,6 +310,16 @@ func HostUsageFromKitUsage(usage *kitdto.Usage) *dto.Usage {
 	return &out
 }
 
+// NormalizeResponsesUsage maps Responses input_tokens/output_tokens into the
+// billing prompt_tokens/completion_tokens fields on a host Usage DTO.
+func NormalizeResponsesUsage(usage *dto.Usage) *dto.Usage {
+	if usage == nil {
+		return nil
+	}
+	kitUsage := relayconvert.UsageFromResponsesUsage(KitUsageFromHostUsage(usage))
+	return HostUsageFromKitUsage(kitUsage)
+}
+
 // KitUsageFromHostUsage bridges a host Usage DTO to relaykit.
 func KitUsageFromHostUsage(usage *dto.Usage) *kitdto.Usage {
 	if usage == nil {
@@ -435,41 +449,13 @@ func FinalizeStreamOpenAI2Claude(info *relaycommon.RelayInfo, usage *dto.Usage) 
 	}
 	if usage != nil && ValidUsage(usage) {
 		kitUsage := KitUsageFromHostUsage(usage)
-		if state.Usage == nil {
-			state.Usage = kitUsage
-		} else {
-			state.Usage = kitdto.MergeUsageNonZero(state.Usage, kitUsage)
-		}
+		// Provider-reported counters in state.Usage win over the host fallback;
+		// the fallback only fills fields the stream did not report.
+		fallback := kitdto.MergeUsageNonZero(nil, kitUsage)
+		state.Usage = kitdto.MergeUsageNonZero(fallback, state.Usage)
 	}
 	// relaykit only starts a message when content or a finish reason arrives.
-	// For an empty completion, feed a synthetic terminal chunk so the client
-	// still receives message_start/message_delta/message_stop.
-	if !state.MessageStarted && state.Usage != nil {
-		synthetic := &kitdto.ChatCompletionsStreamResponse{
-			Id:    state.MessageID,
-			Model: state.MessageModel,
-			Usage: state.Usage,
-		}
-		finishReason := "stop"
-		synthetic.Choices = append(synthetic.Choices, kitdto.ChatCompletionsStreamResponseChoice{
-			FinishReason: &finishReason,
-		})
-		result, err := relayconvert.ConvertStreamResponse(nil, meta, kittypes.RelayFormatClaude, synthetic)
-		if err == nil {
-			if kitResponses, ok := result.Value.([]*kitdto.ClaudeResponse); ok {
-				hostResponses := make([]*dto.ClaudeResponse, 0, len(kitResponses))
-				for _, kitResponse := range kitResponses {
-					hostResponse, convErr := HostClaudeResponseFromKit(kitResponse)
-					if convErr != nil {
-						continue
-					}
-					fillClaudeReasoningTokensFromChatUsage(hostResponse, usage)
-					hostResponses = append(hostResponses, hostResponse)
-				}
-				return hostResponses
-			}
-		}
-	}
+	// An empty or role-only completion must not fabricate a message.
 	if state.Done || !state.MessageStarted {
 		return nil
 	}

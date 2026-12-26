@@ -5,6 +5,7 @@ import (
 	"strings"
 
 	"github.com/QuantumNous/new-api/common"
+	"github.com/QuantumNous/new-api/constant"
 	"github.com/QuantumNous/new-api/dto"
 	relaycommon "github.com/QuantumNous/new-api/relay/common"
 	"github.com/QuantumNous/new-api/relay/helper"
@@ -20,13 +21,15 @@ type claudeResponsesStream struct {
 	sentOutput bool
 }
 
-func (s *claudeResponsesStream) sendEvent(c *gin.Context, event relayconvert.ChatToResponsesStreamEvent) {
+func (s *claudeResponsesStream) sendEvent(c *gin.Context, event relayconvert.ChatToResponsesStreamEvent) *types.NewAPIError {
 	event.Payload.Type = event.Type
 	data, err := common.Marshal(event.Payload)
 	if err != nil {
-		return
+		return types.NewOpenAIError(err, types.ErrorCodeJsonMarshalFailed, http.StatusInternalServerError, types.ErrOptionWithSkipRetry())
 	}
-	helper.ResponseChunkData(c, dto.ResponsesStreamResponse{Type: event.Type}, string(data))
+	if err := helper.ResponseChunkData(c, dto.ResponsesStreamResponse{Type: event.Type}, string(data)); err != nil {
+		return types.NewOpenAIError(err, types.ErrorCodeBadResponse, http.StatusInternalServerError, types.ErrOptionWithSkipRetry())
+	}
 	s.started = true
 	// Text and reasoning items start as empty placeholders. Tool calls carry
 	// their identity on the item itself, before the first argument.
@@ -36,19 +39,25 @@ func (s *claudeResponsesStream) sendEvent(c *gin.Context, event relayconvert.Cha
 	if item := event.Payload.Item; event.Type == dto.ResponsesOutputTypeItemAdded && item != nil && item.Type != "message" && item.Type != "reasoning" {
 		s.sentOutput = true
 	}
+	return nil
 }
 
-func (s *claudeResponsesStream) sendResults(c *gin.Context, results []relayconvert.ResponseResult) {
+func (s *claudeResponsesStream) sendResults(c *gin.Context, results []relayconvert.ResponseResult) *types.NewAPIError {
 	for _, result := range results {
 		switch event := result.Value.(type) {
 		case relayconvert.ChatToResponsesStreamEvent:
-			s.sendEvent(c, event)
+			if err := s.sendEvent(c, event); err != nil {
+				return err
+			}
 		case *relayconvert.ChatToResponsesStreamEvent:
 			if event != nil {
-				s.sendEvent(c, *event)
+				if err := s.sendEvent(c, *event); err != nil {
+					return err
+				}
 			}
 		}
 	}
+	return nil
 }
 
 // accumulateClaudeResponsesHostEvent keeps the host's billing, audit and tool
@@ -79,6 +88,14 @@ func accumulateClaudeResponsesHostEvent(c *gin.Context, info *relaycommon.RelayI
 	return nil
 }
 
+func markClaudeResponsesStreamFailed(c *gin.Context, info *relaycommon.RelayInfo, err *types.NewAPIError) {
+	if info == nil || info.StreamStatus == nil || err == nil {
+		return
+	}
+	info.StreamStatus.MarkFailed(string(err.GetErrorCode()), string(err.GetErrorType()), err.StatusCode)
+	common.SetContextKey(c, constant.ContextKeyResponseStreamStatus, info.StreamStatus)
+}
+
 // ClaudeResponsesStreamHandler converts a Claude Messages SSE stream into the
 // OpenAI Responses protocol for clients such as Codex CLI.
 func ClaudeResponsesStreamHandler(c *gin.Context, resp *http.Response, info *relaycommon.RelayInfo) (*dto.Usage, *types.NewAPIError) {
@@ -101,11 +118,15 @@ func ClaudeResponsesStreamHandler(c *gin.Context, resp *http.Response, info *rel
 	}
 	hostedBridge := relayconvert.NewClaudeHostedStreamBridge()
 	stream := &claudeResponsesStream{}
-	var upstreamErr *types.NewAPIError
+	var upstreamErr, writeErr *types.NewAPIError
 
 	helper.StreamScannerHandler(c, resp, info, func(data string, sr *helper.StreamResult) {
 		if upstreamErr != nil {
 			sr.Stop(upstreamErr)
+			return
+		}
+		if writeErr != nil {
+			sr.Stop(writeErr)
 			return
 		}
 		claudeResponse, decodeErr := service.KitClaudeResponseFromJSON([]byte(data))
@@ -135,7 +156,11 @@ func ClaudeResponsesStreamHandler(c *gin.Context, resp *http.Response, info *rel
 				return
 			}
 			for _, event := range hostedEvents {
-				stream.sendEvent(c, event)
+				if sendErr := stream.sendEvent(c, event); sendErr != nil {
+					writeErr = sendErr
+					sr.Stop(writeErr)
+					return
+				}
 			}
 			return
 		}
@@ -150,21 +175,41 @@ func ClaudeResponsesStreamHandler(c *gin.Context, resp *http.Response, info *rel
 			sr.Stop(upstreamErr)
 			return
 		}
-		stream.sendResults(c, results)
+		if sendErr := stream.sendResults(c, results); sendErr != nil {
+			writeErr = sendErr
+			sr.Stop(writeErr)
+			return
+		}
 	})
+	if info.StreamStatus != nil {
+		info.StreamStatus.RequireTerminal()
+	}
 
-	// Fill missing usage from the delivered output and finalize audit text.
-	HandleStreamFinalResponse(c, info, claudeInfo)
+	usageCompleted := false
+	completeUsage := func() {
+		if usageCompleted {
+			return
+		}
+		completeClaudeStreamUsage(c, info, claudeInfo)
+		service.SetModelContentAuditResponseText(c, claudeInfo.ResponseText.String())
+		service.SetModelContentAuditReasoningText(c, claudeInfo.ReasoningText.String())
+		usageCompleted = true
+	}
 
-	if upstreamErr == nil {
+	if stream.sentOutput || (upstreamErr == nil && writeErr == nil) {
+		completeUsage()
+	}
+
+	if upstreamErr == nil && writeErr == nil {
 		kitUsage := service.KitUsageFromHostUsage(claudeInfo.Usage)
 		openAIUsage := relayconvert.UsageFromClaudeUsage(kitUsage)
 		state.SetUsage(openAIUsage)
 		results, finalizeErr := service.RelayKitFinalizeStream(c, info, state)
 		if finalizeErr != nil {
 			upstreamErr = types.NewOpenAIError(finalizeErr, types.ErrorCodeBadResponse, http.StatusInternalServerError)
-		} else {
-			stream.sendResults(c, results)
+			markClaudeResponsesStreamFailed(c, info, upstreamErr)
+		} else if sendErr := stream.sendResults(c, results); sendErr != nil {
+			writeErr = sendErr
 		}
 	}
 
@@ -175,13 +220,26 @@ func ClaudeResponsesStreamHandler(c *gin.Context, resp *http.Response, info *rel
 		types.ErrOptionWithSkipRetry()(upstreamErr)
 		results, handled := service.RelayKitFailResponsesStream(c, info, state, upstreamErr)
 		if handled {
-			stream.sendResults(c, results)
+			if sendErr := stream.sendResults(c, results); sendErr != nil {
+				writeErr = sendErr
+			} else {
+				markClaudeResponsesStreamFailed(c, info, upstreamErr)
+			}
 		}
 		// A zero usage object can still incur a fixed charge. Return the
 		// actual failure so the relay refunds the reservation.
 		if !stream.sentOutput {
 			return nil, upstreamErr
 		}
+	}
+	if writeErr != nil {
+		markClaudeResponsesStreamFailed(c, info, writeErr)
+		if !stream.sentOutput {
+			return nil, writeErr
+		}
+	}
+	if !usageCompleted {
+		completeUsage()
 	}
 	return claudeInfo.Usage, nil
 }

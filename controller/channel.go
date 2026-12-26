@@ -63,13 +63,6 @@ func parseStatusFilter(statusParam string) int {
 	}
 }
 
-func clearChannelInfo(channel *model.Channel) {
-	if channel.ChannelInfo.IsMultiKey {
-		channel.ChannelInfo.MultiKeyDisabledReason = nil
-		channel.ChannelInfo.MultiKeyDisabledTime = nil
-	}
-}
-
 func applyChannelStatusFilter(query *gorm.DB, statusFilter int) *gorm.DB {
 	if statusFilter == common.ChannelStatusEnabled {
 		return query.Where("status = ?", common.ChannelStatusEnabled)
@@ -158,10 +151,6 @@ func GetAllChannels(c *gin.Context) {
 		}
 	}
 
-	for _, datum := range channelData {
-		clearChannelInfo(datum)
-	}
-
 	countQuery := buildChannelListQuery(groupFilter, statusFilter, -1)
 	var results []struct {
 		Type  int64
@@ -177,7 +166,7 @@ func GetAllChannels(c *gin.Context) {
 		typeCounts[r.Type] = r.Count
 	}
 	common.ApiSuccess(c, gin.H{
-		"items":       channelData,
+		"items":       channelsForReader(c, channelData),
 		"total":       total,
 		"page":        pageInfo.GetPage(),
 		"page_size":   pageInfo.GetPageSize(),
@@ -364,15 +353,11 @@ func SearchChannels(c *gin.Context) {
 
 	pagedData := channelData[startIdx:endIdx]
 
-	for _, datum := range pagedData {
-		clearChannelInfo(datum)
-	}
-
 	c.JSON(http.StatusOK, gin.H{
 		"success": true,
 		"message": "",
 		"data": gin.H{
-			"items":       pagedData,
+			"items":       channelsForReader(c, pagedData),
 			"total":       total,
 			"type_counts": typeCounts,
 		},
@@ -391,13 +376,14 @@ func GetChannel(c *gin.Context) {
 		common.ApiError(c, err)
 		return
 	}
+	var data any
 	if channel != nil {
-		clearChannelInfo(channel)
+		data = channelForReader(channel, canManageChannelSensitiveConfig(c))
 	}
 	c.JSON(http.StatusOK, gin.H{
 		"success": true,
 		"message": "",
-		"data":    channel,
+		"data":    data,
 	})
 	return
 }
@@ -805,6 +791,13 @@ func EditTagChannels(c *gin.Context) {
 		})
 		return
 	}
+	if (channelTag.ParamOverride != nil || channelTag.HeaderOverride != nil) && !canManageChannelSensitiveConfig(c) {
+		c.JSON(http.StatusOK, gin.H{
+			"success": false,
+			"message": errChannelSensitiveUpdate.Error(),
+		})
+		return
+	}
 	if channelTag.ParamOverride != nil {
 		trimmed := strings.TrimSpace(*channelTag.ParamOverride)
 		if trimmed != "" && !json.Valid([]byte(trimmed)) {
@@ -904,6 +897,16 @@ func UpdateChannel(c *gin.Context) {
 	}
 
 	// Always copy the original ChannelInfo so that fields like IsMultiKey and MultiKeySize are retained.
+	sensitive := canManageChannelSensitiveConfig(c)
+	if !sensitive {
+		if err := validateNonRootChannelUpdate(&channel, originChannel); err != nil {
+			c.JSON(http.StatusOK, gin.H{
+				"success": false,
+				"message": err.Error(),
+			})
+			return
+		}
+	}
 	channel.ChannelInfo = originChannel.ChannelInfo
 
 	// If the request explicitly specifies a new MultiKeyMode, apply it on top of the original info.
@@ -991,6 +994,9 @@ func UpdateChannel(c *gin.Context) {
 			// 覆盖模式：直接使用新密钥（默认行为，不需要特殊处理）
 		}
 	}
+	if !sensitive {
+		restoreNonRootChannelSensitiveFields(&channel, originChannel)
+	}
 	err = channel.Update()
 	if err != nil {
 		common.ApiError(c, err)
@@ -998,8 +1004,7 @@ func UpdateChannel(c *gin.Context) {
 	}
 	model.InitChannelCache()
 	service.ResetProxyClientCache()
-	channel.Key = ""
-	clearChannelInfo(&channel.Channel)
+	channel.Channel = channelForReader(&channel.Channel, sensitive).Channel
 	TriggerProviderModelPricingSyncForMainModelChange() // 渠道变更可能影响主站可见模型集合，触发服务商模型定价自动同步
 	c.JSON(http.StatusOK, gin.H{
 		"success": true,
@@ -1373,11 +1378,8 @@ func ManageMultiKeys(c *gin.Context) {
 				}
 			}
 
-			// Create key preview (first 10 chars)
-			keyPreview := key
-			if len(key) > 10 {
-				keyPreview = key[:10] + "..."
-			}
+			// Status never returns a full key. Show only a short, valid prefix.
+			keyPreview := channelKeyPreview(key)
 
 			allKeyStatusList = append(allKeyStatusList, KeyStatus{
 				Index:        i,

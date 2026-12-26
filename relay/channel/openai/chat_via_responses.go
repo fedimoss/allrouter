@@ -7,7 +7,9 @@ import (
 	"time"
 
 	"github.com/QuantumNous/new-api/common"
+	"github.com/QuantumNous/new-api/constant"
 	"github.com/QuantumNous/new-api/dto"
+	"github.com/QuantumNous/new-api/logger"
 	relaycommon "github.com/QuantumNous/new-api/relay/common"
 	"github.com/QuantumNous/new-api/relay/helper"
 	kitdto "github.com/QuantumNous/new-api/relaykit/dto"
@@ -37,6 +39,12 @@ func OaiResponsesToChatHandler(c *gin.Context, info *relaycommon.RelayInfo, resp
 	}
 	if oaiError := responsesResp.GetOpenAIError(); oaiError != nil && oaiError.Type != "" {
 		return nil, types.WithOpenAIError(*oaiError, service.NormalizeUpstreamStatusCode(resp.StatusCode))
+	}
+	if len(responsesResp.Status) > 0 {
+		var responseStatus string
+		if err := common.Unmarshal(responsesResp.Status, &responseStatus); err == nil && responseStatus == "failed" {
+			return nil, types.NewOpenAIError(fmt.Errorf("responses response failed"), types.ErrorCodeBadResponse, http.StatusInternalServerError)
+		}
 	}
 
 	counter := &responsesToolCounter{}
@@ -85,25 +93,52 @@ func OaiResponsesToChatHandler(c *gin.Context, info *relaycommon.RelayInfo, resp
 	return usage, nil
 }
 
+func sanitizeResponsesErrorDetail(detail types.OpenAIError) types.OpenAIError {
+	if detail.Param != "" && common.MaskSensitiveInfo(detail.Param) != detail.Param {
+		detail.Param = ""
+	}
+	if detail.Type != "" && common.MaskSensitiveInfo(detail.Type) != detail.Type {
+		detail.Type = string(types.ErrorTypeUpstreamError)
+	}
+	if detail.Code != nil {
+		code := fmt.Sprint(detail.Code)
+		if common.PublicErrorText(code) != code || common.MaskSensitiveInfo(code) != code {
+			detail.Code = string(types.ErrorCodeBadResponseStatusCode)
+		}
+	}
+	return detail
+}
+
 func responsesStreamEventError(event *kitdto.ResponsesStreamResponse) *types.NewAPIError {
 	if event == nil {
 		return types.NewOpenAIError(fmt.Errorf("responses stream error"), types.ErrorCodeBadResponse, http.StatusInternalServerError)
-	}
-	if event.Response != nil {
-		if nested := event.Response.GetOpenAIError(); nested != nil && (nested.Type != "" || nested.Message != "") {
-			hostErr := types.OpenAIError{Type: nested.Type, Message: nested.Message, Param: nested.Param, Code: nested.Code}
-			return types.WithOpenAIError(hostErr, http.StatusInternalServerError, types.ErrOptionWithSkipRetry())
-		}
 	}
 	kind := event.FailureType()
 	if kind == "" {
 		kind = event.Type
 	}
-	message := event.Message
-	if message == "" {
-		message = fmt.Sprintf("responses stream error: %s", kind)
+	detail := types.OpenAIError{Code: event.Code, Message: event.Message, Param: event.Param}
+	if event.Response != nil {
+		if nested := event.Response.GetOpenAIError(); nested != nil && (nested.Type != "" || nested.Message != "") {
+			hostNested := types.OpenAIError{Type: nested.Type, Message: nested.Message, Param: nested.Param, Code: nested.Code}
+			// Keep the existing policy for recognized legacy failure payloads.
+			if nested.Type != "" && kind != "error" {
+				return types.WithOpenAIError(hostNested, http.StatusInternalServerError)
+			}
+			detail = hostNested
+		}
 	}
-	return types.NewOpenAIError(fmt.Errorf("%s", message), types.ErrorCodeBadResponse, http.StatusInternalServerError, types.ErrOptionWithSkipRetry())
+	failure := fmt.Errorf("responses stream error: %s", kind)
+	if detail.Code == nil || detail.Code == "" {
+		detail.Code = string(types.ErrorCodeBadResponse)
+	}
+	if detail.Message == "" {
+		detail.Message = failure.Error()
+	}
+	detail = sanitizeResponsesErrorDetail(detail)
+	// Provider diagnostics are for the client. Never use their arbitrary code
+	// or text as evidence for a fee, channel disable or retry exclusion.
+	return types.NewOpenAIError(failure, types.ErrorCodeBadResponse, http.StatusInternalServerError, types.ErrOptionWithClientDetail(detail))
 }
 
 func OaiResponsesToChatStreamHandler(c *gin.Context, info *relaycommon.RelayInfo, resp *http.Response) (*dto.Usage, *types.NewAPIError) {
@@ -130,6 +165,9 @@ func OaiResponsesToChatStreamHandler(c *gin.Context, info *relaycommon.RelayInfo
 
 	var streamErr *types.NewAPIError
 	sentUsage := false
+	sentClientOutput := false
+	upstreamFailed := false
+	var failedUsage *dto.Usage
 	counter := &responsesToolCounter{}
 	defer counter.images.Commit(info)
 
@@ -144,6 +182,7 @@ func OaiResponsesToChatStreamHandler(c *gin.Context, info *relaycommon.RelayInfo
 			streamErr = types.NewOpenAIError(err, types.ErrorCodeBadResponse, http.StatusInternalServerError)
 			return false
 		}
+		sentClientOutput = true
 		return true
 	}
 
@@ -164,6 +203,9 @@ func OaiResponsesToChatStreamHandler(c *gin.Context, info *relaycommon.RelayInfo
 			}
 			return sendChatChunk(hostChunk)
 		case *kitdto.ClaudeResponse:
+			if value == nil {
+				return true
+			}
 			hostResp, bridgeErr := service.HostClaudeResponseFromKit(value)
 			if bridgeErr != nil {
 				streamErr = types.NewOpenAIError(bridgeErr, types.ErrorCodeBadResponse, http.StatusInternalServerError)
@@ -174,6 +216,7 @@ func OaiResponsesToChatStreamHandler(c *gin.Context, info *relaycommon.RelayInfo
 					streamErr = types.NewOpenAIError(err, types.ErrorCodeBadResponse, http.StatusInternalServerError)
 					return false
 				}
+				sentClientOutput = true
 			}
 			return true
 		case kitdto.ClaudeResponse:
@@ -187,6 +230,7 @@ func OaiResponsesToChatStreamHandler(c *gin.Context, info *relaycommon.RelayInfo
 					streamErr = types.NewOpenAIError(err, types.ErrorCodeBadResponse, http.StatusInternalServerError)
 					return false
 				}
+				sentClientOutput = true
 			}
 			return true
 		case *kitdto.GeminiChatResponse:
@@ -197,12 +241,14 @@ func OaiResponsesToChatStreamHandler(c *gin.Context, info *relaycommon.RelayInfo
 				streamErr = types.NewOpenAIError(err, types.ErrorCodeBadResponse, http.StatusInternalServerError)
 				return false
 			}
+			sentClientOutput = true
 			return true
 		case kitdto.GeminiChatResponse:
 			if err := helper.ObjectData(c, &value); err != nil {
 				streamErr = types.NewOpenAIError(err, types.ErrorCodeBadResponse, http.StatusInternalServerError)
 				return false
 			}
+			sentClientOutput = true
 			return true
 		default:
 			streamErr = types.NewOpenAIError(fmt.Errorf("unsupported converted stream response type %T", result.Value), types.ErrorCodeBadResponse, http.StatusInternalServerError)
@@ -229,7 +275,14 @@ func OaiResponsesToChatStreamHandler(c *gin.Context, info *relaycommon.RelayInfo
 			return
 		}
 		if event.IsFailure() {
+			upstreamFailed = true
+			if event.Response != nil {
+				failedUsage = service.NormalizeResponsesUsage(service.HostUsageFromKitUsage(event.Response.Usage))
+			}
 			streamErr = responsesStreamEventError(event)
+			if info.StreamStatus != nil {
+				info.StreamStatus.MarkFailed(string(streamErr.GetErrorCode()), string(streamErr.GetErrorType()), streamErr.StatusCode)
+			}
 			sr.Stop(streamErr)
 			return
 		}
@@ -249,7 +302,40 @@ func OaiResponsesToChatStreamHandler(c *gin.Context, info *relaycommon.RelayInfo
 	})
 
 	if streamErr != nil {
-		return nil, streamErr
+		if !upstreamFailed || state.UsageText() == "" {
+			if sentClientOutput {
+				// A role-only event commits the stream but is not billable output.
+				// Keep the failure/refund path without retrying a started response.
+				streamErr = types.NewError(streamErr, types.ErrorCodeBadResponse, types.ErrOptionWithSkipRetry())
+			}
+			return nil, streamErr
+		}
+		// The upstream failed after output reached the client: bill the
+		// delivered output (upstream usage when reported, otherwise the
+		// estimate) and send the client the error in its own wire protocol.
+		usage := failedUsage
+		if usage == nil || usage.TotalTokens == 0 {
+			usage = service.HostUsageFromKitUsage(state.Usage())
+		}
+		if usage == nil || usage.TotalTokens == 0 {
+			usage = service.ResponseText2Usage(c, state.UsageText(), info.UpstreamModelName, info.GetEstimatePromptTokens())
+		} else if usage.CompletionTokens == 0 || usage.PromptTokens == 0 {
+			estimate := service.ResponseText2Usage(c, state.UsageText(), info.UpstreamModelName, info.GetEstimatePromptTokens())
+			if usage.CompletionTokens == 0 {
+				usage.CompletionTokens = estimate.CompletionTokens
+			}
+			if usage.PromptTokens == 0 {
+				usage.PromptTokens = estimate.PromptTokens
+			}
+			usage.TotalTokens = usage.PromptTokens + usage.CompletionTokens
+		}
+		logger.LogError(c, "responses stream failed after output was delivered, billing the delivered output: "+streamErr.Error())
+		if info.StreamStatus != nil {
+			common.SetContextKey(c, constant.ContextKeyResponseStreamStatus, info.StreamStatus)
+		}
+		clientErr := streamErr.ForClient()
+		helper.StreamErrorEvent(c, info.RelayFormat, clientErr)
+		return usage, nil
 	}
 
 	usage := service.HostUsageFromKitUsage(state.Usage())

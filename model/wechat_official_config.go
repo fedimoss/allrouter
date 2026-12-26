@@ -118,8 +118,47 @@ func migrateWechatOfficialConfigSchema() error {
 	if DB == nil {
 		return errors.New("database is not initialized")
 	}
-	if err := DB.AutoMigrate(&wechatOfficialConfigSchema{}, &wechatOfficialIdentitySchema{}, &wechatLoginSessionSchema{}); err != nil {
-		return fmt.Errorf("migrate wechat official config schema: %w", err)
+	// GORM v1.31 AutoMigrate checks column-level UNIQUE constraints and tries
+	// to drop them under the naming strategy's `uni_*` name when the model
+	// declares `uniqueIndex`. Existing PostgreSQL deployments may have a
+	// legacy unique constraint under a different name, which makes startup
+	// fail with "constraint does not exist". Only create missing tables,
+	// columns and indexes here; never drop existing constraints automatically.
+	models := []interface{}{&wechatOfficialConfigSchema{}, &wechatOfficialIdentitySchema{}, &wechatLoginSessionSchema{}}
+	for _, model := range models {
+		if err := migrateWechatOfficialModel(DB, model); err != nil {
+			return fmt.Errorf("migrate wechat official config schema: %w", err)
+		}
+	}
+	return nil
+}
+
+func migrateWechatOfficialModel(db *gorm.DB, model interface{}) error {
+	migrator := db.Migrator()
+	if !migrator.HasTable(model) {
+		return migrator.CreateTable(model)
+	}
+	stmt := &gorm.Statement{DB: db}
+	if err := stmt.Parse(model); err != nil {
+		return err
+	}
+	for _, dbName := range stmt.Schema.DBNames {
+		field := stmt.Schema.FieldsByDBName[dbName]
+		if field == nil || field.IgnoreMigration {
+			continue
+		}
+		if !migrator.HasColumn(model, dbName) {
+			if err := migrator.AddColumn(model, dbName); err != nil {
+				return err
+			}
+		}
+	}
+	for _, idx := range stmt.Schema.ParseIndexes() {
+		if !migrator.HasIndex(model, idx.Name) {
+			if err := migrator.CreateIndex(model, idx.Name); err != nil {
+				return err
+			}
+		}
 	}
 	return nil
 }
