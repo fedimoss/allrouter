@@ -2,6 +2,7 @@ package relay
 
 import (
 	"bytes"
+	"encoding/json"
 	"fmt"
 	"io"
 	"net/http"
@@ -93,7 +94,11 @@ func ResponsesHelper(c *gin.Context, info *relaycommon.RelayInfo) (newAPIError *
 	}
 	adaptor.Init(info)
 	var requestBody io.Reader
-	if model_setting.GetGlobalSettings().PassThroughRequestEnabled || info.ChannelSetting.PassThroughBodyEnabled {
+	// Claude (Anthropic) channels must never take the pass-through path: a raw
+	// /v1/responses body is not valid for the Claude Messages endpoint, so the
+	// request always has to go through the conversion branch below.
+	if info.ApiType != appconstant.APITypeAnthropic &&
+		(model_setting.GetGlobalSettings().PassThroughRequestEnabled || info.ChannelSetting.PassThroughBodyEnabled) {
 		logger.LogDebug(c, "responses route using original body pass-through: channel_id=%d channel_type=%d api_type=%d base_url=%q", info.ChannelId, info.ChannelType, info.ApiType, info.ChannelBaseUrl)
 		storage, err := common.GetBodyStorage(c)
 		if err != nil {
@@ -238,10 +243,23 @@ func responsesViaChatCompletions(c *gin.Context, info *relaycommon.RelayInfo) *t
 		logger.LogDebug(c, "responses compaction trigger: trigger_index=%d additional_tools=%d model=%q", triggerIndex, additionalToolsCount, responsesReq.Model)
 	}
 
-	// 将 Responses 请求转换为 Chat Completions 兼容请求，同时取出请求阶段构造的工具上下文。
-	// 该上下文记录了 function/custom/tool_search/namespace 工具与 chat function 名的映射，
-	// 响应阶段（relay/channel/openai）据此把上游返回的 chat function_call 恢复成原始 Codex 工具类型。
-	chatReq, toolCtx, err := service.ResponsesRequestToChatCompletionsCompatRequestWithContext(responsesReq)
+	// 将 Responses 请求转换为 Chat Completions 请求。
+	// 标准请求走 relaykit 转换；包含 Codex 扩展工具、压缩、媒体工具输出、
+	// previous_response_id 等兼容语义的请求保留宿主兼容转换，避免丢失已有能力。
+	var chatReq *dto.GeneralOpenAIRequest
+	var toolCtx *relaycommon.ResponsesChatToolContext
+	var err error
+	useRelayKit := info.ResponsesCompaction == nil && !responsesChatRequestNeedsLegacyCompat(responsesReq)
+	if useRelayKit {
+		chatReq, err = service.OpenAIResponsesRequestToOpenAIChat(c, info, responsesReq)
+		if err == nil {
+			service.NormalizeResponsesChatToolOutputMessages(chatReq.Messages)
+		}
+	}
+	if !useRelayKit || err != nil {
+		useRelayKit = false
+		chatReq, toolCtx, err = service.ResponsesRequestToChatCompletionsCompatRequestWithContext(responsesReq)
+	}
 	if err != nil {
 		return types.NewErrorWithStatusCode(
 			fmt.Errorf("failed to convert responses request to chat request: %w", err),
@@ -250,8 +268,11 @@ func responsesViaChatCompletions(c *gin.Context, info *relaycommon.RelayInfo) *t
 			types.ErrOptionWithSkipRetry(),
 		)
 	}
-	// 把工具上下文挂到 RelayInfo，供响应阶段读取（仅 Responses→Chat 渠道路径使用）。
-	info.ResponsesChatToolCtx = toolCtx
+	// 把工具上下文挂到 RelayInfo，供响应阶段读取（仅 Responses→Chat 兼容路径使用）。
+	if !useRelayKit && toolCtx != nil {
+		info.ResponsesChatToolCtx = toolCtx
+		service.SyncResponsesToolStateFromChatToolContext(info)
+	}
 
 	// 压缩请求的 chat 上游必须产出纯文本摘要：剥离全部工具相关字段与输出格式控制，
 	// 防止模型返回 tool_call 或 schema 约束的 JSON 摘要（对齐 vekil normalizeCompactionRequestFields）。
@@ -289,5 +310,89 @@ func responsesViaChatCompletions(c *gin.Context, info *relaycommon.RelayInfo) *t
 	logger.LogDebug(c, "responses route converted to chat completions: channel_id=%d original_path=%q new_path=%q", info.ChannelId, savedRequestURLPath, info.RequestURLPath)
 
 	// 委托给 TextHelper 以 Chat Completions 模式处理请求
+	info.PreserveRelayKitMetaOnNextInit()
 	return TextHelper(c, info)
+}
+
+// responsesChatRequestNeedsLegacyCompat reports whether a Responses→Chat
+// request uses Codex-specific features that only the host compatibility
+// converter models (stateful continuation, non-function tools, media inside
+// tool output, compaction items). Plain chat-shaped requests use relaykit.
+func responsesChatRequestNeedsLegacyCompat(req *dto.OpenAIResponsesRequest) bool {
+	if req == nil {
+		return false
+	}
+	if strings.TrimSpace(req.PreviousResponseID) != "" {
+		return true
+	}
+	if len(req.Conversation) > 0 || len(req.Prompt) > 0 || len(req.ContextManagement) > 0 {
+		return true
+	}
+	if len(req.Tools) > 0 {
+		var tools []struct {
+			Type string `json:"type"`
+		}
+		if err := common.Unmarshal(req.Tools, &tools); err != nil {
+			return true
+		}
+		for _, tool := range tools {
+			toolType := strings.TrimSpace(tool.Type)
+			if toolType == "" || toolType == "function" {
+				continue
+			}
+			return true
+		}
+	}
+	if len(req.Input) == 0 {
+		return false
+	}
+	raw := strings.TrimSpace(string(req.Input))
+	if raw == "" || raw[0] != '[' {
+		return false
+	}
+	var items []struct {
+		Type    string          `json:"type"`
+		Content json.RawMessage `json:"content"`
+		Output  json.RawMessage `json:"output"`
+	}
+	if err := common.Unmarshal(req.Input, &items); err != nil {
+		return true
+	}
+	for _, item := range items {
+		switch item.Type {
+		case "", "message":
+			if len(item.Content) == 0 {
+				continue
+			}
+			content := strings.TrimSpace(string(item.Content))
+			if len(content) == 0 || content[0] != '[' {
+				continue
+			}
+			var parts []struct {
+				Type string `json:"type"`
+			}
+			if err := common.Unmarshal(item.Content, &parts); err != nil {
+				return true
+			}
+			for _, part := range parts {
+				switch part.Type {
+				case "", "input_text", "output_text", "text", "input_image":
+				default:
+					return true
+				}
+			}
+		case "function_call", "function_call_output", "reasoning":
+			// A tool output that carries non-text media (data URLs or media
+			// part arrays) needs the host media extraction pass.
+			if item.Type == "function_call_output" {
+				output := strings.TrimSpace(string(item.Output))
+				if len(output) > 0 && output[0] == '[' {
+					return true
+				}
+			}
+		default:
+			return true
+		}
+	}
+	return false
 }

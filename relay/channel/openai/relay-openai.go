@@ -117,6 +117,9 @@ func OaiStreamHandler(c *gin.Context, info *relaycommon.RelayInfo, resp *http.Re
 		if info.ResponsesCompaction != nil && info.ResponsesCompaction.Triggered {
 			return OaiChatToResponsesCompactionStreamHandler(c, info, resp)
 		}
+		if responsesChatToolContextHasToolSearch(info) {
+			return oaiChatToResponsesStreamHandlerLegacy(c, info, resp)
+		}
 		return OaiChatToResponsesStreamHandler(c, info, resp)
 	}
 
@@ -272,6 +275,9 @@ func OpenaiHandler(c *gin.Context, info *relaycommon.RelayInfo, resp *http.Respo
 		// 普通请求不受影响。
 		if info.ResponsesCompaction != nil && info.ResponsesCompaction.Triggered {
 			return OaiChatToResponsesCompactionHandler(c, info, &simpleResponse)
+		}
+		if responsesChatToolContextHasToolSearch(info) {
+			return oaiChatToResponsesHandlerLegacy(c, info, &simpleResponse)
 		}
 		return OaiChatToResponsesHandler(c, info, &simpleResponse)
 	}

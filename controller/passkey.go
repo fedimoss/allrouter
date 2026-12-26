@@ -58,7 +58,8 @@ func PasskeyRegisterBegin(c *gin.Context) {
 	waUser := passkeysvc.NewWebAuthnUser(user, credential)
 	var options []webauthnlib.RegistrationOption
 	if credential != nil {
-		descriptor := credential.ToWebAuthnCredential().Descriptor()
+		waCredential := credential.ToWebAuthnCredential()
+		descriptor := waCredential.Descriptor()
 		options = append(options, webauthnlib.WithExclusions([]protocol.CredentialDescriptor{descriptor}))
 	}
 

@@ -15,6 +15,9 @@ import (
 	relaycommon "github.com/QuantumNous/new-api/relay/common"
 	"github.com/QuantumNous/new-api/relay/helper"
 	"github.com/QuantumNous/new-api/relay/reasonmap"
+	kitdto "github.com/QuantumNous/new-api/relaykit/dto"
+	"github.com/QuantumNous/new-api/relaykit/relayconvert"
+	kittypes "github.com/QuantumNous/new-api/relaykit/types"
 	"github.com/QuantumNous/new-api/service"
 	"github.com/QuantumNous/new-api/setting/model_setting"
 	"github.com/QuantumNous/new-api/setting/reasoning"
@@ -468,150 +471,41 @@ func RequestOpenAI2ClaudeMessage(c *gin.Context, textRequest dto.GeneralOpenAIRe
 }
 
 func StreamResponseClaude2OpenAI(claudeResponse *dto.ClaudeResponse) *dto.ChatCompletionsStreamResponse {
-	var response dto.ChatCompletionsStreamResponse
-	response.Object = "chat.completion.chunk"
-	response.Model = claudeResponse.Model
-	response.Choices = make([]dto.ChatCompletionsStreamResponseChoice, 0)
-	tools := make([]dto.ToolCallResponse, 0)
-	fcIdx := 0
-	if claudeResponse.Index != nil {
-		fcIdx = *claudeResponse.Index - 1
-		if fcIdx < 0 {
-			fcIdx = 0
-		}
-	}
-	var choice dto.ChatCompletionsStreamResponseChoice
-	if claudeResponse.Type == "message_start" {
-		if claudeResponse.Message != nil {
-			response.Id = claudeResponse.Message.Id
-			response.Model = claudeResponse.Message.Model
-		}
-		//claudeUsage = &claudeResponse.Message.Usage
-		choice.Delta.SetContentString("")
-		choice.Delta.Role = "assistant"
-	} else if claudeResponse.Type == "content_block_start" {
-		if claudeResponse.ContentBlock != nil {
-			// 如果是文本块，尽可能发送首段文本（若存在）
-			if claudeResponse.ContentBlock.Type == "text" && claudeResponse.ContentBlock.Text != nil {
-				choice.Delta.SetContentString(*claudeResponse.ContentBlock.Text)
-			}
-			if claudeResponse.ContentBlock.Type == "tool_use" {
-				tools = append(tools, dto.ToolCallResponse{
-					Index: common.GetPointer(fcIdx),
-					ID:    claudeResponse.ContentBlock.Id,
-					Type:  "function",
-					Function: dto.FunctionResponse{
-						Name:      claudeResponse.ContentBlock.Name,
-						Arguments: "",
-					},
-				})
-			}
-		} else {
-			return nil
-		}
-	} else if claudeResponse.Type == "content_block_delta" {
-		if claudeResponse.Delta != nil {
-			choice.Delta.Content = claudeResponse.Delta.Text
-			switch claudeResponse.Delta.Type {
-			case "input_json_delta":
-				tools = append(tools, dto.ToolCallResponse{
-					Type:  "function",
-					Index: common.GetPointer(fcIdx),
-					Function: dto.FunctionResponse{
-						Arguments: *claudeResponse.Delta.PartialJson,
-					},
-				})
-			case "signature_delta":
-				// 加密的不处理
-				signatureContent := "\n"
-				choice.Delta.ReasoningContent = &signatureContent
-			case "thinking_delta":
-				choice.Delta.ReasoningContent = claudeResponse.Delta.Thinking
-			}
-		}
-	} else if claudeResponse.Type == "message_delta" {
-		if claudeResponse.Delta != nil && claudeResponse.Delta.StopReason != nil {
-			finishReason := stopReasonClaude2OpenAI(*claudeResponse.Delta.StopReason)
-			if finishReason != "null" {
-				choice.FinishReason = &finishReason
-			}
-		}
-		//claudeUsage = &claudeResponse.Usage
-	} else if claudeResponse.Type == "message_stop" {
-		return nil
-	} else {
+	if claudeResponse == nil {
 		return nil
 	}
-	if len(tools) > 0 {
-		choice.Delta.Content = nil // compatible with other OpenAI derivative applications, like LobeOpenAICompatibleFactory ...
-		choice.Delta.ToolCalls = tools
+	kitResponse, err := service.KitClaudeResponseFromHost(claudeResponse)
+	if err != nil {
+		return nil
 	}
-	response.Choices = append(response.Choices, choice)
-
-	return &response
+	kitChunk := relayconvert.StreamResponseClaude2OpenAI(kitResponse)
+	if kitChunk == nil {
+		return nil
+	}
+	hostChunk, err := service.HostChatCompletionsStreamResponseFromKit(kitChunk)
+	if err != nil {
+		return nil
+	}
+	return hostChunk
 }
 
 func ResponseClaude2OpenAI(claudeResponse *dto.ClaudeResponse) *dto.OpenAITextResponse {
-	choices := make([]dto.OpenAITextResponseChoice, 0)
-	fullTextResponse := dto.OpenAITextResponse{
-		Id:      fmt.Sprintf("chatcmpl-%s", common.GetUUID()),
-		Object:  "chat.completion",
-		Created: common.GetTimestamp(),
+	if claudeResponse == nil {
+		return nil
 	}
-	var responseText string
-	var responseThinking string
-	if len(claudeResponse.Content) > 0 {
-		responseText = claudeResponse.Content[0].GetText()
-		if claudeResponse.Content[0].Thinking != nil {
-			responseThinking = *claudeResponse.Content[0].Thinking
-		}
+	kitResponse, err := service.KitClaudeResponseFromHost(claudeResponse)
+	if err != nil {
+		return nil
 	}
-	tools := make([]dto.ToolCallResponse, 0)
-	thinkingContent := ""
-
-	fullTextResponse.Id = claudeResponse.Id
-	for _, message := range claudeResponse.Content {
-		switch message.Type {
-		case "tool_use":
-			args, _ := common.Marshal(message.Input)
-			tools = append(tools, dto.ToolCallResponse{
-				ID:   message.Id,
-				Type: "function", // compatible with other OpenAI derivative applications
-				Function: dto.FunctionResponse{
-					Name:      message.Name,
-					Arguments: string(args),
-				},
-			})
-		case "thinking":
-			// 加密的不管， 只输出明文的推理过程
-			if message.Thinking != nil {
-				thinkingContent = *message.Thinking
-			}
-		case "text":
-			responseText = message.GetText()
-		}
+	kitOpenAI := relayconvert.ResponseClaude2OpenAI(kitResponse)
+	if kitOpenAI == nil {
+		return nil
 	}
-	choice := dto.OpenAITextResponseChoice{
-		Index: 0,
-		Message: dto.Message{
-			Role: "assistant",
-		},
-		FinishReason: stopReasonClaude2OpenAI(claudeResponse.StopReason),
+	hostResponse, err := service.HostOpenAITextResponseFromKit(kitOpenAI)
+	if err != nil {
+		return nil
 	}
-	choice.SetStringContent(responseText)
-	if len(responseThinking) > 0 {
-		choice.Message.ReasoningContent = &responseThinking
-	}
-	if len(tools) > 0 {
-		choice.Message.SetToolCalls(tools)
-	}
-	if thinkingContent != "" {
-		choice.Message.ReasoningContent = &thinkingContent
-	}
-	fullTextResponse.Model = claudeResponse.Model
-	choices = append(choices, choice)
-	fullTextResponse.Choices = choices
-	return &fullTextResponse
+	return hostResponse
 }
 
 type ClaudeResponseInfo struct {
@@ -858,15 +752,109 @@ func HandleStreamResponseData(c *gin.Context, info *relaycommon.RelayInfo, claud
 		}
 		helper.ClaudeChunkData(c, claudeResponse, data)
 	} else if info.RelayFormat == types.RelayFormatOpenAI {
-		response := StreamResponseClaude2OpenAI(&claudeResponse)
-
-		if !FormatClaudeResponseInfo(&claudeResponse, response, claudeInfo) {
+		state, stateErr := claudeToChatStreamState(info)
+		if stateErr != nil {
+			return types.NewError(stateErr, types.ErrorCodeBadResponseBody)
+		}
+		kitClaudeResponse, convErr := service.KitClaudeResponseFromHost(&claudeResponse)
+		if convErr != nil {
+			return types.NewError(convErr, types.ErrorCodeBadResponseBody)
+		}
+		results, convertErr := service.RelayKitConvertStreamChunk(c, info, state, kitClaudeResponse)
+		if convertErr != nil {
+			return types.NewError(convertErr, types.ErrorCodeBadResponseBody)
+		}
+		var response *dto.ChatCompletionsStreamResponse
+		for _, result := range results {
+			switch value := result.Value.(type) {
+			case *kitdto.ChatCompletionsStreamResponse:
+				hostChunk, bridgeErr := service.HostChatCompletionsStreamResponseFromKit(value)
+				if bridgeErr != nil {
+					return types.NewError(bridgeErr, types.ErrorCodeBadResponseBody)
+				}
+				if hostChunk != nil {
+					response = hostChunk
+				}
+			case kitdto.ChatCompletionsStreamResponse:
+				hostChunk, bridgeErr := service.HostChatCompletionsStreamResponseFromKit(&value)
+				if bridgeErr != nil {
+					return types.NewError(bridgeErr, types.ErrorCodeBadResponseBody)
+				}
+				if hostChunk != nil {
+					response = hostChunk
+				}
+			}
+		}
+		formatted := FormatClaudeResponseInfo(&claudeResponse, response, claudeInfo)
+		if response == nil {
+			if !formatted {
+				return nil
+			}
 			return nil
 		}
-
+		if !formatted {
+			response.Id, response.Created, response.Model = claudeInfo.ResponseId, claudeInfo.Created, claudeInfo.Model
+		}
+		if response.Object == "" {
+			response.Object = "chat.completion.chunk"
+		}
 		err = helper.ObjectData(c, response)
 		if err != nil {
 			logger.LogError(c, "send_stream_response_failed: "+err.Error())
+		}
+	} else if info.RelayFormat == types.RelayFormatGemini {
+		state, stateErr := claudeToGeminiStreamState(info)
+		if stateErr != nil {
+			return types.NewError(stateErr, types.ErrorCodeBadResponseBody)
+		}
+		kitClaudeResponse, convErr := service.KitClaudeResponseFromHost(&claudeResponse)
+		if convErr != nil {
+			return types.NewError(convErr, types.ErrorCodeBadResponseBody)
+		}
+		results, convertErr := service.RelayKitConvertStreamChunk(c, info, state, kitClaudeResponse)
+		if convertErr != nil {
+			return types.NewError(convertErr, types.ErrorCodeBadResponseBody)
+		}
+		FormatClaudeResponseInfo(&claudeResponse, nil, claudeInfo)
+		return sendClaudeGeminiStreamResults(c, results)
+	}
+	return nil
+}
+
+func claudeToChatStreamState(info *relaycommon.RelayInfo) (*relayconvert.ResponseStreamState, error) {
+	return service.RelayKitStreamState(info, "claude_to_chat", kittypes.RelayFormatClaude, kittypes.RelayFormatOpenAI, relayconvert.ResponseStreamOptions{})
+}
+
+func claudeToGeminiStreamState(info *relaycommon.RelayInfo) (*relayconvert.ResponseStreamState, error) {
+	options := relayconvert.ResponseStreamOptions{}
+	if info != nil {
+		options.Model = info.UpstreamModelName
+	}
+	return service.RelayKitStreamState(info, "claude_to_gemini", kittypes.RelayFormatClaude, kittypes.RelayFormatGemini, options)
+}
+
+func sendClaudeGeminiStreamResults(c *gin.Context, results []relayconvert.ResponseResult) *types.NewAPIError {
+	for _, result := range results {
+		switch value := result.Value.(type) {
+		case *kitdto.GeminiChatResponse:
+			if value == nil {
+				continue
+			}
+			data, err := common.Marshal(value)
+			if err != nil {
+				return types.NewError(err, types.ErrorCodeBadResponseBody)
+			}
+			if err := helper.StringData(c, string(data)); err != nil {
+				return types.NewError(err, types.ErrorCodeBadResponse, types.ErrOptionWithSkipRetry())
+			}
+		case kitdto.GeminiChatResponse:
+			data, err := common.Marshal(&value)
+			if err != nil {
+				return types.NewError(err, types.ErrorCodeBadResponseBody)
+			}
+			if err := helper.StringData(c, string(data)); err != nil {
+				return types.NewError(err, types.ErrorCodeBadResponse, types.ErrOptionWithSkipRetry())
+			}
 		}
 	}
 	return nil
@@ -908,6 +896,18 @@ func HandleStreamFinalResponse(c *gin.Context, info *relaycommon.RelayInfo, clau
 			}
 		}
 		helper.Done(c)
+	} else if info.RelayFormat == types.RelayFormatGemini {
+		if state, stateErr := claudeToGeminiStreamState(info); stateErr == nil {
+			openAIUsage := buildOpenAIStyleUsageFromClaudeUsage(claudeInfo.Usage)
+			state.SetUsage(service.KitUsageFromHostUsage(&openAIUsage))
+			if results, finalizeErr := service.RelayKitFinalizeStream(c, info, state); finalizeErr == nil {
+				if sendErr := sendClaudeGeminiStreamResults(c, results); sendErr != nil {
+					common.SysLog("send final gemini stream response failed: " + sendErr.Error())
+				}
+			} else {
+				common.SysLog("finalize gemini stream response failed: " + finalizeErr.Error())
+			}
+		}
 	}
 	service.SetModelContentAuditResponseText(c, claudeInfo.ResponseText.String())
 	service.SetModelContentAuditReasoningText(c, claudeInfo.ReasoningText.String())
@@ -967,7 +967,10 @@ func HandleClaudeResponseData(c *gin.Context, info *relaycommon.RelayInfo, claud
 	var responseData []byte
 	switch info.RelayFormat {
 	case types.RelayFormatOpenAI:
-		openaiResponse := ResponseClaude2OpenAI(&claudeResponse)
+		openaiResponse, _, convertErr := service.ResponseClaudeToOpenAI(c, info, &claudeResponse)
+		if convertErr != nil {
+			return types.NewError(convertErr, types.ErrorCodeBadResponseBody)
+		}
 		openaiResponse.Usage = buildOpenAIStyleUsageFromClaudeUsage(claudeInfo.Usage)
 		responseData, err = common.Marshal(openaiResponse)
 		if err != nil {
@@ -975,6 +978,27 @@ func HandleClaudeResponseData(c *gin.Context, info *relaycommon.RelayInfo, claud
 		}
 	case types.RelayFormatClaude:
 		responseData = data
+	case types.RelayFormatOpenAIResponses:
+		responsesResponse, _, convertErr := service.ResponseClaudeToResponses(c, info, &claudeResponse)
+		if convertErr != nil {
+			return types.NewError(convertErr, types.ErrorCodeBadResponseBody)
+		}
+		if responseID := helper.GetResponseID(c); responseID != "" {
+			responsesResponse.ID = responseID
+		}
+		responseData, err = common.Marshal(responsesResponse)
+		if err != nil {
+			return types.NewError(err, types.ErrorCodeBadResponseBody)
+		}
+	case types.RelayFormatGemini:
+		geminiResponse, _, convertErr := service.ResponseClaudeToGemini(c, info, &claudeResponse)
+		if convertErr != nil {
+			return types.NewError(convertErr, types.ErrorCodeBadResponseBody)
+		}
+		responseData, err = common.Marshal(geminiResponse)
+		if err != nil {
+			return types.NewError(err, types.ErrorCodeBadResponseBody)
+		}
 	}
 
 	for _, block := range claudeResponse.Content {

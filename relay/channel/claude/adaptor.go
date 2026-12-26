@@ -12,6 +12,7 @@ import (
 	"github.com/QuantumNous/new-api/dto"
 	"github.com/QuantumNous/new-api/relay/channel"
 	relaycommon "github.com/QuantumNous/new-api/relay/common"
+	"github.com/QuantumNous/new-api/service"
 	"github.com/QuantumNous/new-api/setting/model_setting"
 	"github.com/QuantumNous/new-api/types"
 
@@ -21,9 +22,36 @@ import (
 type Adaptor struct {
 }
 
-func (a *Adaptor) ConvertGeminiRequest(*gin.Context, *relaycommon.RelayInfo, *dto.GeminiChatRequest) (any, error) {
-	//TODO implement me
-	return nil, errors.New("not implemented")
+func (a *Adaptor) ConvertGeminiRequest(c *gin.Context, info *relaycommon.RelayInfo, request *dto.GeminiChatRequest) (any, error) {
+	claudeRequest, err := service.GeminiRequestToClaudeMessages(c, info, request)
+	if err != nil {
+		return nil, err
+	}
+	if info != nil && info.ChannelType == constant.ChannelTypeAnthropic {
+		ensureDefaultPromptCacheControl(claudeRequest)
+	}
+	if info != nil && info.UpstreamModelName == "" {
+		info.UpstreamModelName = claudeRequest.Model
+	}
+	return claudeRequest, nil
+}
+
+func (a *Adaptor) ConvertOpenAIRequest(c *gin.Context, info *relaycommon.RelayInfo, request *dto.GeneralOpenAIRequest) (any, error) {
+	if request == nil {
+		return nil, errors.New("request is nil")
+	}
+	claudeRequest, err := service.OpenAIChatRequestToClaudeMessages(c, info, request)
+	if err != nil {
+		return nil, err
+	}
+	// 只对 Anthropic 渠道补默认缓存断点；AWS/Vertex 的 Claude 模式直接调用转换函数，不受影响。
+	if info != nil && info.ChannelType == constant.ChannelTypeAnthropic {
+		ensureDefaultPromptCacheControl(claudeRequest)
+	}
+	if info != nil && info.UpstreamModelName == "" {
+		info.UpstreamModelName = claudeRequest.Model
+	}
+	return claudeRequest, nil
 }
 
 func (a *Adaptor) ConvertClaudeRequest(c *gin.Context, info *relaycommon.RelayInfo, request *dto.ClaudeRequest) (any, error) {
@@ -100,21 +128,6 @@ func (a *Adaptor) SetupRequestHeader(c *gin.Context, req *http.Header, info *rel
 	return nil
 }
 
-func (a *Adaptor) ConvertOpenAIRequest(c *gin.Context, info *relaycommon.RelayInfo, request *dto.GeneralOpenAIRequest) (any, error) {
-	if request == nil {
-		return nil, errors.New("request is nil")
-	}
-	claudeRequest, err := RequestOpenAI2ClaudeMessage(c, *request)
-	if err != nil {
-		return nil, err
-	}
-	// 只对 Anthropic 渠道补默认缓存断点；AWS/Vertex 的 Claude 模式直接调用转换函数，不受影响。
-	if info != nil && info.ChannelType == constant.ChannelTypeAnthropic {
-		ensureDefaultPromptCacheControl(claudeRequest)
-	}
-	return claudeRequest, nil
-}
-
 func (a *Adaptor) ConvertRerankRequest(c *gin.Context, relayMode int, request dto.RerankRequest) (any, error) {
 	return nil, nil
 }
@@ -125,8 +138,18 @@ func (a *Adaptor) ConvertEmbeddingRequest(c *gin.Context, info *relaycommon.Rela
 }
 
 func (a *Adaptor) ConvertOpenAIResponsesRequest(c *gin.Context, info *relaycommon.RelayInfo, request dto.OpenAIResponsesRequest) (any, error) {
-	// TODO implement me
-	return nil, errors.New("not implemented")
+	claudeRequest, err := service.ResponsesRequestToClaudeMessages(c, info, &request)
+	if err != nil {
+		return nil, err
+	}
+	// 只对 Anthropic 渠道补默认缓存断点；其他渠道会复用这个 adaptor，不能误伤。
+	if info != nil && info.ChannelType == constant.ChannelTypeAnthropic {
+		ensureDefaultPromptCacheControl(claudeRequest)
+	}
+	if info != nil && info.UpstreamModelName == "" {
+		info.UpstreamModelName = claudeRequest.Model
+	}
+	return claudeRequest, nil
 }
 
 func (a *Adaptor) DoRequest(c *gin.Context, info *relaycommon.RelayInfo, requestBody io.Reader) (any, error) {
@@ -135,6 +158,9 @@ func (a *Adaptor) DoRequest(c *gin.Context, info *relaycommon.RelayInfo, request
 
 func (a *Adaptor) DoResponse(c *gin.Context, resp *http.Response, info *relaycommon.RelayInfo) (usage any, err *types.NewAPIError) {
 	info.FinalRequestRelayFormat = types.RelayFormatClaude
+	if info.RelayFormat == types.RelayFormatOpenAIResponses && info.IsStream {
+		return ClaudeResponsesStreamHandler(c, resp, info)
+	}
 	if info.IsStream {
 		return ClaudeStreamHandler(c, resp, info)
 	} else {

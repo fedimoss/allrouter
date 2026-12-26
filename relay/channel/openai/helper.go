@@ -1,6 +1,7 @@
 package openai
 
 import (
+	"fmt"
 	"strings"
 
 	"github.com/QuantumNous/new-api/common"
@@ -9,6 +10,9 @@ import (
 	relaycommon "github.com/QuantumNous/new-api/relay/common"
 	relayconstant "github.com/QuantumNous/new-api/relay/constant"
 	"github.com/QuantumNous/new-api/relay/helper"
+	kitdto "github.com/QuantumNous/new-api/relaykit/dto"
+	"github.com/QuantumNous/new-api/relaykit/relayconvert"
+	kittypes "github.com/QuantumNous/new-api/relaykit/types"
 	"github.com/QuantumNous/new-api/service"
 	"github.com/QuantumNous/new-api/types"
 
@@ -68,22 +72,50 @@ func handleGeminiFormat(c *gin.Context, data string, info *relaycommon.RelayInfo
 		return err
 	}
 
-	geminiResponse := service.StreamResponseOpenAI2Gemini(&streamResponse, info)
-
-	// 如果返回 nil，表示没有实际内容，跳过发送
-	if geminiResponse == nil {
-		return nil
-	}
-
-	geminiResponseStr, err := common.Marshal(geminiResponse)
+	state, err := chatToGeminiStreamState(info, &streamResponse)
 	if err != nil {
-		logger.LogError(c, "failed to marshal gemini response: "+err.Error())
 		return err
 	}
+	results, err := service.RelayKitHostStreamChunk(c, info, state, &streamResponse)
+	if err != nil {
+		logger.LogError(c, "failed to convert gemini stream response: "+err.Error())
+		return err
+	}
+	return sendGeminiStreamResults(c, results)
+}
 
-	// send gemini format response
-	c.Render(-1, common.CustomEvent{Data: "data: " + string(geminiResponseStr)})
-	_ = helper.FlushWriter(c)
+func chatToGeminiStreamState(info *relaycommon.RelayInfo, streamResponse *dto.ChatCompletionsStreamResponse) (*relayconvert.ResponseStreamState, error) {
+	options := relayconvert.ResponseStreamOptions{}
+	if streamResponse != nil {
+		options.ID = streamResponse.Id
+		options.Model = streamResponse.Model
+		options.Created = streamResponse.Created
+	}
+	return service.RelayKitStreamState(info, "openai_to_gemini", kittypes.RelayFormatOpenAI, kittypes.RelayFormatGemini, options)
+}
+
+func sendGeminiStreamResults(c *gin.Context, results []relayconvert.ResponseResult) error {
+	for _, result := range results {
+		var data []byte
+		var err error
+		switch value := result.Value.(type) {
+		case *kitdto.GeminiChatResponse:
+			if value == nil {
+				continue
+			}
+			data, err = common.Marshal(value)
+		case kitdto.GeminiChatResponse:
+			data, err = common.Marshal(&value)
+		default:
+			return fmt.Errorf("expected Gemini stream response, got %T", result.Value)
+		}
+		if err != nil {
+			logger.LogError(c, "failed to marshal gemini response: "+err.Error())
+			return err
+		}
+		c.Render(-1, common.CustomEvent{Data: "data: " + string(data)})
+		_ = helper.FlushWriter(c)
+	}
 	return nil
 }
 
@@ -236,6 +268,17 @@ func HandleFinalResponse(c *gin.Context, info *relaycommon.RelayInfo, lastStream
 		helper.Done(c)
 
 	case types.RelayFormatClaude:
+		if lastStreamData == "" {
+			if !usesDeepSeekMessagesChat(info) {
+				for _, resp := range service.FinalizeStreamOpenAI2Claude(info, usage) {
+					_ = helper.ClaudeData(c, *resp)
+				}
+				if info.ClaudeConvertInfo != nil {
+					info.ClaudeConvertInfo.Done = true
+				}
+			}
+			return
+		}
 		var streamResponse dto.ChatCompletionsStreamResponse
 		if err := common.Unmarshal(common.StringToByteSlice(lastStreamData), &streamResponse); err != nil {
 			common.SysLog("error unmarshalling stream response: " + err.Error())
@@ -249,40 +292,61 @@ func HandleFinalResponse(c *gin.Context, info *relaycommon.RelayInfo, lastStream
 		}
 
 		// 最终事件已经由调用方选择了权威 usage，此处不再延迟收尾。
-		claudeResponses := service.StreamResponseOpenAI2Claude(&streamResponse, info, false)
+		useLegacyDeepSeekConverter := usesDeepSeekMessagesChat(info)
+		var claudeResponses []*dto.ClaudeResponse
+		if useLegacyDeepSeekConverter {
+			claudeResponses = service.StreamResponseOpenAI2ClaudeLegacy(&streamResponse, info, false)
+		} else {
+			claudeResponses = service.StreamResponseOpenAI2Claude(&streamResponse, info, false)
+		}
 		for _, resp := range claudeResponses {
 			_ = helper.ClaudeData(c, *resp)
+		}
+		if !useLegacyDeepSeekConverter {
+			for _, resp := range service.FinalizeStreamOpenAI2Claude(info, usage) {
+				_ = helper.ClaudeData(c, *resp)
+			}
 		}
 		info.ClaudeConvertInfo.Done = true
 
 	case types.RelayFormatGemini:
 		var streamResponse dto.ChatCompletionsStreamResponse
-		if err := common.Unmarshal(common.StringToByteSlice(lastStreamData), &streamResponse); err != nil {
-			common.SysLog("error unmarshalling stream response: " + err.Error())
-			return
+		if lastStreamData != "" {
+			if err := common.Unmarshal(common.StringToByteSlice(lastStreamData), &streamResponse); err != nil {
+				common.SysLog("error unmarshalling stream response: " + err.Error())
+				return
+			}
 		}
 
-		// 这里处理的是 openai 最后一个流响应，其 delta 为空，有 finish_reason 字段
-		// 因此相比较于 google 官方的流响应，由 openai 转换而来会多一个 parts 为空，finishReason 为 STOP 的响应
-		// 而包含最后一段文本输出的响应（倒数第二个）的 finishReason 为 null
-		// 暂不知是否有程序会不兼容。
-
-		geminiResponse := service.StreamResponseOpenAI2Gemini(&streamResponse, info)
-
-		// openai 流响应开头的空数据
-		if geminiResponse == nil {
-			return
-		}
-
-		geminiResponseStr, err := common.Marshal(geminiResponse)
+		state, err := chatToGeminiStreamState(info, &streamResponse)
 		if err != nil {
-			common.SysLog("error marshalling gemini response: " + err.Error())
+			common.SysLog("error creating Gemini stream state: " + err.Error())
 			return
 		}
+		if usage != nil {
+			state.SetUsage(service.KitUsageFromHostUsage(usage))
+		}
 
-		// 发送最终的 Gemini 响应
-		c.Render(-1, common.CustomEvent{Data: "data: " + string(geminiResponseStr)})
-		_ = helper.FlushWriter(c)
+		if lastStreamData != "" {
+			results, err := service.RelayKitHostStreamChunk(c, info, state, &streamResponse)
+			if err != nil {
+				common.SysLog("error converting final Gemini stream response: " + err.Error())
+				return
+			}
+			if err := sendGeminiStreamResults(c, results); err != nil {
+				common.SysLog("error sending final Gemini stream response: " + err.Error())
+				return
+			}
+		}
+
+		results, err := service.RelayKitFinalizeStream(c, info, state)
+		if err != nil {
+			common.SysLog("error finalizing Gemini stream response: " + err.Error())
+			return
+		}
+		if err := sendGeminiStreamResults(c, results); err != nil {
+			common.SysLog("error sending finalized Gemini stream response: " + err.Error())
+		}
 	}
 }
 

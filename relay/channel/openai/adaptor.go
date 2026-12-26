@@ -41,10 +41,13 @@ type Adaptor struct {
 }
 
 func (a *Adaptor) ConvertGeminiRequest(c *gin.Context, info *relaycommon.RelayInfo, request *dto.GeminiChatRequest) (any, error) {
-	// 使用 service.GeminiToOpenAIRequest 转换请求格式
-	openaiRequest, err := service.GeminiToOpenAIRequest(request, info)
+	// 使用 relaykit 将 Gemini 请求转换为 Chat Completions 请求。
+	openaiRequest, err := service.GeminiRequestToOpenAIChat(c, info, request)
 	if err != nil {
 		return nil, err
+	}
+	if info.SupportStreamOptions && info.IsStream {
+		openaiRequest.StreamOptions = &dto.StreamOptions{IncludeUsage: true}
 	}
 	return a.ConvertOpenAIRequest(c, info, openaiRequest)
 }

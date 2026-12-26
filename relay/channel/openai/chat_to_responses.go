@@ -289,7 +289,7 @@ func chatStreamToResponsesResponseWithMetadata(responseID string, createdAt int6
 // OaiChatToResponsesStreamHandler 将上游 Chat Completions 流式响应
 // 转换为 Responses API 流式响应格式并发送给客户端。
 // 处理文本内容、推理内容和工具调用的流式转换。
-func OaiChatToResponsesStreamHandler(c *gin.Context, info *relaycommon.RelayInfo, resp *http.Response) (*dto.Usage, *types.NewAPIError) {
+func oaiChatToResponsesStreamHandlerLegacy(c *gin.Context, info *relaycommon.RelayInfo, resp *http.Response) (*dto.Usage, *types.NewAPIError) {
 	// 校验响应和响应体是否有效
 	if resp == nil || resp.Body == nil {
 		return nil, types.NewOpenAIError(fmt.Errorf("invalid response"), types.ErrorCodeBadResponse, http.StatusInternalServerError)
@@ -883,7 +883,7 @@ func OaiChatToResponsesStreamHandler(c *gin.Context, info *relaycommon.RelayInfo
 
 // OaiChatToResponsesHandler 将上游 Chat Completions 非流式响应
 // 转换为 Responses API 非流式响应格式并发送给客户端。
-func OaiChatToResponsesHandler(c *gin.Context, info *relaycommon.RelayInfo, chatResp *dto.OpenAITextResponse) (*dto.Usage, *types.NewAPIError) {
+func oaiChatToResponsesHandlerLegacy(c *gin.Context, info *relaycommon.RelayInfo, chatResp *dto.OpenAITextResponse) (*dto.Usage, *types.NewAPIError) {
 	// 校验响应是否有效
 	if chatResp == nil {
 		return nil, types.NewOpenAIError(fmt.Errorf("invalid response"), types.ErrorCodeBadResponse, http.StatusInternalServerError)

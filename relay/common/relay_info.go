@@ -221,6 +221,14 @@ type RelayInfo struct {
 	WebFetchBillingKey     string
 	requestInferredToolKey string
 
+	// relayKitMeta carries per-request state for the relaykit protocol
+	// converters (request/response/stream). Lazily created by KitMeta.
+	relayKitMeta *RelayKitMeta
+	// preserveRelayKitMetaOnNextInit keeps conversion state when a handler
+	// delegates to another helper (for example Responses→Chat -> TextHelper)
+	// that re-runs InitChannelMeta for the same attempt.
+	preserveRelayKitMetaOnNextInit bool
+
 	ThinkingContentInfo
 	TokenCountMeta
 	*ClaudeConvertInfo
@@ -231,6 +239,15 @@ type RelayInfo struct {
 }
 
 func (info *RelayInfo) InitChannelMeta(c *gin.Context) {
+	// A retry may switch to another channel; drop the relaykit conversion
+	// context so request-scoped tool state, stream state and the options
+	// snapshot are rebuilt for the new attempt. Nested helpers on the same
+	// attempt opt out via PreserveRelayKitMetaOnNextInit.
+	if info.preserveRelayKitMetaOnNextInit {
+		info.preserveRelayKitMetaOnNextInit = false
+	} else {
+		info.relayKitMeta = nil
+	}
 	info.VendorToolUsage = nil
 	info.WebSearchBillingKey = ""
 	info.WebFetchBillingKey = ""
@@ -1064,4 +1081,13 @@ func RemoveGeminiDisabledFields(jsonData []byte) ([]byte, error) {
 		return jsonData, nil
 	}
 	return jsonDataAfter, nil
+}
+
+// PreserveRelayKitMetaOnNextInit makes the next InitChannelMeta call keep the
+// current relaykit conversion state. Used when one handler delegates to a
+// nested helper for the same upstream attempt.
+func (info *RelayInfo) PreserveRelayKitMetaOnNextInit() {
+	if info != nil {
+		info.preserveRelayKitMetaOnNextInit = true
+	}
 }

@@ -153,7 +153,7 @@ func TestClaudeToOpenAIRequestToolResultImages(t *testing.T) {
 		require.NoError(t, err)
 		require.Len(t, oaiReq.Messages, 2)
 		require.Equal(t, "tool", oaiReq.Messages[0].Role)
-		require.Equal(t, "[image attached in following user message]", oaiReq.Messages[0].StringContent())
+		require.Equal(t, "[image]", oaiReq.Messages[0].StringContent())
 		require.Equal(t, "user", oaiReq.Messages[1].Role)
 	})
 }

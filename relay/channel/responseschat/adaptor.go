@@ -6,6 +6,7 @@ import (
 	"github.com/QuantumNous/new-api/dto"
 	openaichannel "github.com/QuantumNous/new-api/relay/channel/openai"
 	relaycommon "github.com/QuantumNous/new-api/relay/common"
+	"github.com/QuantumNous/new-api/service"
 	"github.com/QuantumNous/new-api/service/openaicompat"
 
 	"github.com/gin-gonic/gin"
@@ -34,6 +35,7 @@ func (a *Adaptor) ConvertOpenAIResponsesRequest(c *gin.Context, info *relaycommo
 		return nil, fmt.Errorf("failed to convert responses request to chat completions: %w", err)
 	}
 	info.ResponsesChatToolCtx = toolCtx
+	service.SyncResponsesToolStateFromChatToolContext(info)
 
 	// 委托给 OpenAI 适配器处理转换后的 Chat Completions 请求
 	return a.Adaptor.ConvertOpenAIRequest(c, info, chatReq)

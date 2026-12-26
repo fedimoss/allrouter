@@ -4,6 +4,7 @@ import (
 	"github.com/QuantumNous/new-api/dto"
 	relaycommon "github.com/QuantumNous/new-api/relay/common"
 	"github.com/QuantumNous/new-api/service/openaicompat"
+	"strings"
 )
 
 func ChatCompletionsRequestToResponsesRequest(req *dto.GeneralOpenAIRequest) (*dto.OpenAIResponsesRequest, error) {
@@ -49,4 +50,16 @@ func ResponsesResponseToChatCompletionsResponse(resp *dto.OpenAIResponsesRespons
 
 func ExtractOutputTextFromResponses(resp *dto.OpenAIResponsesResponse) string {
 	return openaicompat.ExtractOutputTextFromResponses(resp)
+}
+
+// NormalizeResponsesChatToolOutputMessages keeps the Responses→Chat upstream
+// compatibility rewrite for tool outputs produced by Codex ("Exit code:" →
+// "Command status:").
+func NormalizeResponsesChatToolOutputMessages(messages []dto.Message) {
+	for i := range messages {
+		if messages[i].Role != "tool" || !messages[i].IsStringContent() {
+			continue
+		}
+		messages[i].Content = strings.ReplaceAll(messages[i].StringContent(), "Exit code:", "Command status:")
+	}
 }

@@ -37,8 +37,8 @@ func TestConvertClaudeRequestDeepSeekThinking(t *testing.T) {
 		{"disabled", "deepseek-v4-flash", "disabled", `{"type":"disabled"}`, "", "", constant.ChannelTypeOpenAI},
 		// 客户端未传 thinking 时，不额外生成上游思考参数。
 		{"omitted", "deepseek-v4.1-flash-arm-210", "", "", "", "", constant.ChannelTypeOpenAI},
-		// 非 DeepSeek 模型不应命中这套专用映射。
-		{"different upstream family", "llama-test", "enabled", "", "", "", constant.ChannelTypeOpenAI},
+		// 非 DeepSeek 模型不应命中这套专用映射，按通用规则映射为 reasoning_effort。
+		{"different upstream family", "llama-test", "enabled", "", "medium", "", constant.ChannelTypeOpenAI},
 		// OpenRouter 继续使用自己的 reasoning 对象，不进入专用映射。
 		{"OpenRouter retains its mapping", "deepseek-v4-flash", "enabled", "", "", "", constant.ChannelTypeOpenRouter},
 	}
