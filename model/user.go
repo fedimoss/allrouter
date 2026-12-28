@@ -1925,80 +1925,48 @@ func GetUserSetting(id int, fromDB bool) (settingMap dto.UserSetting, err error)
 	return userBase.GetSetting(), nil
 }
 
-func IncreaseUserQuota(id int, quota int, db bool) (err error) {
+// Balances must be visible to the next reservation, even when statistics
+// are batched. Keep the legacy db argument for existing callers.
+func IncreaseUserQuota(id int, quota int, _ bool) error {
 	if quota < 0 {
 		return errors.New("quota 不能为负数！")
 	}
-	gopool.Go(func() {
-		err := cacheIncrUserQuota(id, int64(quota))
-		if err != nil {
-			common.SysLog("failed to increase user quota: " + err.Error())
-		}
-	})
-	if !db && common.BatchUpdateEnabled {
-		addNewRecord(BatchUpdateTypeUserQuota, id, quota)
+	return updateUserBalance(id, quota, false)
+}
+
+func IncreaseUserRewardQuota(id int, quota int, _ bool) error {
+	if quota < 0 {
+		return errors.New("quota 不能为负数！")
+	}
+	return updateUserBalance(id, quota, true)
+}
+
+func DecreaseUserQuota(id int, quota int, _ bool) error {
+	if quota < 0 {
+		return errors.New("quota 不能为负数！")
+	}
+	return updateUserBalance(id, -quota, false)
+}
+
+func updateUserBalance(id, delta int, reward bool) error {
+	if delta == 0 {
 		return nil
 	}
-	return increaseUserQuota(id, quota)
-}
-
-func increaseUserQuota(id int, quota int) (err error) {
-	err = DB.Model(&User{}).Where("id = ?", id).Update("quota", gorm.Expr("quota + ?", quota)).Error
-	if err != nil {
-		return err
+	changes := map[string]any{"quota": gorm.Expr("quota + ?", delta)}
+	if reward {
+		changes["reward_quota"] = gorm.Expr("COALESCE(reward_quota, 0) + ?", delta)
 	}
-	return err
-}
-
-// 奖励入账时同时增加 quota 和 reward_quota
-func IncreaseUserRewardQuota(id int, quota int, db bool) (err error) {
-	if quota < 0 {
-		return errors.New("quota 不能为负数！")
+	result := DB.Model(&User{}).Where("id = ?", id).Updates(changes)
+	if result.Error != nil {
+		return result.Error
 	}
-	gopool.Go(func() {
-		err := cacheIncrUserQuota(id, int64(quota))
-		if err != nil {
-			common.SysLog("failed to increase user quota: " + err.Error())
-		}
-	})
-	if !db && common.BatchUpdateEnabled {
-		// reward_quota must stay in sync with quota, so do not use the legacy
-		// quota-only batch path for reward income.
-		db = true
+	if result.RowsAffected != 1 {
+		return gorm.ErrRecordNotFound
 	}
-	return increaseUserRewardQuota(id, quota)
-}
-
-func increaseUserRewardQuota(id int, quota int) error {
-	return DB.Model(&User{}).Where("id = ?", id).Updates(map[string]interface{}{
-		"quota":        gorm.Expr("quota + ?", quota),
-		"reward_quota": gorm.Expr("reward_quota + ?", quota),
-	}).Error
-}
-
-func DecreaseUserQuota(id int, quota int, db bool) (err error) {
-	if quota < 0 {
-		return errors.New("quota 不能为负数！")
+	if err := invalidateUserCache(id); err != nil {
+		common.SysLog("invalidate user balance cache: " + err.Error())
 	}
-	gopool.Go(func() {
-		err := cacheDecrUserQuota(id, int64(quota))
-		if err != nil {
-			common.SysLog("failed to decrease user quota: " + err.Error())
-		}
-	})
-	if !db && common.BatchUpdateEnabled {
-		addNewRecord(BatchUpdateTypeUserQuota, id, -quota)
-		return nil
-	}
-	return decreaseUserQuota(id, quota)
-}
-
-func decreaseUserQuota(id int, quota int) (err error) {
-	err = DB.Model(&User{}).Where("id = ?", id).Update("quota", gorm.Expr("quota - ?", quota)).Error
-	if err != nil {
-		return err
-	}
-	return err
+	return nil
 }
 
 type UserQuotaBreakdown struct {
@@ -2009,124 +1977,27 @@ type UserQuotaBreakdown struct {
 
 var ErrInsufficientUserPaidQuota = errors.New("user recharged quota is not enough")
 
-// 钱包消费时先扣 reward_quota，不够再扣充值余额。
+// Wallet adjustments share the same transaction and reward split as relay requests.
 func DecreaseUserQuotaPreferReward(id int, quota int) (UserQuotaBreakdown, error) {
-	breakdown := UserQuotaBreakdown{Total: quota}
 	if quota < 0 {
-		return breakdown, errors.New("quota 不能为负数！")
+		return UserQuotaBreakdown{}, errors.New("quota cannot be negative")
 	}
-	if quota == 0 {
-		return breakdown, nil
-	}
-
-	err := DB.Transaction(func(tx *gorm.DB) error {
-		var user User
-		if err := tx.Set("gorm:query_option", "FOR UPDATE").
-			Select("id", "quota", "reward_quota").
-			Where("id = ?", id).
-			First(&user).Error; err != nil {
-			return err
-		}
-		if user.Quota < quota {
-			return fmt.Errorf("user quota is not enough, user quota: %s, need quota: %s", logger.FormatQuota(user.Quota), logger.FormatQuota(quota))
-		}
-		rewardAvailable := user.RewardQuota
-		if rewardAvailable > user.Quota {
-			rewardAvailable = user.Quota
-		}
-		if rewardAvailable < 0 {
-			rewardAvailable = 0
-		}
-		breakdown.RewardUsed = rewardAvailable
-		if breakdown.RewardUsed > quota {
-			breakdown.RewardUsed = quota
-		}
-		breakdown.PaidUsed = quota - breakdown.RewardUsed
-
-		return tx.Model(&User{}).Where("id = ?", id).Updates(map[string]interface{}{
-			"quota":        gorm.Expr("quota - ?", quota),
-			"reward_quota": gorm.Expr("reward_quota - ?", breakdown.RewardUsed),
-		}).Error
-	})
-	if err != nil {
-		return breakdown, err
-	}
-	gopool.Go(func() {
-		if err := cacheDecrUserQuota(id, int64(quota)); err != nil {
-			common.SysLog("failed to decrease user quota: " + err.Error())
-		}
-	})
-	return breakdown, nil
+	return (WalletAccount{UserID: id}).Adjust(quota, 0)
 }
 
-// DecreaseUserPaidQuota deducts only the portion of quota not tracked as
-// reward_quota. The wallet balance is stored in quota, so recharged quota is
-// quota - reward_quota, clamped to the valid range.
 func DecreaseUserPaidQuota(id int, quota int) (UserQuotaBreakdown, error) {
-	breakdown := UserQuotaBreakdown{Total: quota}
 	if quota < 0 {
-		return breakdown, errors.New("quota cannot be negative")
+		return UserQuotaBreakdown{}, errors.New("quota cannot be negative")
 	}
-	if quota == 0 {
-		return breakdown, nil
-	}
-
-	err := DB.Transaction(func(tx *gorm.DB) error {
-		var user User
-		if err := tx.Set("gorm:query_option", "FOR UPDATE").
-			Select("id", "quota", "reward_quota").
-			Where("id = ?", id).
-			First(&user).Error; err != nil {
-			return err
-		}
-		rewardAvailable := user.RewardQuota
-		if rewardAvailable < 0 {
-			rewardAvailable = 0
-		}
-		if rewardAvailable > user.Quota {
-			rewardAvailable = user.Quota
-		}
-		paidAvailable := user.Quota - rewardAvailable
-		if paidAvailable < quota {
-			return fmt.Errorf("%w: available %s, need %s", ErrInsufficientUserPaidQuota, logger.FormatQuota(paidAvailable), logger.FormatQuota(quota))
-		}
-		return tx.Model(&User{}).Where("id = ?", id).Update("quota", gorm.Expr("quota - ?", quota)).Error
-	})
-	if err != nil {
-		return breakdown, err
-	}
-	breakdown.PaidUsed = quota
-	gopool.Go(func() {
-		if err := cacheDecrUserQuota(id, int64(quota)); err != nil {
-			common.SysLog("failed to decrease user quota: " + err.Error())
-		}
-	})
-	return breakdown, nil
+	return (WalletAccount{UserID: id, PaidOnly: true}).Adjust(quota, 0)
 }
 
-// 退款时按原本扣费来源退回，奖励部分退回 reward_quota
 func IncreaseUserQuotaByBreakdown(id int, total int, reward int) error {
-	if total < 0 || reward < 0 {
-		return errors.New("quota 不能为负数！")
+	if total < 0 {
+		return errors.New("quota cannot be negative")
 	}
-	if reward > total {
-		return errors.New("reward quota cannot exceed total quota")
-	}
-	if total == 0 {
-		return nil
-	}
-	if err := DB.Model(&User{}).Where("id = ?", id).Updates(map[string]interface{}{
-		"quota":        gorm.Expr("quota + ?", total),
-		"reward_quota": gorm.Expr("reward_quota + ?", reward),
-	}).Error; err != nil {
-		return err
-	}
-	gopool.Go(func() {
-		if err := cacheIncrUserQuota(id, int64(total)); err != nil {
-			common.SysLog("failed to increase user quota: " + err.Error())
-		}
-	})
-	return nil
+	_, err := (WalletAccount{UserID: id}).Adjust(-total, reward)
+	return err
 }
 
 func DeltaUpdateUserQuota(id int, delta int) (err error) {

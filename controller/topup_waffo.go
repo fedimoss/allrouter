@@ -167,6 +167,12 @@ func RequestWaffoPay(c *gin.Context) {
 	// 生成唯一订单号，paymentRequestId 与 merchantOrderId 保持一致，简化追踪
 	merchantOrderId := fmt.Sprintf("WAFFO-%d-%d-%s", id, time.Now().UnixMilli(), randstr.String(6))
 	paymentRequestId := merchantOrderId
+	currency := getWaffoCurrency()
+	checkoutMoney, err := strconv.ParseFloat(formatWaffoAmount(payMoney, currency), 64)
+	if err != nil || checkoutMoney <= 0 {
+		c.JSON(http.StatusOK, gin.H{"message": "error", "data": "充值订单金额无效"})
+		return
+	}
 
 	// Token 模式下归一化 Amount（存等价美元/CNY 数量，避免 RechargeWaffo 双重放大）
 	amount := req.Amount
@@ -185,8 +191,13 @@ func RequestWaffoPay(c *gin.Context) {
 		Money:         payMoney,
 		TradeNo:       merchantOrderId,
 		PaymentMethod: "waffo",
+		Currency:      currency,
 		CreateTime:    time.Now().Unix(),
 		Status:        common.TopUpStatusPending,
+	}
+	if err := topUp.CapturePaymentSnapshot(checkoutMoney); err != nil {
+		c.JSON(http.StatusOK, gin.H{"message": "error", "data": "充值订单金额无效"})
+		return
 	}
 	if err := topUp.Insert(); err != nil {
 		log.Printf("Waffo 创建本地订单失败: %v", err)
@@ -214,7 +225,6 @@ func RequestWaffoPay(c *gin.Context) {
 		returnUrl = setting.WaffoReturnUrl
 	}
 
-	currency := getWaffoCurrency()
 	createParams := &order.CreateOrderParams{
 		PaymentRequestID: paymentRequestId,
 		MerchantOrderID:  merchantOrderId,

@@ -350,6 +350,10 @@ func RequestEpay(c *gin.Context) {
 		Currency:        "￥", // 默认为人民币(微信)
 		OriginalMoney:   epayChargeMoney,
 	}
+	if err := topUp.CapturePaymentSnapshot(epayChargeMoney); err != nil {
+		c.JSON(200, gin.H{"message": "error", "data": "充值订单金额无效"})
+		return
+	}
 	err = topUp.Insert()
 	if err != nil {
 		c.JSON(200, gin.H{"message": "error", "data": "创建订单失败"})
@@ -458,7 +462,7 @@ func EpayNotify(c *gin.Context) {
 			_, _ = c.Writer.Write([]byte("fail"))
 			return
 		}
-		if !epayCallbackMoneyMatches(verifyInfo.Money, topUp.Money) {
+		if !epayTopUpCallbackMatches(verifyInfo.Money, topUp) {
 			log.Printf("易支付回调金额校验失败: tradeNo=%s, callback_money=%s, local_money=%.6f", verifyInfo.ServiceTradeNo, verifyInfo.Money, topUp.Money)
 			_, _ = c.Writer.Write([]byte("fail"))
 			return

@@ -48,6 +48,23 @@ func epayCallbackMoneyMatches(cnyAmount string, expectedUsd float64) bool {
 	return dUsd.Equal(normalizeMoneyPrecisionDecimal(expectedUsd))
 }
 
+// epayTopUpCallbackMatches checks the provider amount against the immutable
+// checkout amount captured for the order. Legacy orders fall back to the
+// historical USD conversion check.
+func epayTopUpCallbackMatches(cnyAmount string, topUp *model.TopUp) bool {
+	if topUp == nil {
+		return false
+	}
+	expected := topUp.CheckoutMoney
+	if expected <= 0 {
+		expected = topUp.OriginalMoney
+	}
+	if expected > 0 {
+		return amountStringMatchesMoney(cnyAmount, expected)
+	}
+	return epayCallbackMoneyMatches(cnyAmount, topUp.Money)
+}
+
 // minorUnitAmountMatchesMoney 比较支付网关返回的"分/美分"等最小货币单位金额与本地订单金额是否一致。
 func minorUnitAmountMatchesMoney(amount int, currency string, expected float64) bool {
 	dAmount := decimal.NewFromInt(int64(amount))
@@ -93,6 +110,9 @@ func getStripeExpectedPayMoneyFromTopUp(topUp *model.TopUp) float64 {
 	// immutable snapshot first; recalculating from current exchange rates,
 	// group ratios, or discount settings could reject a valid delayed webhook
 	// after an administrator changes pricing.
+	if topUp.CheckoutMoney > 0 {
+		return topUp.CheckoutMoney
+	}
 	if topUp.OriginalMoney > 0 {
 		return topUp.OriginalMoney
 	}

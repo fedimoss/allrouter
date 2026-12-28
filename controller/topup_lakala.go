@@ -207,6 +207,10 @@ func requestLakalaWechatPay(c *gin.Context, req EpayRequest, amount int64, usdMo
 		Currency:        "¥",                             // 币种：人民币
 		OriginalMoney:   lakalaPayMoney.InexactFloat64(), // 原始支付金额（元）
 	}
+	if err := topUp.CapturePaymentSnapshot(lakalaPayMoney.Round(2).InexactFloat64()); err != nil {
+		c.JSON(http.StatusOK, gin.H{"message": "error", "data": "充值订单金额无效"})
+		return
+	}
 	if err := topUp.Insert(); err != nil {
 		c.JSON(http.StatusOK, gin.H{"message": "error", "data": "创建订单失败"})
 		return

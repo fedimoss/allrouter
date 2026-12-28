@@ -1,6 +1,7 @@
 package service
 
 import (
+	"errors"
 	"strings"
 	"time"
 
@@ -30,6 +31,10 @@ type FundingSource interface {
 type WalletFunding struct {
 	userId         int
 	paidOnly       bool
+	tokenID        int
+	withToken      bool
+	trust          int
+	initialQuota   int
 	consumed       int // 实际预扣的用户额度
 	rewardConsumed int
 	paidConsumed   int
@@ -37,17 +42,19 @@ type WalletFunding struct {
 
 func (w *WalletFunding) Source() string { return BillingSourceWallet }
 
+func (w *WalletFunding) account() model.WalletAccount {
+	return model.WalletAccount{UserID: w.userId, TokenID: w.tokenID, WithToken: w.withToken, PaidOnly: w.paidOnly}
+}
+
 func (w *WalletFunding) PreConsume(amount int) error {
-	if amount <= 0 {
-		return nil
-	}
-	breakdown, err := w.decreaseQuota(amount)
+	r, err := w.account().Reserve(amount, w.trust)
 	if err != nil {
 		return err
 	}
-	w.consumed = amount
-	w.rewardConsumed += breakdown.RewardUsed
-	w.paidConsumed += breakdown.PaidUsed
+	w.initialQuota = r.UserQuota
+	w.consumed = r.Total
+	w.rewardConsumed = r.RewardUsed
+	w.paidConsumed = r.PaidUsed
 	return nil
 }
 
@@ -57,7 +64,7 @@ func (w *WalletFunding) Settle(delta int) error {
 		return nil
 	}
 	if delta > 0 {
-		breakdown, err := w.decreaseQuota(delta)
+		breakdown, err := w.account().Adjust(delta, 0)
 		if err != nil {
 			return err
 		}
@@ -67,42 +74,22 @@ func (w *WalletFunding) Settle(delta int) error {
 		return nil
 	}
 
-	refundTotal := -delta
-	rewardRefund := 0
-	paidRefund := refundTotal
-	if paidRefund > w.paidConsumed {
-		paidRefund = w.paidConsumed
+	if delta < -w.consumed {
+		return errors.New("wallet refund exceeds consumed quota")
 	}
-	remainingRefund := refundTotal - paidRefund
-	if remainingRefund > 0 {
-		rewardRefund = remainingRefund
-		if rewardRefund > w.rewardConsumed {
-			rewardRefund = w.rewardConsumed
-		}
-	}
-	if err := model.IncreaseUserQuotaByBreakdown(w.userId, paidRefund+rewardRefund, rewardRefund); err != nil {
+	paidRefund := min(-delta, w.paidConsumed)
+	rewardRefund := -delta - paidRefund
+	if _, err := w.account().Adjust(delta, rewardRefund); err != nil {
 		return err
 	}
-	w.consumed -= paidRefund + rewardRefund
+	w.consumed += delta
 	w.paidConsumed -= paidRefund
 	w.rewardConsumed -= rewardRefund
 	return nil
 }
 
-func (w *WalletFunding) decreaseQuota(amount int) (model.UserQuotaBreakdown, error) {
-	if w.paidOnly {
-		return model.DecreaseUserPaidQuota(w.userId, amount)
-	}
-	return model.DecreaseUserQuotaPreferReward(w.userId, amount)
-}
-
 func (w *WalletFunding) Refund() error {
-	if w.consumed <= 0 {
-		return nil
-	}
-	// IncreaseUserQuota 是 quota += N 的非幂等操作，不能重试，否则会多退额度。
-	// 订阅的 RefundSubscriptionPreConsume 有 requestId 幂等保护所以可以重试。
-	return model.IncreaseUserQuotaByBreakdown(w.userId, w.consumed, w.rewardConsumed)
+	return w.Settle(-w.consumed)
 }
 
 func (w *WalletFunding) PaidConsumed() int {

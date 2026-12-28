@@ -396,30 +396,7 @@ func ApplyProviderProfit(record *ProviderProfit) (*ProviderProfitApplyResult, er
 			}
 			ownerQuotaCacheDelta = reservedDelta
 		} else if record.OwnerCostQuota > 0 {
-			var owner User
-			if err := tx.Set("gorm:query_option", "FOR UPDATE").
-				Select("id", "quota", "reward_quota").
-				Where("id = ?", record.OwnerUserId).
-				First(&owner).Error; err != nil {
-				return err
-			}
-			if owner.Quota < record.OwnerCostQuota {
-				return fmt.Errorf("provider owner quota is not enough, user quota: %s, need quota: %s", logger.FormatQuota(owner.Quota), logger.FormatQuota(record.OwnerCostQuota))
-			}
-			rewardUsed := owner.RewardQuota
-			if rewardUsed > owner.Quota {
-				rewardUsed = owner.Quota
-			}
-			if rewardUsed < 0 {
-				rewardUsed = 0
-			}
-			if rewardUsed > record.OwnerCostQuota {
-				rewardUsed = record.OwnerCostQuota
-			}
-			if err := tx.Model(&User{}).Where("id = ?", record.OwnerUserId).Updates(map[string]interface{}{
-				"quota":        gorm.Expr("quota - ?", record.OwnerCostQuota),
-				"reward_quota": gorm.Expr("reward_quota - ?", rewardUsed),
-			}).Error; err != nil {
+			if _, err := debitProviderCostTx(tx, record.OwnerUserId, record.OwnerCostQuota); err != nil {
 				return err
 			}
 			ownerQuotaCacheDelta = record.OwnerCostQuota
@@ -478,11 +455,6 @@ func ApplyProviderProfit(record *ProviderProfit) (*ProviderProfitApplyResult, er
 func LogProviderProfit(record *ProviderProfit) {
 	if record == nil || record.OwnerUserId <= 0 {
 		return
-	}
-	if record.OwnerReservedQuota == 0 && record.OwnerCostQuota > 0 {
-		if err := cacheDecrUserQuota(record.OwnerUserId, int64(record.OwnerCostQuota)); err != nil {
-			common.SysLog("failed to decrease provider owner quota cache: " + err.Error())
-		}
 	}
 	RecordLog(record.OwnerUserId, LogTypeSystem, fmt.Sprintf("provider settlement, user ID %d, request ID %s, user charged %s, base cost %s, paid quota %s, covered cost %s, owner cost %s, profit %s",
 		record.ProviderUserId,

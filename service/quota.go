@@ -147,20 +147,12 @@ func PreWssConsumeQuota(ctx *gin.Context, relayInfo *relaycommon.RelayInfo, usag
 		SettleProgress(int) error
 	})
 
-	var userQuota int
 	var err error
-	if relayInfo.BillingSource != BillingSourceSubscription {
-		userQuota, err = model.GetUserQuota(relayInfo.UserId, false)
-		if err != nil {
+	if relayInfo.BillingSource == BillingSourceSubscription && !relayInfo.IsPlayground {
+		if _, err := model.GetTokenByKey(strings.TrimPrefix(relayInfo.TokenKey, "sk-"), false); err != nil {
 			return err
 		}
 	}
-
-	token, err := model.GetTokenByKey(strings.TrimPrefix(relayInfo.TokenKey, "sk-"), false)
-	if err != nil {
-		return err
-	}
-
 	modelName := relayInfo.OriginModelName
 	textInputTokens := usage.InputTokenDetails.TextTokens
 	textOutTokens := usage.OutputTokenDetails.TextTokens
@@ -235,19 +227,6 @@ func PreWssConsumeQuota(ctx *gin.Context, relayInfo *relaycommon.RelayInfo, usag
 		}
 	}
 	noteQuotaClamp(relayInfo, clamp)
-
-	if relayInfo.BillingSource != BillingSourceSubscription && userQuota < quota {
-		return fmt.Errorf("user quota is not enough, user quota: %s, need quota: %s", logger.FormatQuota(userQuota), logger.FormatQuota(quota))
-	}
-
-	// Subscription funding is independent of the per-token numeric allowance.
-	// Keep loading the token above (the request was authenticated and the row
-	// must still exist), but do not reject a valid subscription chunk merely
-	// because RemainQuota has reached zero.  Wallet/legacy callers retain the
-	// original token quota guard.
-	if relayInfo.BillingSource != BillingSourceSubscription && !token.UnlimitedQuota && token.RemainQuota < quota {
-		return fmt.Errorf("token quota is not enough, token remain quota: %s, need quota: %s", logger.FormatQuota(token.RemainQuota), logger.FormatQuota(quota))
-	}
 
 	if hasBillingSession {
 		err = progressSettler.SettleProgress(quota)
@@ -617,21 +596,7 @@ func PreConsumeTokenQuota(relayInfo *relaycommon.RelayInfo, quota int) error {
 	if relayInfo.BillingSource == BillingSourceSubscription {
 		return nil
 	}
-	//if relayInfo.TokenUnlimited {
-	//	return nil
-	//}
-	token, err := model.GetTokenByKey(relayInfo.TokenKey, false)
-	if err != nil {
-		return err
-	}
-	if !relayInfo.TokenUnlimited && token.RemainQuota < quota {
-		return fmt.Errorf("%w, token remain quota: %s, need quota: %s", ErrInsufficientTokenQuota, logger.FormatQuota(token.RemainQuota), logger.FormatQuota(quota))
-	}
-	err = model.DecreaseTokenQuota(relayInfo.TokenId, relayInfo.TokenKey, quota)
-	if err != nil {
-		return err
-	}
-	return nil
+	return model.ReserveTokenQuota(relayInfo.UserId, relayInfo.TokenId, relayInfo.TokenKey, quota)
 }
 
 func PostConsumeQuota(relayInfo *relaycommon.RelayInfo, quota int, preConsumedQuota int, sendEmail bool) (err error) {
@@ -681,51 +646,31 @@ func PostConsumeQuota(relayInfo *relaycommon.RelayInfo, quota int, preConsumedQu
 			}
 		}
 	} else {
-		// Wallet
+		account := model.WalletAccount{UserID: relayInfo.UserId, TokenID: relayInfo.TokenId, WithToken: !relayInfo.IsPlayground, PaidOnly: relayInfo.WalletPaidOnly}
+		if quota > 0 && relayInfo.PaidQuotaPolicyGroup == "" {
+			account.PaidOnly, err = requiresPaidQuota(relayInfo, paidQuotaRuleGroup(relayInfo))
+			if err != nil {
+				return err
+			}
+		}
+		rewardRefund := 0
+		if quota < 0 {
+			rewardRefund = min(relayInfo.WalletRewardConsumed, max(0, -quota-relayInfo.WalletPaidConsumed))
+		}
+		breakdown, err := account.Adjust(quota, rewardRefund)
+		if err != nil {
+			return err
+		}
 		if quota > 0 {
-			//兼容旧的 PostConsumeQuota 路径：没有 BillingSession 的钱包扣费也改成奖励优先，并对充值额度消费部分触发返利。
-			var breakdown model.UserQuotaBreakdown
-			var decreaseErr error
-			paidOnly := relayInfo.WalletPaidOnly
-			if relayInfo.PaidQuotaPolicyGroup == "" {
-				paidOnly, err = requiresPaidQuota(relayInfo, paidQuotaRuleGroup(relayInfo))
-				if err != nil {
-					return err
-				}
-			}
-			if paidOnly {
-				breakdown, decreaseErr = model.DecreaseUserPaidQuota(relayInfo.UserId, quota)
-			} else {
-				breakdown, decreaseErr = model.DecreaseUserQuotaPreferReward(relayInfo.UserId, quota)
-			}
-			err = decreaseErr
-			if err == nil {
-				relayInfo.WalletRewardConsumed = breakdown.RewardUsed
-				relayInfo.WalletPaidConsumed = breakdown.PaidUsed
-			}
+			relayInfo.WalletRewardConsumed = breakdown.RewardUsed
+			relayInfo.WalletPaidConsumed = breakdown.PaidUsed
 			// 同步请求直接触发消费返利；异步任务（ForcePreConsume）和违规扣费（DisableConsumeRebate）跳过。
-			if err == nil && breakdown.PaidUsed > 0 && relayInfo.ProviderId <= 0 && !relayInfo.ForcePreConsume && !relayInfo.DisableConsumeRebate {
+			if breakdown.PaidUsed > 0 && relayInfo.ProviderId <= 0 && !relayInfo.ForcePreConsume && !relayInfo.DisableConsumeRebate {
 				rebateRequestId := fmt.Sprintf("%s:post:%s", relayInfo.RequestId, common.GetRandomString(8))
 				if _, _, rebateErr := model.ApplyInviteConsumeRebate(relayInfo.UserId, rebateRequestId, breakdown.PaidUsed, consumeRebateContextFromRelay(nil, relayInfo)); rebateErr != nil {
 					common.SysLog("error applying consume rebate: " + rebateErr.Error())
 				}
 			}
-		} else {
-			err = model.IncreaseUserQuota(relayInfo.UserId, -quota, false)
-		}
-		if err != nil {
-			return err
-		}
-	}
-
-	if !relayInfo.IsPlayground && relayInfo.BillingSource != BillingSourceSubscription {
-		if quota > 0 {
-			err = model.DecreaseTokenQuota(relayInfo.TokenId, relayInfo.TokenKey, quota)
-		} else {
-			err = model.IncreaseTokenQuota(relayInfo.TokenId, relayInfo.TokenKey, -quota)
-		}
-		if err != nil {
-			return err
 		}
 	}
 

@@ -3,8 +3,6 @@ package model
 import (
 	"fmt"
 
-	"github.com/QuantumNous/new-api/common"
-	"github.com/QuantumNous/new-api/logger"
 	"gorm.io/gorm"
 )
 
@@ -18,38 +16,11 @@ func ReserveProviderCost(providerId int, ownerUserId int, amount int) (int, erro
 	if amount == 0 {
 		return 0, nil
 	}
-	rewardUsed := 0
-	err := DB.Transaction(func(tx *gorm.DB) error {
-		var owner User
-		if err := tx.Set("gorm:query_option", "FOR UPDATE").
-			Select("id", "quota", "reward_quota").Where("id = ?", ownerUserId).First(&owner).Error; err != nil {
-			return err
-		}
-		if owner.Quota < amount {
-			return fmt.Errorf("provider owner quota is not enough, user quota: %s, need quota: %s", logger.FormatQuota(owner.Quota), logger.FormatQuota(amount))
-		}
-		rewardUsed = owner.RewardQuota
-		if rewardUsed < 0 {
-			rewardUsed = 0
-		}
-		if rewardUsed > owner.Quota {
-			rewardUsed = owner.Quota
-		}
-		if rewardUsed > amount {
-			rewardUsed = amount
-		}
-		return tx.Model(&User{}).Where("id = ?", ownerUserId).Updates(map[string]interface{}{
-			"quota":        gorm.Expr("quota - ?", amount),
-			"reward_quota": gorm.Expr("reward_quota - ?", rewardUsed),
-		}).Error
-	})
+	b, err := DecreaseUserQuotaPreferReward(ownerUserId, amount)
 	if err != nil {
-		return 0, err
+		return 0, fmt.Errorf("provider owner quota: %w", err)
 	}
-	if cacheErr := cacheDecrUserQuota(ownerUserId, int64(amount)); cacheErr != nil {
-		common.SysLog("failed to decrease provider owner quota cache: " + cacheErr.Error())
-	}
-	return rewardUsed, nil
+	return b.RewardUsed, nil
 }
 
 // ReleaseProviderCost returns an unused reservation with its original reward
@@ -64,16 +35,7 @@ func ReleaseProviderCost(ownerUserId int, amount int, rewardAmount int) error {
 	if rewardAmount > amount {
 		rewardAmount = amount
 	}
-	if err := DB.Model(&User{}).Where("id = ?", ownerUserId).Updates(map[string]interface{}{
-		"quota":        gorm.Expr("quota + ?", amount),
-		"reward_quota": gorm.Expr("reward_quota + ?", rewardAmount),
-	}).Error; err != nil {
-		return err
-	}
-	if cacheErr := cacheIncrUserQuota(ownerUserId, int64(amount)); cacheErr != nil {
-		common.SysLog("failed to increase provider owner quota cache: " + cacheErr.Error())
-	}
-	return nil
+	return IncreaseUserQuotaByBreakdown(ownerUserId, amount, rewardAmount)
 }
 
 // settleProviderCostReservationTx reconciles the owner's pre-consumed cost
@@ -87,30 +49,8 @@ func settleProviderCostReservationTx(tx *gorm.DB, ownerUserId int, reserved int,
 		return 0, nil
 	}
 	if delta > 0 {
-		var owner User
-		if err := tx.Set("gorm:query_option", "FOR UPDATE").Select("id", "quota", "reward_quota").Where("id = ?", ownerUserId).First(&owner).Error; err != nil {
-			return 0, err
-		}
-		if owner.Quota < delta {
-			return 0, fmt.Errorf("provider owner quota is not enough, user quota: %s, need additional quota: %s", logger.FormatQuota(owner.Quota), logger.FormatQuota(delta))
-		}
-		rewardUsed := owner.RewardQuota
-		if rewardUsed < 0 {
-			rewardUsed = 0
-		}
-		if rewardUsed > owner.Quota {
-			rewardUsed = owner.Quota
-		}
-		if rewardUsed > delta {
-			rewardUsed = delta
-		}
-		if err := tx.Model(&User{}).Where("id = ?", ownerUserId).Updates(map[string]interface{}{
-			"quota":        gorm.Expr("quota - ?", delta),
-			"reward_quota": gorm.Expr("reward_quota - ?", rewardUsed),
-		}).Error; err != nil {
-			return 0, err
-		}
-		return delta, nil
+		_, err := debitProviderCostTx(tx, ownerUserId, delta)
+		return delta, err
 	}
 
 	releaseAmount := -delta

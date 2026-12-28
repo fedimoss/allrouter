@@ -194,6 +194,10 @@ func (*StripeAdaptor) RequestPay(c *gin.Context, req *StripePayRequest) {
 		Currency:        stripeCurrency,
 		OriginalMoney:   stripeOriginalMoney,
 	}
+	if err := topUp.CapturePaymentSnapshot(expectedPay); err != nil {
+		c.JSON(http.StatusOK, gin.H{"message": "error", "data": "充值订单金额无效"})
+		return
+	}
 	err := topUp.Insert()
 	if err != nil {
 		c.JSON(200, gin.H{"message": "error", "data": "创建订单失败"})

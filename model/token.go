@@ -649,64 +649,63 @@ func DeleteTokenByIdInProvider(id int, userId int, providerId int) (err error) {
 	return token.Delete()
 }
 
-func IncreaseTokenQuota(tokenId int, key string, quota int) (err error) {
+func IncreaseTokenQuota(id int, key string, quota int) error {
 	if quota < 0 {
 		return errors.New("quota 不能为负数！")
 	}
-	if common.RedisEnabled {
-		gopool.Go(func() {
-			err := cacheIncrTokenQuota(key, int64(quota))
-			if err != nil {
-				common.SysLog("failed to increase token quota: " + err.Error())
-			}
-		})
-	}
-	if common.BatchUpdateEnabled {
-		addNewRecord(BatchUpdateTypeTokenQuota, tokenId, quota)
-		return nil
-	}
-	return increaseTokenQuota(tokenId, quota)
+	return updateTokenBalance(DB, id, key, quota)
 }
 
-func increaseTokenQuota(id int, quota int) (err error) {
-	err = DB.Model(&Token{}).Where("id = ?", id).Updates(
-		map[string]interface{}{
-			"remain_quota":  gorm.Expr("remain_quota + ?", quota),
-			"used_quota":    gorm.Expr("used_quota - ?", quota),
-			"accessed_time": common.GetTimestamp(),
-		},
-	).Error
-	return err
-}
-
-func DecreaseTokenQuota(id int, key string, quota int) (err error) {
+func DecreaseTokenQuota(id int, key string, quota int) error {
 	if quota < 0 {
 		return errors.New("quota 不能为负数！")
 	}
-	if common.RedisEnabled {
-		gopool.Go(func() {
-			err := cacheDecrTokenQuota(key, int64(quota))
-			if err != nil {
-				common.SysLog("failed to decrease token quota: " + err.Error())
-			}
-		})
-	}
-	if common.BatchUpdateEnabled {
-		addNewRecord(BatchUpdateTypeTokenQuota, id, -quota)
-		return nil
-	}
-	return decreaseTokenQuota(id, quota)
+	return updateTokenBalance(DB, id, key, -quota)
 }
 
-func decreaseTokenQuota(id int, quota int) (err error) {
-	err = DB.Model(&Token{}).Where("id = ?", id).Updates(
-		map[string]interface{}{
-			"remain_quota":  gorm.Expr("remain_quota - ?", quota),
-			"used_quota":    gorm.Expr("used_quota + ?", quota),
-			"accessed_time": common.GetTimestamp(),
-		},
-	).Error
+// ReserveTokenQuota is for legacy token-only callers. Wallet reservations
+// update both balances through WalletAccount.Reserve.
+func ReserveTokenQuota(userID, id int, key string, quota int) error {
+	if quota < 0 {
+		return errors.New("negative token reservation")
+	}
+	db := DB.Where("user_id = ? AND (unlimited_quota = ? OR remain_quota >= ?)", userID, true, quota)
+	err := updateTokenBalance(db, id, key, -quota)
+	if errors.Is(err, gorm.ErrRecordNotFound) {
+		return ErrInsufficientTokenQuota
+	}
 	return err
+}
+
+// Legacy task adjustments must be visible to concurrent wallet reservations.
+func updateTokenBalance(db *gorm.DB, id int, key string, delta int) error {
+	if delta == 0 {
+		return nil
+	}
+	if err := updateTokenBalanceTx(db, id, delta); err != nil {
+		return err
+	}
+	if common.RedisEnabled {
+		if err := cacheDeleteToken(key); err != nil {
+			common.SysLog("invalidate token balance cache: " + err.Error())
+		}
+	}
+	return nil
+}
+
+func updateTokenBalanceTx(db *gorm.DB, id, delta int) error {
+	result := db.Model(&Token{}).Where("id = ?", id).Updates(map[string]any{
+		"remain_quota":  gorm.Expr("remain_quota + ?", delta),
+		"used_quota":    gorm.Expr("used_quota - ?", delta),
+		"accessed_time": common.GetTimestamp(),
+	})
+	if result.Error != nil {
+		return result.Error
+	}
+	if result.RowsAffected != 1 {
+		return gorm.ErrRecordNotFound
+	}
+	return nil
 }
 
 func UpdateTokenTotalTokenUsed(id int, tokenUsed int) {

@@ -37,6 +37,8 @@ type TopUp struct {
 	Status          string  `json:"status"`                                                 // 状态（pending/success/failed等）
 	Currency        string  `json:"currency" gorm:"type:varchar(10);default:''"`            // 原始币种代码或符号（CNY/USD/￥/$）
 	OriginalMoney   float64 `json:"original_money" gorm:"type:decimal(18,6);default:0"`     // 用户选择的原始金额（用户币种）
+	CreditQuota     int64   `json:"credit_quota" gorm:"type:bigint;default:0"`              // 创建订单时确定的入账额度快照，0 表示历史订单/未设置
+	CheckoutMoney   float64 `json:"checkout_money" gorm:"type:decimal(18,6);default:0"`     // 创建订单时确定的支付渠道金额快照
 	// Username and DisplayName are read-only values populated by the list/detail
 	// queries from the user referenced by UserId. They are deliberately kept
 	// separate: username identifies the account, while display_name is mutable
@@ -328,6 +330,11 @@ func (topUp *TopUp) GetQuotaToAdd() (int, error) {
 		// 订阅账单：不支持直接补单，返回错误
 		return 0, errors.New("订阅账单不支持直接补单")
 	case TopUpBizTypePayment:
+		// 新订单使用下单时保存的额度快照，避免汇率、倍率或支付配置变化
+		// 导致回调入账金额与创建订单时的报价不一致。历史订单保留原计算路径。
+		if topUp.CreditQuota > 0 {
+			return creditQuotaFromAmount(topUp.CreditQuota, "充值")
+		}
 		// 在线支付充值：根据不同支付方式计算额度
 		switch topUp.PaymentMethod {
 		// 服务商两类收入(provider_profit 分润、provider_subscription 订阅收入)都把最终额度直接存在 Amount 字段，
@@ -373,6 +380,35 @@ func (topUp *TopUp) GetQuotaToAdd() (int, error) {
 		// 不支持的业务类型
 		return 0, fmt.Errorf("不支持的账单类型: %s", topUp.BizType)
 	}
+}
+
+// CapturePaymentSnapshot 固化支付订单的入账额度和渠道实际收款金额。
+// 应在支付订单创建时调用。历史订单的零值快照仍由 GetQuotaToAdd 兼容处理。
+func (topUp *TopUp) CapturePaymentSnapshot(checkoutMoney float64) error {
+	if topUp == nil || topUp.GetBizType() != TopUpBizTypePayment {
+		return errors.New("无效的充值订单")
+	}
+	var quota int
+	var err error
+	if topUp.GetBizType() == TopUpBizTypePayment && topUp.PaymentMethod == PaymentMethodCrypto {
+		// Money already stores the USD-equivalent amount captured when the crypto
+		// order was created. Using it here avoids re-reading a mutable CNY rate.
+		quota, err = creditQuotaFromMoney(topUp.Money, "加密货币充值")
+	} else {
+		quota, err = topUp.GetQuotaToAdd()
+	}
+	if err != nil {
+		return err
+	}
+	if quota <= 0 {
+		return errors.New("充值入账额度必须大于零")
+	}
+	if math.IsNaN(checkoutMoney) || math.IsInf(checkoutMoney, 0) || checkoutMoney <= 0 {
+		return errors.New("支付金额无效")
+	}
+	topUp.CreditQuota = int64(quota)
+	topUp.CheckoutMoney = decimal.NewFromFloat(checkoutMoney).Round(6).InexactFloat64()
+	return nil
 }
 
 // asyncIncrUserQuotaCache 异步增加用户额度缓存

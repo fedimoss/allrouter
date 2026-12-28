@@ -389,6 +389,9 @@ func RequestCryptoPay(c *gin.Context) {
 			Currency:      symbol,                              // 展示币种符号
 			OriginalMoney: float64(req.Amount),                 // 原始本地币种金额
 		}
+		if err := topUp.CapturePaymentSnapshot(usdtAmount.InexactFloat64()); err != nil {
+			return err
+		}
 		if err := tx.Create(&topUp).Error; err != nil {
 			return err
 		}

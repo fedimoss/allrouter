@@ -119,6 +119,10 @@ func (*CreemAdaptor) RequestPay(c *gin.Context, req *CreemPayRequest) {
 		CreateTime:    time.Now().Unix(),
 		Status:        common.TopUpStatusPending,
 	}
+	if err := topUp.CapturePaymentSnapshot(selectedProduct.Price); err != nil {
+		c.JSON(http.StatusOK, gin.H{"message": "error", "data": "充值订单金额无效"})
+		return
+	}
 	err = topUp.Insert()
 	if err != nil {
 		log.Printf("创建Creem订单失败: %v", err)
