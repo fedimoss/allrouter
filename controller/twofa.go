@@ -98,7 +98,7 @@ func Setup2FA(c *gin.Context) {
 	if existing != nil {
 		// 更新现有记录
 		twoFA.Id = existing.Id
-		err = twoFA.Update()
+		err = twoFA.UpdateSecret(twoFA.Secret)
 	} else {
 		// 创建新记录
 		err = twoFA.Create()
@@ -177,7 +177,15 @@ func Enable2FA(c *gin.Context) {
 		return
 	}
 
-	if !common.ValidateTOTPCode(twoFA.Secret, cleanCode) {
+	valid, err := twoFA.ValidateTOTPAndUpdateUsage(cleanCode)
+	if err != nil {
+		c.JSON(http.StatusOK, gin.H{
+			"success": false,
+			"message": err.Error(),
+		})
+		return
+	}
+	if !valid {
 		c.JSON(http.StatusOK, gin.H{
 			"success": false,
 			"message": "验证码或备用码错误，请重试",
@@ -234,7 +242,14 @@ func Disable2FA(c *gin.Context) {
 
 	if err == nil {
 		// 尝试验证TOTP
-		isValidTOTP, _ = twoFA.ValidateTOTPAndUpdateUsage(cleanCode)
+		isValidTOTP, err = twoFA.ValidateTOTPAndUpdateUsage(cleanCode)
+		if err != nil {
+			c.JSON(http.StatusOK, gin.H{
+				"success": false,
+				"message": err.Error(),
+			})
+			return
+		}
 	}
 
 	if !isValidTOTP {
@@ -454,7 +469,14 @@ func Verify2FALogin(c *gin.Context) {
 
 	if err == nil {
 		// 尝试验证TOTP
-		isValidTOTP, _ = twoFA.ValidateTOTPAndUpdateUsage(cleanCode)
+		isValidTOTP, err = twoFA.ValidateTOTPAndUpdateUsage(cleanCode)
+		if err != nil {
+			c.JSON(http.StatusOK, gin.H{
+				"success": false,
+				"message": err.Error(),
+			})
+			return
+		}
 	}
 
 	if !isValidTOTP {

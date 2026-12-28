@@ -1311,15 +1311,23 @@ func (o *SubscriptionOrder) Update() error {
 	})
 }
 
-func GetSubscriptionOrderByTradeNo(tradeNo string) *SubscriptionOrder {
+func GetSubscriptionOrderByTradeNoWithError(tradeNo string) (*SubscriptionOrder, error) {
 	if tradeNo == "" {
-		return nil
+		return nil, gorm.ErrRecordNotFound
 	}
 	var order SubscriptionOrder
 	if err := DB.Where("trade_no = ?", tradeNo).First(&order).Error; err != nil {
+		return nil, err
+	}
+	return &order, nil
+}
+
+func GetSubscriptionOrderByTradeNo(tradeNo string) *SubscriptionOrder {
+	order, err := GetSubscriptionOrderByTradeNoWithError(tradeNo)
+	if err != nil {
 		return nil
 	}
-	return &order
+	return order
 }
 
 // GetSubscriptionOrderByID returns a subscription order by primary key.
@@ -3420,7 +3428,10 @@ func completeSubscriptionOrderTx(tx *gorm.DB, tradeNo string, providerPayload st
 	result := &subscriptionCompletionResult{}
 	var order SubscriptionOrder
 	if err := tx.Clauses(clause.Locking{Strength: "UPDATE"}).Where(refCol+" = ?", tradeNo).First(&order).Error; err != nil {
-		return nil, ErrSubscriptionOrderNotFound
+		if errors.Is(err, gorm.ErrRecordNotFound) {
+			return nil, ErrSubscriptionOrderNotFound
+		}
+		return nil, err
 	}
 	// 订阅补单/回调处理时，必须确认当前回调网关和本地订单支付方式一致。
 	if expectedPaymentMethod != "" && order.PaymentMethod != expectedPaymentMethod {

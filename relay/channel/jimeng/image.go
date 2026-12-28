@@ -1,11 +1,12 @@
 package jimeng
 
 import (
-	"encoding/json"
 	"fmt"
 	"io"
 	"net/http"
+	"strings"
 
+	"github.com/QuantumNous/new-api/common"
 	"github.com/QuantumNous/new-api/dto"
 	relaycommon "github.com/QuantumNous/new-api/relay/common"
 	"github.com/QuantumNous/new-api/service"
@@ -34,15 +35,30 @@ func responseJimeng2OpenAIImage(_ *gin.Context, response *ImageResponse, info *r
 		Created: info.StartTime.Unix(),
 	}
 
+	base64Count := 0
 	for _, base64Data := range response.Data.BinaryDataBase64 {
+		if strings.TrimSpace(base64Data) == "" {
+			continue
+		}
+		base64Count++
 		imageResponse.Data = append(imageResponse.Data, dto.ImageData{
 			B64Json: base64Data,
 		})
 	}
+	urlCount := 0
 	for _, imageUrl := range response.Data.ImageUrls {
+		if strings.TrimSpace(imageUrl) == "" {
+			continue
+		}
+		urlCount++
 		imageResponse.Data = append(imageResponse.Data, dto.ImageData{
 			Url: imageUrl,
 		})
+	}
+	if info != nil {
+		// Jimeng may expose the same generated image in both arrays. Count the
+		// larger non-empty representation set instead of adding both arrays.
+		info.PriceData.AddOtherRatio("n", float64(max(base64Count, urlCount)))
 	}
 
 	return &imageResponse
@@ -57,7 +73,7 @@ func jimengImageHandler(c *gin.Context, resp *http.Response, info *relaycommon.R
 	}
 	service.CloseResponseBodyGracefully(resp)
 
-	err = json.Unmarshal(responseBody, &jimengResponse)
+	err = common.Unmarshal(responseBody, &jimengResponse)
 	if err != nil {
 		return nil, types.NewOpenAIError(err, types.ErrorCodeBadResponseBody, http.StatusInternalServerError)
 	}
@@ -74,7 +90,7 @@ func jimengImageHandler(c *gin.Context, resp *http.Response, info *relaycommon.R
 
 	// Convert Jimeng response to OpenAI format
 	fullTextResponse := responseJimeng2OpenAIImage(c, &jimengResponse, info)
-	jsonResponse, err := json.Marshal(fullTextResponse)
+	jsonResponse, err := common.Marshal(fullTextResponse)
 	if err != nil {
 		return nil, types.NewError(err, types.ErrorCodeBadResponseBody)
 	}

@@ -2,12 +2,23 @@ package service
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"strings"
 
 	"github.com/QuantumNous/new-api/model"
 	"github.com/QuantumNous/new-api/setting"
 	pancake "github.com/waffo-com/waffo-pancake-sdk-go"
+	"gorm.io/gorm"
+)
+
+var (
+	// ErrWaffoPancakeOrderNotFound marks a signed event whose order is absent
+	// from the local database. A permanent mismatch can be acknowledged.
+	ErrWaffoPancakeOrderNotFound = errors.New("waffo pancake order not found")
+	// ErrWaffoPancakeOrderLookup marks a database failure while resolving a
+	// signed event. The provider must retry these events.
+	ErrWaffoPancakeOrderLookup = errors.New("waffo pancake order lookup failed")
 )
 
 // WaffoPancakePriceSnapshot is the per-session price override sent with checkout.
@@ -236,9 +247,15 @@ func ResolveWaffoPancakeTradeNo(event *WaffoPancakeWebhookEvent) (string, error)
 	if tradeNo == "" {
 		return "", fmt.Errorf("missing webhook orderId")
 	}
-	topUp := model.GetTopUpByTradeNo(tradeNo)
-	if topUp == nil || topUp.PaymentProvider != model.PaymentProviderWaffoPancake {
-		return "", fmt.Errorf("waffo pancake order not found for webhook orderId=%s", tradeNo)
+	topUp, err := model.GetTopUpByTradeNoWithError(tradeNo)
+	if err != nil {
+		if errors.Is(err, gorm.ErrRecordNotFound) {
+			return "", fmt.Errorf("%w for webhook orderId=%s", ErrWaffoPancakeOrderNotFound, tradeNo)
+		}
+		return "", fmt.Errorf("%w for webhook orderId=%s: %v", ErrWaffoPancakeOrderLookup, tradeNo, err)
+	}
+	if topUp.PaymentProvider != model.PaymentProviderWaffoPancake {
+		return "", fmt.Errorf("%w for webhook orderId=%s", ErrWaffoPancakeOrderNotFound, tradeNo)
 	}
 	expectedIdentity := WaffoPancakeBuyerIdentityFromUserID(topUp.UserId)
 	actualIdentity := strings.TrimSpace(event.Data.MerchantProvidedBuyerIdentity)
@@ -266,8 +283,14 @@ func ResolveWaffoPancakeSubscriptionTradeNo(event *WaffoPancakeWebhookEvent) (st
 	if tradeNo == "" {
 		return "", fmt.Errorf("missing webhook orderId")
 	}
-	order := model.GetSubscriptionOrderByTradeNo(tradeNo)
-	if order == nil || order.PaymentProvider != model.PaymentProviderWaffoPancake {
+	order, err := model.GetSubscriptionOrderByTradeNoWithError(tradeNo)
+	if err != nil {
+		if errors.Is(err, gorm.ErrRecordNotFound) {
+			return "", fmt.Errorf("%w for webhook orderId=%s", ErrWaffoPancakeOrderNotFound, tradeNo)
+		}
+		return "", fmt.Errorf("%w for webhook orderId=%s: %v", ErrWaffoPancakeOrderLookup, tradeNo, err)
+	}
+	if order.PaymentProvider != model.PaymentProviderWaffoPancake {
 		return "", fmt.Errorf("waffo pancake subscription order not found for webhook orderId=%s", tradeNo)
 	}
 	expectedIdentity := WaffoPancakeBuyerIdentityFromUserID(order.UserId)

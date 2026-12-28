@@ -16,6 +16,7 @@ import (
 	"github.com/bytedance/gopkg/util/gopool"
 	"github.com/shopspring/decimal"
 	"gorm.io/gorm"
+	"gorm.io/gorm/clause"
 )
 
 // TopUp 充值记录数据模型
@@ -280,6 +281,37 @@ func (topUp *TopUp) CanManualComplete() bool {
 	return topUp.GetBizType() == TopUpBizTypePayment
 }
 
+func creditQuotaFromDecimal(value decimal.Decimal, source string) (int, error) {
+	if value.LessThanOrEqual(decimal.Zero) {
+		return 0, fmt.Errorf("无效的%s额度", source)
+	}
+	quota, err := common.WalletQuotaFromDecimalStrict(value)
+	if err != nil || quota <= 0 {
+		if err != nil {
+			return 0, fmt.Errorf("%s额度超过系统上限: %w", source, err)
+		}
+		return 0, fmt.Errorf("无效的%s额度", source)
+	}
+	return quota, nil
+}
+
+func creditQuotaFromAmount(amount int64, source string) (int, error) {
+	return creditQuotaFromDecimal(decimal.NewFromInt(amount), source)
+}
+
+func creditQuotaFromMoney(money float64, source string) (int, error) {
+	if math.IsNaN(money) || math.IsInf(money, 0) || money <= 0 {
+		return 0, fmt.Errorf("无效的%s金额", source)
+	}
+	if math.IsNaN(common.QuotaPerUnit) || math.IsInf(common.QuotaPerUnit, 0) || common.QuotaPerUnit <= 0 {
+		return 0, errors.New("系统充值倍率无效")
+	}
+	return creditQuotaFromDecimal(
+		decimal.NewFromFloat(money).Mul(decimal.NewFromFloat(common.QuotaPerUnit)),
+		source,
+	)
+}
+
 // GetQuotaToAdd 计算应该给用户增加的额度
 // 根据不同的业务类型和支付方式计算实际到账额度
 // 返回：实际到账额度、错误信息
@@ -291,10 +323,7 @@ func (topUp *TopUp) GetQuotaToAdd() (int, error) {
 	switch topUp.GetBizType() {
 	case TopUpBizTypeRedemption:
 		// 兑换码充值：直接使用 Amount 字段的值
-		if topUp.Amount <= 0 {
-			return 0, errors.New("无效的兑换额度")
-		}
-		return int(topUp.Amount), nil
+		return creditQuotaFromAmount(topUp.Amount, "兑换")
 	case TopUpBizTypeSubscription:
 		// 订阅账单：不支持直接补单，返回错误
 		return 0, errors.New("订阅账单不支持直接补单")
@@ -304,36 +333,41 @@ func (topUp *TopUp) GetQuotaToAdd() (int, error) {
 		// 服务商两类收入(provider_profit 分润、provider_subscription 订阅收入)都把最终额度直接存在 Amount 字段，
 		// 因此直接返回 Amount，不走 Money × QuotaPerUnit 的换算路径。
 		case TopUpPaymentMethodProviderProfit, TopUpPaymentMethodProviderSubscription:
-			if topUp.Amount <= 0 {
-				return 0, errors.New("无效的服务商分账额度")
-			}
-			return int(topUp.Amount), nil
+			return creditQuotaFromAmount(topUp.Amount, "服务商分账")
 		case "stripe", "wxpay", "alipay", PaymentProviderLakala:
 			// Stripe 与人民币扫码网关的 Money 字段都存储美元等值金额，直接按 Money × QuotaPerUnit 换算。
 			// 人民币网关的实际扣款金额保存在 OriginalMoney 中，仅用于回调金额校验。
-			return int(decimal.NewFromFloat(topUp.Money).Mul(decimal.NewFromFloat(common.QuotaPerUnit)).IntPart()), nil
+			return creditQuotaFromMoney(topUp.Money, "充值")
 		case "crypto":
 			// 加密货币充值：使用原始币种金额（OriginalMoney）换算，而非 USDT 金额（Money）
 			// 与 Stripe 逻辑一致：美元金额 × QuotaPerUnit；人民币金额先转美元再 × QuotaPerUnit
 			money := topUp.OriginalMoney
 			if topUp.Currency == "¥" {
-				if config, err := GetCurrencyConfig("CNY"); err == nil && config.UnitPrice > 0 {
-					money = money / config.UnitPrice
+				config, err := GetCurrencyConfig("CNY")
+				if err != nil || config.UnitPrice <= 0 || math.IsNaN(config.UnitPrice) || math.IsInf(config.UnitPrice, 0) {
+					return 0, errors.New("人民币汇率配置无效")
 				}
+				money = money / config.UnitPrice
 			}
-			return int(decimal.NewFromFloat(money).Mul(decimal.NewFromFloat(common.QuotaPerUnit)).IntPart()), nil
+			return creditQuotaFromMoney(money, "加密货币充值")
 		case "creem":
 			// Creem 支付：直接使用 Amount 字段的值（已经是最终额度）
-			if topUp.Amount <= 0 {
-				return 0, errors.New("无效的充值额度")
-			}
-			return int(topUp.Amount), nil
+			return creditQuotaFromAmount(topUp.Amount, "充值")
 		case "":
 			// 支付方式缺失：无法安全计算，返回错误
 			return 0, errors.New("订单支付方式缺失，无法安全计算充值额度")
 		default:
 			// 其他支付方式：按正常公式计算（Amount × QuotaPerUnit）
-			return int(decimal.NewFromInt(topUp.Amount).Mul(decimal.NewFromFloat(common.QuotaPerUnit)).IntPart()), nil
+			if topUp.Amount <= 0 {
+				return 0, errors.New("无效的充值金额")
+			}
+			if math.IsNaN(common.QuotaPerUnit) || math.IsInf(common.QuotaPerUnit, 0) || common.QuotaPerUnit <= 0 {
+				return 0, errors.New("系统充值倍率无效")
+			}
+			return creditQuotaFromDecimal(
+				decimal.NewFromInt(topUp.Amount).Mul(decimal.NewFromFloat(common.QuotaPerUnit)),
+				"充值",
+			)
 		}
 	default:
 		// 不支持的业务类型
@@ -512,9 +546,10 @@ func formatStripeTopUpSuccessLog(topUp *TopUp) string {
 }
 
 var (
-	ErrPaymentMethodMismatch = errors.New("payment method mismatch")
-	ErrTopUpNotFound         = errors.New("topup not found")
-	ErrTopUpStatusInvalid    = errors.New("topup status invalid")
+	ErrPaymentMethodMismatch  = errors.New("payment method mismatch")
+	ErrTopUpNotFound          = errors.New("topup not found")
+	ErrTopUpStatusInvalid     = errors.New("topup status invalid")
+	ErrTopUpSettlementInvalid = errors.New("topup settlement invalid")
 )
 
 func (topUp *TopUp) Insert() error {
@@ -546,14 +581,24 @@ func GetTopUpById(id int) *TopUp {
 	return topUp
 }
 
+// GetTopUpByTradeNoWithError returns the lookup error so webhook callers can
+// distinguish an absent order from a database failure. The legacy helper below
+// intentionally keeps its nil-on-error contract for callers that do not need
+// retry classification.
+func GetTopUpByTradeNoWithError(tradeNo string) (*TopUp, error) {
+	var topUp TopUp
+	if err := DB.Where("trade_no = ?", tradeNo).First(&topUp).Error; err != nil {
+		return nil, err
+	}
+	topUp.BizType = topUp.GetBizType()
+	return &topUp, nil
+}
+
 func GetTopUpByTradeNo(tradeNo string) *TopUp {
-	var topUp *TopUp
-	var err error
-	err = DB.Where("trade_no = ?", tradeNo).First(&topUp).Error
+	topUp, err := GetTopUpByTradeNoWithError(tradeNo)
 	if err != nil {
 		return nil
 	}
-	topUp.BizType = topUp.GetBizType()
 	return topUp
 }
 
@@ -619,9 +664,12 @@ func Recharge(referenceId string, customerId string) (err error) {
 	// 使用事务处理，确保数据一致性
 	err = DB.Transaction(func(tx *gorm.DB) error {
 		// 使用 FOR UPDATE 锁定订单，防止并发重复处理
-		err := tx.Set("gorm:query_option", "FOR UPDATE").Where(refCol+" = ?", referenceId).First(topUp).Error
+		err := tx.Clauses(clause.Locking{Strength: "UPDATE"}).Where(refCol+" = ?", referenceId).First(topUp).Error
 		if err != nil {
-			return errors.New("充值订单不存在")
+			if errors.Is(err, gorm.ErrRecordNotFound) {
+				return ErrTopUpNotFound
+			}
+			return err
 		}
 		topUp.BizType = topUp.GetBizType()
 
@@ -637,12 +685,12 @@ func Recharge(referenceId string, customerId string) (err error) {
 
 		// 状态检查：必须是待支付状态才能处理
 		if topUp.Status != common.TopUpStatusPending {
-			return errors.New("充值订单状态错误")
+			return fmt.Errorf("%w: 充值订单状态错误", ErrTopUpStatusInvalid)
 		}
 
 		// 业务类型检查：只处理 payment 类型的充值
 		if topUp.GetBizType() != TopUpBizTypePayment {
-			return errors.New("账单类型错误")
+			return fmt.Errorf("%w: 账单类型错误", ErrTopUpStatusInvalid)
 		}
 
 		// 更新订单状态为完成
@@ -656,7 +704,7 @@ func Recharge(referenceId string, customerId string) (err error) {
 		// 计算实际到账额度
 		quotaToAdd, err = topUp.GetQuotaToAdd()
 		if err != nil {
-			return err
+			return fmt.Errorf("%w: %w", ErrTopUpSettlementInvalid, err)
 		}
 
 		// 更新用户额度，同时保存 Stripe 客户ID
@@ -676,8 +724,14 @@ func Recharge(referenceId string, customerId string) (err error) {
 	})
 
 	if err != nil {
+		if errors.Is(err, ErrPaymentMethodMismatch) ||
+			errors.Is(err, ErrTopUpNotFound) ||
+			errors.Is(err, ErrTopUpStatusInvalid) ||
+			errors.Is(err, ErrTopUpSettlementInvalid) {
+			return err
+		}
 		common.SysError("topup failed: " + err.Error())
-		return errors.New("充值失败，请稍后重试")
+		return fmt.Errorf("充值失败，请稍后重试: %w", err)
 	}
 	if !completedNow {
 		return nil
@@ -1404,11 +1458,9 @@ func RechargeWaffo(tradeNo string) (err error) {
 			return errors.New("充值订单状态错误")
 		}
 
-		dAmount := decimal.NewFromInt(topUp.Amount)
-		dQuotaPerUnit := decimal.NewFromFloat(common.QuotaPerUnit)
-		quotaToAdd = int(dAmount.Mul(dQuotaPerUnit).IntPart())
-		if quotaToAdd <= 0 {
-			return errors.New("无效的充值额度")
+		quotaToAdd, err = topUp.GetQuotaToAdd()
+		if err != nil {
+			return err
 		}
 
 		topUp.CompleteTime = common.GetTimestamp()

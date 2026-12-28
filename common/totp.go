@@ -2,10 +2,12 @@ package common
 
 import (
 	"crypto/rand"
+	"crypto/subtle"
 	"fmt"
 	"os"
 	"strconv"
 	"strings"
+	"time"
 
 	"github.com/pquerna/otp"
 	"github.com/pquerna/otp/totp"
@@ -19,6 +21,7 @@ const (
 	// 限制配置
 	MaxFailAttempts = 5   // 最大失败尝试次数
 	LockoutDuration = 300 // 锁定时间（秒）
+	TOTPPeriod      = 30  // TOTP 时间步长（秒）
 )
 
 // GenerateTOTPSecret 生成TOTP密钥和配置
@@ -33,16 +36,46 @@ func GenerateTOTPSecret(accountName string) (*otp.Key, error) {
 	})
 }
 
-// ValidateTOTPCode 验证TOTP验证码
-func ValidateTOTPCode(secret, code string) bool {
-	// 清理验证码格式
+// ValidateTOTPCodeAndGetStep verifies a TOTP code and returns the exact time
+// step that matched. The step is used by the model layer for atomic replay
+// protection. The validation window matches totp.Validate with a one-step
+// skew in either direction.
+func ValidateTOTPCodeAndGetStep(secret, code string) (int64, bool) {
+	return validateTOTPCodeAt(secret, code, time.Now().UTC())
+}
+
+func validateTOTPCodeAt(secret, code string, now time.Time) (int64, bool) {
 	cleanCode := strings.ReplaceAll(code, " ", "")
 	if len(cleanCode) != 6 {
-		return false
+		return 0, false
 	}
 
-	// 验证验证码
-	return totp.Validate(cleanCode, secret)
+	currentStep := now.UTC().Unix() / TOTPPeriod
+	for _, offset := range []int64{0, 1, -1} {
+		step := currentStep + offset
+		if step < 0 {
+			continue
+		}
+		candidate, err := totp.GenerateCodeCustom(secret, time.Unix(step*TOTPPeriod, 0).UTC(), totp.ValidateOpts{
+			Period:    TOTPPeriod,
+			Skew:      0,
+			Digits:    otp.DigitsSix,
+			Algorithm: otp.AlgorithmSHA1,
+		})
+		if err != nil {
+			continue
+		}
+		if subtle.ConstantTimeCompare([]byte(candidate), []byte(cleanCode)) == 1 {
+			return step, true
+		}
+	}
+	return 0, false
+}
+
+// ValidateTOTPCode 验证TOTP验证码
+func ValidateTOTPCode(secret, code string) bool {
+	_, valid := ValidateTOTPCodeAndGetStep(secret, code)
+	return valid
 }
 
 // GenerateBackupCodes 生成备用恢复码

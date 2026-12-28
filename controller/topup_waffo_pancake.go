@@ -1,6 +1,7 @@
 package controller
 
 import (
+	"errors"
 	"fmt"
 	"io"
 	"net/http"
@@ -16,6 +17,7 @@ import (
 	"github.com/gin-gonic/gin"
 	"github.com/shopspring/decimal"
 	"github.com/thanhpk/randstr"
+	"gorm.io/gorm"
 )
 
 type WaffoPancakePayRequest struct {
@@ -503,6 +505,12 @@ func WaffoPancakeWebhook(c *gin.Context) {
 	if isSubscription {
 		tradeNo, err := service.ResolveWaffoPancakeSubscriptionTradeNo(event)
 		if err != nil {
+			if errors.Is(err, service.ErrWaffoPancakeOrderLookup) {
+				logger.LogError(c.Request.Context(), err.Error())
+				c.Header("Retry-After", "1")
+				c.String(http.StatusServiceUnavailable, "retry")
+				return
+			}
 			logger.LogError(c.Request.Context(), fmt.Sprintf(
 				"Waffo Pancake webhook 订阅订单解析失败 event_id=%s order_id=%s buyer_identity=%q client_ip=%s error=%q",
 				event.ID, event.Data.OrderID, event.Data.MerchantProvidedBuyerIdentity, c.ClientIP(), err.Error(),
@@ -515,7 +523,20 @@ func WaffoPancakeWebhook(c *gin.Context) {
 		// Validate the amount and currency against the immutable local checkout
 		// snapshot before granting the subscription.  A signed event can still
 		// belong to a different product/price if a merchant account is reused.
-		order := model.GetSubscriptionOrderByTradeNo(tradeNo)
+		order, lookupErr := model.GetSubscriptionOrderByTradeNoWithError(tradeNo)
+		if lookupErr != nil {
+			logger.LogError(c.Request.Context(), fmt.Sprintf(
+				"Waffo Pancake subscription order lookup failed trade_no=%s event_id=%s error=%q",
+				tradeNo, event.ID, lookupErr.Error(),
+			))
+			if !errors.Is(lookupErr, gorm.ErrRecordNotFound) {
+				c.Header("Retry-After", "1")
+				c.String(http.StatusServiceUnavailable, "retry")
+				return
+			}
+			c.String(http.StatusOK, "OK")
+			return
+		}
 		if !subscriptionWaffoPancakePaymentMatches(order, event) {
 			logger.LogError(c.Request.Context(), fmt.Sprintf(
 				"Waffo Pancake 订阅金额或币种校验失败 trade_no=%s event_id=%s amount=%q currency=%q",
@@ -545,6 +566,11 @@ func WaffoPancakeWebhook(c *gin.Context) {
 			"Waffo Pancake webhook 订单解析失败 event_id=%s order_id=%s buyer_identity=%q client_ip=%s error=%q",
 			event.ID, event.Data.OrderID, event.Data.MerchantProvidedBuyerIdentity, c.ClientIP(), err.Error(),
 		))
+		if errors.Is(err, service.ErrWaffoPancakeOrderLookup) {
+			c.Header("Retry-After", "1")
+			c.String(http.StatusServiceUnavailable, "retry")
+			return
+		}
 		c.String(http.StatusOK, "OK")
 		return
 	}

@@ -23,6 +23,7 @@ import (
 	stripeprice "github.com/stripe/stripe-go/v81/price"
 	"github.com/stripe/stripe-go/v81/webhook"
 	"github.com/thanhpk/randstr"
+	"gorm.io/gorm"
 )
 
 const (
@@ -30,6 +31,40 @@ const (
 )
 
 var stripeAdaptor = &StripeAdaptor{}
+
+type stripeWebhookError struct {
+	err       error
+	permanent bool
+}
+
+func (e *stripeWebhookError) Error() string {
+	if e == nil || e.err == nil {
+		return "stripe webhook processing failed"
+	}
+	return e.err.Error()
+}
+
+func (e *stripeWebhookError) Unwrap() error {
+	if e == nil {
+		return nil
+	}
+	return e.err
+}
+
+func stripePermanentWebhookError(err error) error {
+	if err == nil {
+		return nil
+	}
+	return &stripeWebhookError{err: err, permanent: true}
+}
+
+func stripeWebhookStatus(err error) int {
+	var webhookErr *stripeWebhookError
+	if errors.As(err, &webhookErr) && webhookErr.permanent {
+		return http.StatusOK
+	}
+	return http.StatusServiceUnavailable
+}
 
 // StripePayRequest represents a payment request for Stripe checkout.
 type StripePayRequest struct {
@@ -248,7 +283,11 @@ func StripeWebhook(c *gin.Context) {
 	}
 	if handlerErr != nil {
 		log.Printf("Stripe Webhook处理失败: %v\n", handlerErr)
-		c.AbortWithStatus(http.StatusInternalServerError)
+		status := stripeWebhookStatus(handlerErr)
+		if status == http.StatusServiceUnavailable {
+			c.Header("Retry-After", "1")
+		}
+		c.AbortWithStatus(status)
 		return
 	}
 
@@ -322,10 +361,13 @@ func sessionAsyncPaymentFailed(event stripe.Event) error {
 		return err
 	}
 
-	topUp := model.GetTopUpByTradeNo(referenceId)
-	if topUp == nil {
-		log.Println("异步支付失败，充值订单不存在:", referenceId)
-		return nil
+	topUp, topUpLookupErr := model.GetTopUpByTradeNoWithError(referenceId)
+	if topUpLookupErr != nil {
+		if errors.Is(topUpLookupErr, gorm.ErrRecordNotFound) {
+			log.Println("异步支付失败，充值订单不存在:", referenceId)
+			return nil
+		}
+		return topUpLookupErr
 	}
 
 	if topUp.PaymentMethod != PaymentMethodStripe {
@@ -355,7 +397,7 @@ func sessionAsyncPaymentFailed(event stripe.Event) error {
 func fulfillOrder(event stripe.Event, referenceId string, customerId string) error {
 	if len(referenceId) == 0 {
 		log.Println("未提供支付单号")
-		return errors.New("stripe payment reference is missing")
+		return stripePermanentWebhookError(errors.New("stripe payment reference is missing"))
 	}
 
 	LockOrder(referenceId)
@@ -368,17 +410,21 @@ func fulfillOrder(event stripe.Event, referenceId string, customerId string) err
 	}
 
 	// 先尝试按"订阅订单"处理；订阅单金额固定，允许做严格金额校验。
-	if subscriptionOrder := model.GetSubscriptionOrderByTradeNo(referenceId); subscriptionOrder != nil {
+	subscriptionOrder, subscriptionLookupErr := model.GetSubscriptionOrderByTradeNoWithError(referenceId)
+	if subscriptionLookupErr != nil && !errors.Is(subscriptionLookupErr, gorm.ErrRecordNotFound) {
+		return subscriptionLookupErr
+	}
+	if subscriptionOrder != nil {
 		// New subscription orders carry the immutable Stripe Price ID in both
 		// the local snapshot and Checkout Session metadata.  Verify the signed
 		// webhook metadata before amount validation/fulfillment so a session for
 		// another Price (even one with the same amount) cannot complete this
 		// order.  Legacy rows without a product snapshot remain compatible.
 		if !stripeSubscriptionProductMatches(subscriptionOrder, &event) {
-			return fmt.Errorf("stripe subscription product mismatch for %s", referenceId)
+			return stripePermanentWebhookError(fmt.Errorf("stripe subscription product mismatch for %s", referenceId))
 		}
 		if !stripeOrderCurrencyMatches(subscriptionOrder.Currency, event.GetObjectValue("currency")) {
-			return fmt.Errorf("stripe subscription order currency mismatch for %s", referenceId)
+			return stripePermanentWebhookError(fmt.Errorf("stripe subscription order currency mismatch for %s", referenceId))
 		}
 		// 根据回调中的币种，重新计算该订阅订单的预期支付金额
 		// 因为订阅可能使用 USD 或 CNY 的 Stripe Price，金额不同
@@ -389,34 +435,40 @@ func fulfillOrder(event stripe.Event, referenceId string, customerId string) err
 		// 校验 Stripe 回调金额与预期金额是否一致
 		if !stripeAmountTotalMatchesMoney(event.GetObjectValue("amount_total"), expectedPayMoney, event.GetObjectValue("currency")) {
 			log.Printf("Stripe 订阅金额校验失败: ref=%s, callback_amount_total=%s, expected_pay_money=%.2f", referenceId, event.GetObjectValue("amount_total"), expectedPayMoney)
-			return fmt.Errorf("stripe subscription amount mismatch for %s", referenceId)
+			return stripePermanentWebhookError(fmt.Errorf("stripe subscription amount mismatch for %s", referenceId))
 		}
 		if err := model.CompleteSubscriptionOrder(referenceId, common.GetJsonString(payload), PaymentMethodStripe, model.PaymentProviderStripe); err == nil {
 			return nil
 		} else if err != nil && !errors.Is(err, model.ErrSubscriptionOrderNotFound) {
 			log.Println("complete subscription order failed:", err.Error(), referenceId)
+			if errors.Is(err, model.ErrPaymentMethodMismatch) || errors.Is(err, model.ErrSubscriptionOrderStatusInvalid) {
+				return stripePermanentWebhookError(err)
+			}
 			return err
 		}
 	}
 
-	topUp := model.GetTopUpByTradeNo(referenceId)
-	if topUp == nil {
+	topUp, err := model.GetTopUpByTradeNoWithError(referenceId)
+	if err != nil {
 		log.Println("充值订单不存在", referenceId)
-		return fmt.Errorf("stripe order %s not found", referenceId)
+		if errors.Is(err, gorm.ErrRecordNotFound) {
+			return stripePermanentWebhookError(fmt.Errorf("stripe order %s not found", referenceId))
+		}
+		return err
 	}
 	if topUp.PaymentMethod != PaymentMethodStripe {
 		log.Printf("Stripe 充值订单支付方式不匹配: %s, ref: %s", topUp.PaymentMethod, referenceId)
-		return model.ErrPaymentMethodMismatch
+		return stripePermanentWebhookError(model.ErrPaymentMethodMismatch)
 	}
 	// PaymentProvider was added after the first Stripe integration.  Empty is
 	// accepted for legacy rows, but an explicit provider from another gateway
 	// must never be credited by a Stripe callback.
 	if strings.TrimSpace(topUp.PaymentProvider) != "" && topUp.PaymentProvider != model.PaymentProviderStripe {
 		log.Printf("Stripe 充值订单支付服务商不匹配: %s, ref: %s", topUp.PaymentProvider, referenceId)
-		return model.ErrPaymentMethodMismatch
+		return stripePermanentWebhookError(model.ErrPaymentMethodMismatch)
 	}
 	if !stripeOrderCurrencyMatches(topUp.Currency, event.GetObjectValue("currency")) {
-		return fmt.Errorf("stripe order currency mismatch for %s", referenceId)
+		return stripePermanentWebhookError(fmt.Errorf("stripe order currency mismatch for %s", referenceId))
 	}
 
 	// Stripe 充值支持可选促销码。未开启促销码时，严格校验回调金额必须与本地订单一致；
@@ -425,13 +477,19 @@ func fulfillOrder(event stripe.Event, referenceId string, customerId string) err
 		expectedPayMoney := getStripeExpectedPayMoneyFromTopUp(topUp)
 		if !stripeAmountTotalMatchesMoney(event.GetObjectValue("amount_total"), expectedPayMoney, event.GetObjectValue("currency")) {
 			log.Printf("Stripe 充值金额校验失败: ref=%s, callback_amount_total=%s, expected_pay_money=%.2f", referenceId, event.GetObjectValue("amount_total"), expectedPayMoney)
-			return fmt.Errorf("stripe top-up amount mismatch for %s", referenceId)
+			return stripePermanentWebhookError(fmt.Errorf("stripe top-up amount mismatch for %s", referenceId))
 		}
 	}
 
-	err := model.Recharge(referenceId, customerId)
+	err = model.Recharge(referenceId, customerId)
 	if err != nil {
 		log.Println(err.Error(), referenceId)
+		if errors.Is(err, model.ErrPaymentMethodMismatch) ||
+			errors.Is(err, model.ErrTopUpNotFound) ||
+			errors.Is(err, model.ErrTopUpStatusInvalid) ||
+			errors.Is(err, model.ErrTopUpSettlementInvalid) {
+			return stripePermanentWebhookError(err)
+		}
 		return err
 	}
 
@@ -550,10 +608,13 @@ func sessionExpired(event stripe.Event) error {
 		return err
 	}
 
-	topUp := model.GetTopUpByTradeNo(referenceId)
-	if topUp == nil {
-		log.Println("充值订单不存在", referenceId)
-		return nil
+	topUp, topUpLookupErr := model.GetTopUpByTradeNoWithError(referenceId)
+	if topUpLookupErr != nil {
+		if errors.Is(topUpLookupErr, gorm.ErrRecordNotFound) {
+			log.Println("充值订单不存在", referenceId)
+			return nil
+		}
+		return topUpLookupErr
 	}
 	if topUp.PaymentMethod != PaymentMethodStripe {
 		log.Printf("Stripe 过期事件订单支付方式不匹配: %s, ref: %s", topUp.PaymentMethod, referenceId)

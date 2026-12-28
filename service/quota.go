@@ -193,6 +193,7 @@ func PreWssConsumeQuota(ctx *gin.Context, relayInfo *relaycommon.RelayInfo, usag
 		},
 		ModelName:        modelName,
 		UsePrice:         relayInfo.UsePrice,
+		ModelPrice:       relayInfo.PriceData.ModelPrice,
 		ModelRatio:       modelRatio,
 		GroupRatio:       actualGroupRatio,
 		MainSiteDiscount: relayInfo.PriceData.MainSiteDiscount,
@@ -302,6 +303,7 @@ func PostWssConsumeQuota(ctx *gin.Context, relayInfo *relaycommon.RelayInfo, mod
 		},
 		ModelName:        modelName,
 		UsePrice:         usePrice,
+		ModelPrice:       modelPrice,
 		ModelRatio:       modelRatio,
 		GroupRatio:       groupRatio,
 		MainSiteDiscount: relayInfo.PriceData.MainSiteDiscount,
@@ -315,9 +317,6 @@ func PostWssConsumeQuota(ctx *gin.Context, relayInfo *relaycommon.RelayInfo, mod
 		}(),
 	}
 
-	if quotaInfo.MainSiteDiscount.Active() {
-		quotaInfo.ModelPrice = modelPrice
-	}
 	quota, clamp := calculateAudioQuota(quotaInfo)
 	if tieredOk {
 		quota, clamp = composeTieredQuota(relayInfo, tieredQuota, tieredResult, decimal.Zero)
@@ -486,6 +485,7 @@ func PostAudioConsumeQuota(ctx *gin.Context, relayInfo *relaycommon.RelayInfo, u
 		},
 		ModelName:        relayInfo.OriginModelName,
 		UsePrice:         usePrice,
+		ModelPrice:       modelPrice,
 		ModelRatio:       modelRatio,
 		GroupRatio:       groupRatio,
 		MainSiteDiscount: relayInfo.PriceData.MainSiteDiscount,
@@ -499,9 +499,6 @@ func PostAudioConsumeQuota(ctx *gin.Context, relayInfo *relaycommon.RelayInfo, u
 		}(),
 	}
 
-	if quotaInfo.MainSiteDiscount.Active() {
-		quotaInfo.ModelPrice = modelPrice
-	}
 	quota, clamp := calculateAudioQuota(quotaInfo)
 	if tieredOk {
 		quota, clamp = composeTieredQuota(relayInfo, tieredQuota, tieredResult, decimal.Zero)

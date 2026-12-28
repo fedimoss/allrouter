@@ -19,6 +19,7 @@ type TwoFA struct {
 	FailedAttempts int            `json:"failed_attempts" gorm:"default:0"`
 	LockedUntil    *time.Time     `json:"locked_until,omitempty"`
 	LastUsedAt     *time.Time     `json:"last_used_at,omitempty"`
+	LastUsedStep   *int64         `json:"-" gorm:"column:last_used_step"`
 	CreatedAt      time.Time      `json:"created_at"`
 	UpdatedAt      time.Time      `json:"updated_at"`
 	DeletedAt      gorm.DeletedAt `json:"-" gorm:"index"`
@@ -90,7 +91,35 @@ func (t *TwoFA) Update() error {
 	if t.Id == 0 {
 		return errors.New("2FA记录ID不能为空")
 	}
-	return DB.Save(t).Error
+	// Only the conditional update in ValidateTOTPAndUpdateUsage may advance
+	// this marker. Saving a stale instance must never restore an older step.
+	return DB.Omit("last_used_step").Save(t).Error
+}
+
+// UpdateSecret resets usage tracking when a fresh authenticator secret is
+// issued. A step consumed under the old secret must not block its replacement.
+func (t *TwoFA) UpdateSecret(secret string) error {
+	if t.Id == 0 {
+		return errors.New("2FA记录ID不能为空")
+	}
+	result := DB.Model(&TwoFA{}).Where("id = ?", t.Id).Updates(map[string]interface{}{
+		"secret":          secret,
+		"is_enabled":      false,
+		"failed_attempts": 0,
+		"locked_until":    nil,
+		"last_used_at":    nil,
+		"last_used_step":  nil,
+	})
+	if result.Error != nil {
+		return result.Error
+	}
+	t.Secret = secret
+	t.IsEnabled = false
+	t.FailedAttempts = 0
+	t.LockedUntil = nil
+	t.LastUsedAt = nil
+	t.LastUsedStep = nil
+	return nil
 }
 
 // Delete 删除2FA设置
@@ -238,8 +267,10 @@ func (t *TwoFA) ValidateTOTPAndUpdateUsage(code string) (bool, error) {
 		return false, fmt.Errorf("账户已被锁定，请在%v后重试", t.LockedUntil.Format("2006-01-02 15:04:05"))
 	}
 
-	// 验证TOTP码
-	if !common.ValidateTOTPCode(t.Secret, code) {
+	// 验证TOTP码，并记录实际匹配的时间步。允许前后一个时间步，和
+	// common.ValidateTOTPCode 保持一致。
+	step, valid := common.ValidateTOTPCodeAndGetStep(t.Secret, code)
+	if !valid {
 		// 增加失败次数
 		if err := t.IncrementFailedAttempts(); err != nil {
 			common.SysLog("更新2FA失败次数失败: " + err.Error())
@@ -247,15 +278,31 @@ func (t *TwoFA) ValidateTOTPAndUpdateUsage(code string) (bool, error) {
 		return false, nil
 	}
 
-	// 验证成功，重置失败次数并更新最后使用时间
+	// 使用条件更新原子消费时间步，防止同一验证码并发或跨接口重复使用。
 	now := time.Now()
+	result := DB.Model(&TwoFA{}).
+		Where("id = ? AND secret = ? AND (last_used_step IS NULL OR last_used_step < ?)", t.Id, t.Secret, step).
+		Updates(map[string]interface{}{
+			"failed_attempts": 0,
+			"locked_until":    nil,
+			"last_used_at":    now,
+			"last_used_step":  step,
+		})
+	if result.Error != nil {
+		common.SysLog("更新2FA使用记录失败: " + result.Error.Error())
+		return false, result.Error
+	}
+	if result.RowsAffected != 1 {
+		// A valid code whose time step was already consumed is rejected without
+		// counting it as a failed attempt. This keeps replay handling separate
+		// from incorrect-code lockout handling.
+		return false, nil
+	}
+
 	t.FailedAttempts = 0
 	t.LockedUntil = nil
 	t.LastUsedAt = &now
-
-	if err := t.Update(); err != nil {
-		common.SysLog("更新2FA使用记录失败: " + err.Error())
-	}
+	t.LastUsedStep = &step
 
 	return true, nil
 }

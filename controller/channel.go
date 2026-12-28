@@ -427,8 +427,12 @@ func GetChannelKey(c *gin.Context) {
 func validateTwoFactorAuth(twoFA *model.TwoFA, code string) bool {
 	// 尝试验证TOTP
 	if cleanCode, err := common.ValidateNumericCode(code); err == nil {
-		if isValid, _ := twoFA.ValidateTOTPAndUpdateUsage(cleanCode); isValid {
-			return true
+		if isValid, validationErr := twoFA.ValidateTOTPAndUpdateUsage(cleanCode); validationErr == nil {
+			if isValid {
+				return true
+			}
+		} else {
+			return false
 		}
 	}
 

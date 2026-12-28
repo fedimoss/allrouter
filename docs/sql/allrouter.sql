@@ -3305,6 +3305,7 @@ CREATE TABLE two_fas (
     failed_attempts bigint DEFAULT 0,
     locked_until timestamp with time zone,
     last_used_at timestamp with time zone,
+    last_used_step bigint,
     created_at timestamp with time zone,
     updated_at timestamp with time zone,
     deleted_at timestamp with time zone

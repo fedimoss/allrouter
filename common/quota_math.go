@@ -8,8 +8,9 @@ import (
 )
 
 const (
-	MaxQuota = math.MaxInt32
-	MinQuota = math.MinInt32
+	MaxQuota       = math.MaxInt32
+	MinQuota       = math.MinInt32
+	MaxWalletQuota = MaxQuota
 )
 
 const (
@@ -89,6 +90,17 @@ func QuotaFromDecimalChecked(value decimal.Decimal) (int, *QuotaClamp) {
 		return MinQuota, &QuotaClamp{Op: "QuotaFromDecimal", Kind: QuotaClampUnderflow, Original: approx, Clamped: MinQuota}
 	}
 	return int(value.Round(0).IntPart()), nil
+}
+
+// WalletQuotaFromDecimalStrict converts a wallet or top-up amount without
+// saturating it and keeps the stored balance within the supported quota range.
+func WalletQuotaFromDecimalStrict(value decimal.Decimal) (int, error) {
+	integer := value.Truncate(0)
+	max := decimal.NewFromInt(MaxWalletQuota)
+	if integer.GreaterThan(max) || integer.LessThan(max.Neg()) {
+		return 0, fmt.Errorf("wallet quota is outside the supported range")
+	}
+	return int(integer.IntPart()), nil
 }
 
 func SafeIntFromUint(value uint) int {
