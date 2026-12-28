@@ -7641,3 +7641,12 @@ CREATE UNIQUE INDEX IF NOT EXISTS idx_wechat_identity_provider_wechat
     ON wechat_official_identities USING btree (provider_id, wechat_id);
 
 COMMIT;
+
+
+
+ALTER TABLE top_ups
+    ADD COLUMN IF NOT EXISTS credit_quota BIGINT NOT NULL DEFAULT 0,
+    ADD COLUMN IF NOT EXISTS checkout_money NUMERIC(18, 6) NOT NULL DEFAULT 0;
+
+COMMENT ON COLUMN top_ups.credit_quota IS '入账额度快照，0 表示历史订单或未设置';
+COMMENT ON COLUMN top_ups.checkout_money IS '下单时支付渠道金额快照';
