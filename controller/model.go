@@ -160,6 +160,21 @@ func buildOpenAIModel(modelName string, ownerByModel map[string]string) dto.Open
 	return buildOpenAIModelWithBaseModel(modelName, modelName, ownerByModel)
 }
 
+// getSupportedEndpointTypes ensures the pricing/ability cache is initialized
+// before reading a model's endpoint capabilities.  The list and detail model
+// endpoints both use this helper so they cannot diverge (the static model
+// registry does not carry endpoint metadata itself).
+func getSupportedEndpointTypes(modelName string) []constant.EndpointType {
+	if model.DB != nil {
+		model.GetPricing()
+	}
+	endpoints := model.GetModelSupportEndpointTypes(modelName)
+	if endpoints == nil {
+		return []constant.EndpointType{}
+	}
+	return endpoints
+}
+
 // buildOpenAIModelWithBaseModel 用 base model 查询静态元数据和 endpoint 能力，
 // 但对外暴露的 id 始终使用调用方传入的 public model。
 func buildOpenAIModelWithBaseModel(modelName, baseModelName string, ownerByModel map[string]string) dto.OpenAIModels {
@@ -182,7 +197,7 @@ func buildOpenAIModelWithBaseModel(modelName, baseModelName string, ownerByModel
 	if owner, ok := ownerByModel[modelName]; ok && owner != "" {
 		oaiModel.OwnedBy = owner
 	}
-	oaiModel.SupportedEndpointTypes = model.GetModelSupportEndpointTypes(baseModelName)
+	oaiModel.SupportedEndpointTypes = getSupportedEndpointTypes(baseModelName)
 	return oaiModel
 }
 
@@ -451,6 +466,10 @@ func EnabledListModels(c *gin.Context) {
 func RetrieveModel(c *gin.Context, modelType int) {
 	modelId := c.Param("model")
 	if aiModel, ok := openAIModelsMap[modelId]; ok {
+		// Keep GET /v1/models/:model consistent with the list response.  Static
+		// model metadata is initialized at process start and does not include the
+		// endpoint capabilities derived from enabled channel abilities.
+		aiModel.SupportedEndpointTypes = getSupportedEndpointTypes(modelId)
 		switch modelType {
 		case constant.ChannelTypeAnthropic:
 			c.JSON(200, dto.AnthropicModel{
