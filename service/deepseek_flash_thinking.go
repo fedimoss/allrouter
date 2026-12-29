@@ -9,8 +9,11 @@ import (
 	"github.com/QuantumNous/new-api/types"
 )
 
-// convertDeepSeekFlashMessagesThinking 把 Messages 思考参数转换为 DeepSeek Flash 的 Chat 参数。
+// convertDeepSeekFlashMessagesThinking 把 Messages 思考参数折算为 DeepSeek Flash 的 Chat reasoning_effort。
 // budget_tokens 按官方兼容规则忽略，实际强度由 output_config.effort 决定。
+// 不写入 DeepSeek 私有的 thinking 开关：该字段不属于 OpenAI Chat Completions 标准，
+// 经 LiteLLM 等 OpenAI 兼容网关转发时会被拒收（UnsupportedParamsError），
+// 思考意图统一由标准的 reasoning_effort 表达。
 func convertDeepSeekFlashMessagesThinking(messages *dto.ClaudeRequest, chat *dto.GeneralOpenAIRequest) error {
 	// invalid 统一构造带字段定位、且禁止重试的请求参数错误。
 	invalid := func(message string) error {
@@ -56,16 +59,8 @@ func convertDeepSeekFlashMessagesThinking(messages *dto.ClaudeRequest, chat *dto
 	if disableByEffort && !explicitEnable {
 		mode = "disabled"
 	}
-	// 序列化最终 thinking 对象，只保留 type，不携带被忽略的预算。
-	thinking, err := common.Marshal(dto.Thinking{Type: mode})
-	if err != nil {
-		// 序列化失败属于网关内部错误，直接向上返回。
-		return err
-	}
-	// 把转换后的开关写回 Chat 请求。
-	chat.THINKING = thinking
+	// 开启时使用折算后的档位；none 在显式开启时没有有效档位，回落默认 high。
 	if mode == "enabled" {
-		// 使用折算后的档位；none 在显式开启时没有有效档位，回落默认 high。
 		chat.ReasoningEffort = mappedEffort
 		if chat.ReasoningEffort == "" {
 			chat.ReasoningEffort = relaycommon.DeepSeekFlashDefaultEffort

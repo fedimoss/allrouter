@@ -19,28 +19,29 @@ import (
 
 func TestConvertClaudeRequestDeepSeekThinking(t *testing.T) {
 	// 对照显式开关和缺省行为，同时覆盖非目标模型与 OpenRouter 的隔离边界。
+	// 所有用例都不应再向 Chat 请求注入 DeepSeek 私有的 thinking 开关。
 	tests := []struct {
-		name, model, thinking, wantThinking, wantEffort, outputConfig string
-		channel                                                       int
+		name, model, thinking, wantEffort, outputConfig string
+		channel                                         int
 	}{
 		// 显式 enabled 带预算时，预算被忽略并使用默认 high。
-		{"enabled ignores budget", "deepseek-v4.1-flash-arm-210", "enabled", `{"type":"enabled"}`, "high", "", constant.ChannelTypeOpenAI},
+		{"enabled ignores budget", "deepseek-v4.1-flash-arm-210", "enabled", "high", "", constant.ChannelTypeOpenAI},
 		// 显式 effort 应覆盖默认 high，不能被适配器改回 high。
-		{"enabled keeps explicit effort", "deepseek-v4.1-flash-arm-210", "enabled", `{"type":"enabled"}`, "max", `{"effort":"max"}`, constant.ChannelTypeOpenAI},
+		{"enabled keeps explicit effort", "deepseek-v4.1-flash-arm-210", "enabled", "max", `{"effort":"max"}`, constant.ChannelTypeOpenAI},
 		// adaptive 同样视为 enabled，并保留显式 max。
-		{"adaptive keeps explicit effort", "deepseek-v4.1-flash-arm-210", "adaptive", `{"type":"enabled"}`, "max", `{"effort":"max"}`, constant.ChannelTypeOpenAI},
+		{"adaptive keeps explicit effort", "deepseek-v4.1-flash-arm-210", "adaptive", "max", `{"effort":"max"}`, constant.ChannelTypeOpenAI},
 		// 未给 effort 时，adaptive 使用默认 high。
-		{"adaptive defaults effort", "deepseek-v4.1-flash-arm-210", "adaptive", `{"type":"enabled"}`, "high", "", constant.ChannelTypeOpenAI},
+		{"adaptive defaults effort", "deepseek-v4.1-flash-arm-210", "adaptive", "high", "", constant.ChannelTypeOpenAI},
 		// 关闭思考优先，预算和 effort 都不应生效。
-		{"disabled ignores budget and effort", "deepseek-v4.1-flash-arm-210", "disabled", `{"type":"disabled"}`, "", `{"effort":"max"}`, constant.ChannelTypeOpenAI},
+		{"disabled ignores budget and effort", "deepseek-v4.1-flash-arm-210", "disabled", "", `{"effort":"max"}`, constant.ChannelTypeOpenAI},
 		// 非 Flash 的 DeepSeek 模型明确关闭时，不生成 effort。
-		{"disabled", "deepseek-v4-flash", "disabled", `{"type":"disabled"}`, "", "", constant.ChannelTypeOpenAI},
+		{"disabled", "deepseek-v4-flash", "disabled", "", "", constant.ChannelTypeOpenAI},
 		// 客户端未传 thinking 时，不额外生成上游思考参数。
-		{"omitted", "deepseek-v4.1-flash-arm-210", "", "", "", "", constant.ChannelTypeOpenAI},
+		{"omitted", "deepseek-v4.1-flash-arm-210", "", "", "", constant.ChannelTypeOpenAI},
 		// 非 DeepSeek 模型不应命中这套专用映射，按通用规则映射为 reasoning_effort。
-		{"different upstream family", "llama-test", "enabled", "", "medium", "", constant.ChannelTypeOpenAI},
+		{"different upstream family", "llama-test", "enabled", "medium", "", constant.ChannelTypeOpenAI},
 		// OpenRouter 继续使用自己的 reasoning 对象，不进入专用映射。
-		{"OpenRouter retains its mapping", "deepseek-v4-flash", "enabled", "", "", "", constant.ChannelTypeOpenRouter},
+		{"OpenRouter retains its mapping", "deepseek-v4-flash", "enabled", "", "", constant.ChannelTypeOpenRouter},
 	}
 	for _, test := range tests {
 		t.Run(test.name, func(t *testing.T) {
@@ -62,11 +63,8 @@ func TestConvertClaudeRequestDeepSeekThinking(t *testing.T) {
 			converted, err := (&Adaptor{}).ConvertClaudeRequest(ctx, info, req)
 			require.NoError(t, err)
 			chat := converted.(*dto.GeneralOpenAIRequest)
-			if test.wantThinking == "" {
-				require.Empty(t, chat.THINKING)
-			} else {
-				require.JSONEq(t, test.wantThinking, string(chat.THINKING))
-			}
+			// 思考意图只经标准 reasoning_effort 表达，不再携带非标准的 thinking 字段。
+			require.Empty(t, chat.THINKING)
 			require.Equal(t, test.wantEffort, chat.ReasoningEffort)
 			require.Equal(t, uint(3072), *chat.MaxTokens) // 思考档位映射不能覆盖客户端的总输出上限。
 			if test.channel == constant.ChannelTypeOpenRouter {

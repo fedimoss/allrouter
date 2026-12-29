@@ -170,11 +170,8 @@ func TestClaudeHelperResponsesChatDeepSeekThinking(t *testing.T) {
 			require.NoError(t, sent.err)
 			require.Equal(t, "/v1/chat/completions", sent.path) // 客户端调用 Messages，上游实际接收 Chat 请求。
 			require.Equal(t, modelName, sent.body.Model)
-			if mode == "omitted" {
-				require.Empty(t, sent.body.THINKING)
-			} else {
-				require.JSONEq(t, `{"type":"`+mode+`"}`, string(sent.body.THINKING))
-			}
+			// 不再注入 DeepSeek 私有的 thinking 开关；思考意图只经标准 reasoning_effort 表达。
+			require.Empty(t, sent.body.THINKING)
 
 			require.Equal(t, http.StatusOK, recorder.Code)
 			var response dto.ClaudeResponse

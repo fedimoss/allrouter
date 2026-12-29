@@ -8,35 +8,36 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-// TestConvertDeepSeekFlashMessagesThinking 验证预算被忽略、显式 effort 优先和关闭语义。
+// TestConvertDeepSeekFlashMessagesThinking 验证预算被忽略、显式 effort 优先和关闭语义，
+// 且不再向 Chat 请求注入 DeepSeek 私有的 thinking 开关。
 func TestConvertDeepSeekFlashMessagesThinking(t *testing.T) {
 	// 每个用例只改变 thinking 或 output_config，便于定位优先级问题。
 	tests := []struct {
-		name, thinkingType, outputConfig, wantThinking, wantEffort string
-		withBudget                                                 bool
-		wantErr                                                    bool
+		name, thinkingType, outputConfig, wantEffort string
+		withBudget                                   bool
+		wantErr                                      bool
 	}{
 		// 带预算的 enabled 仍开启思考，并补默认 high。
-		{name: "enabled ignores budget", thinkingType: "enabled", withBudget: true, wantThinking: `{"type":"enabled"}`, wantEffort: "high"},
+		{name: "enabled ignores budget", thinkingType: "enabled", withBudget: true, wantEffort: "high"},
 		// 带预算的 adaptive 视为 enabled，并补默认 high。
-		{name: "adaptive ignores budget", thinkingType: "adaptive", withBudget: true, wantThinking: `{"type":"enabled"}`, wantEffort: "high"},
+		{name: "adaptive ignores budget", thinkingType: "adaptive", withBudget: true, wantEffort: "high"},
 		// 显式 max 必须覆盖默认 high。
-		{name: "explicit max wins", thinkingType: "enabled", withBudget: true, outputConfig: `{"effort":"max"}`, wantThinking: `{"type":"enabled"}`, wantEffort: "max"},
+		{name: "explicit max wins", thinkingType: "enabled", withBudget: true, outputConfig: `{"effort":"max"}`, wantEffort: "max"},
 		// 关闭思考时，即使同时传入 effort 也应清空。
-		{name: "disabled clears effort", thinkingType: "disabled", withBudget: true, outputConfig: `{"effort":"max"}`, wantThinking: `{"type":"disabled"}`},
+		{name: "disabled clears effort", thinkingType: "disabled", withBudget: true, outputConfig: `{"effort":"max"}`},
 		// 只传 effort 时，自动开启思考并使用该档位。
-		{name: "effort without thinking enables thinking", outputConfig: `{"effort":"max"}`, wantThinking: `{"type":"enabled"}`, wantEffort: "max"},
+		{name: "effort without thinking enables thinking", outputConfig: `{"effort":"max"}`, wantEffort: "max"},
 		// 官方低档必须原样通过，不能再被网关拒绝。
-		{name: "low passes through", thinkingType: "enabled", outputConfig: `{"effort":"low"}`, wantThinking: `{"type":"enabled"}`, wantEffort: "low"},
+		{name: "low passes through", thinkingType: "enabled", outputConfig: `{"effort":"low"}`, wantEffort: "low"},
 		// 别名折成三档，不把别名原样送给上游。
-		{name: "minimal maps to low", outputConfig: `{"effort":"minimal"}`, wantThinking: `{"type":"enabled"}`, wantEffort: "low"},
-		{name: "medium maps to high", thinkingType: "enabled", outputConfig: `{"effort":"medium"}`, wantThinking: `{"type":"enabled"}`, wantEffort: "high"},
-		{name: "xhigh maps to high", outputConfig: `{"effort":"xhigh"}`, wantThinking: `{"type":"enabled"}`, wantEffort: "high"},
-		{name: "ultra maps to max", outputConfig: `{"effort":"ultra"}`, wantThinking: `{"type":"enabled"}`, wantEffort: "max"},
+		{name: "minimal maps to low", outputConfig: `{"effort":"minimal"}`, wantEffort: "low"},
+		{name: "medium maps to high", thinkingType: "enabled", outputConfig: `{"effort":"medium"}`, wantEffort: "high"},
+		{name: "xhigh maps to high", outputConfig: `{"effort":"xhigh"}`, wantEffort: "high"},
+		{name: "ultra maps to max", outputConfig: `{"effort":"ultra"}`, wantEffort: "max"},
 		// none 在没有显式开启时关闭思考。
-		{name: "none disables without explicit enable", outputConfig: `{"effort":"none"}`, wantThinking: `{"type":"disabled"}`},
+		{name: "none disables without explicit enable", outputConfig: `{"effort":"none"}`},
 		// 显式 enabled 压过 none，并回落默认 high。
-		{name: "none keeps explicit enable", thinkingType: "enabled", outputConfig: `{"effort":"none"}`, wantThinking: `{"type":"enabled"}`, wantEffort: "high"},
+		{name: "none keeps explicit enable", thinkingType: "enabled", outputConfig: `{"effort":"none"}`, wantEffort: "high"},
 		// 不在官方列表里的值仍然拒绝。
 		{name: "unsupported effort", thinkingType: "enabled", outputConfig: `{"effort":"extreme"}`, wantErr: true},
 		// 不支持的 thinking 类型必须拒绝。
@@ -65,9 +66,9 @@ func TestConvertDeepSeekFlashMessagesThinking(t *testing.T) {
 				require.Error(t, err)
 				return
 			}
-			// 合法输入必须成功，并生成预期的开关和 effort。
+			// 合法输入必须成功，生成预期的 effort，且不注入私有的 thinking 开关。
 			require.NoError(t, err)
-			require.JSONEq(t, test.wantThinking, string(chat.THINKING))
+			require.Empty(t, chat.THINKING)
 			require.Equal(t, test.wantEffort, chat.ReasoningEffort)
 		})
 	}

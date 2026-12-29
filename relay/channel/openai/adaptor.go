@@ -67,21 +67,20 @@ func (a *Adaptor) ConvertClaudeRequest(c *gin.Context, info *relaycommon.RelayIn
 	if err != nil {
 		return nil, err
 	}
-	// 仅将明确给 DeepSeek V4/V4.1 Messages 的开关覆盖到 Chat 请求，其他模型沿用通用转换结果。
+	// 仅将明确给 DeepSeek V4/V4.1 Messages 的开关折算到 Chat 的 reasoning_effort，
+	// 其他模型沿用通用转换结果。不注入 DeepSeek 私有的 thinking 字段：它不属于
+	// OpenAI Chat Completions 标准，经 LiteLLM 等 OpenAI 兼容网关会被拒收。
 	if request.Thinking != nil && usesDeepSeekMessagesChat(info) {
-		// 按客户端 thinking.type 选择上游 Chat 的开关语义。
+		// 按客户端 thinking.type 决定上游 Chat 的推理档位。
 		switch request.Thinking.Type { // 未匹配的类型仍沿用通用转换结果。
 		case "enabled", "adaptive":
-			// adaptive 和 enabled 都按官方兼容规则映射为上游 enabled。
-			aiRequest.THINKING = json.RawMessage(`{"type":"enabled"}`)
+			// adaptive 和 enabled 都按官方兼容规则视为开启。
 			if aiRequest.ReasoningEffort == "" {
 				// 只有客户端没有显式给 effort 时才补默认 high。
 				aiRequest.ReasoningEffort = "high"
 			}
 		case "disabled":
-			// 显式关闭时只传关闭开关，不额外发送推理档位。
-			aiRequest.THINKING = json.RawMessage(`{"type":"disabled"}`)
-			// 关闭优先，清空客户端可能同时传入的 effort。
+			// 显式关闭时不发送推理档位，关闭优先于客户端可能同时传入的 effort。
 			aiRequest.ReasoningEffort = ""
 		}
 	}
