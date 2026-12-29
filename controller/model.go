@@ -265,7 +265,9 @@ func getModelListGroups(c *gin.Context) (modelListGroups, error) {
 	}, nil
 }
 
-func ListModels(c *gin.Context, modelType int) {
+// getUserOpenAIModels 为列表和详情共用相同的可见模型集合及元数据构建逻辑。
+// modelFilter 非空时只构建指定 public model，但仍执行完整的分组、令牌和分站过滤。
+func getUserOpenAIModels(c *gin.Context, modelFilter string) ([]dto.OpenAIModels, error) {
 	acceptUnsetRatioModel := operation_setting.SelfUseModeEnabled
 	if !acceptUnsetRatioModel {
 		userId := c.GetInt("id")
@@ -280,11 +282,7 @@ func ListModels(c *gin.Context, modelType int) {
 	userModelNames := make([]string, 0)
 	groups, err := getModelListGroups(c)
 	if err != nil {
-		c.JSON(http.StatusOK, gin.H{
-			"success": false,
-			"message": "get user group failed",
-		})
-		return
+		return nil, fmt.Errorf("get user group failed")
 	}
 	ownerGroups := groups.ownerGroups
 	providerId := common.GetContextKeyInt(c, constant.ContextKeyProviderId)
@@ -298,11 +296,7 @@ func ListModels(c *gin.Context, modelType int) {
 			filterHiddenMarketplacePricing(model.GetPricing()),
 		)
 		if viewErr != nil {
-			c.JSON(http.StatusOK, gin.H{
-				"success": false,
-				"message": "get provider pricing failed",
-			})
-			return
+			return nil, fmt.Errorf("get provider pricing failed")
 		}
 		usableGroup, _, _ := getPricingVisibilityContext(c)
 		visiblePricing = filterPricingByUsableGroups(visiblePricing, usableGroup)
@@ -380,6 +374,17 @@ func ListModels(c *gin.Context, modelType int) {
 		}
 	}
 
+	if modelFilter != "" {
+		filteredModelNames := make([]string, 0, 1)
+		for _, modelName := range userModelNames {
+			if modelName == modelFilter {
+				filteredModelNames = append(filteredModelNames, modelName)
+				break
+			}
+		}
+		userModelNames = filteredModelNames
+	}
+
 	ownerByModel := map[string]string{}
 	if len(ownerGroups) > 0 {
 		if providerId > 0 {
@@ -404,6 +409,18 @@ func ListModels(c *gin.Context, modelType int) {
 		} else {
 			userOpenAiModels = append(userOpenAiModels, buildOpenAIModel(modelName, ownerByModel))
 		}
+	}
+	return userOpenAiModels, nil
+}
+
+func ListModels(c *gin.Context, modelType int) {
+	userOpenAiModels, err := getUserOpenAIModels(c, "")
+	if err != nil {
+		c.JSON(http.StatusOK, gin.H{
+			"success": false,
+			"message": err.Error(),
+		})
+		return
 	}
 
 	switch modelType {
@@ -472,11 +489,18 @@ func EnabledListModels(c *gin.Context) {
 
 func RetrieveModel(c *gin.Context, modelType int) {
 	modelId := c.Param("model")
-	if aiModel, ok := openAIModelsMap[modelId]; ok {
-		// Keep GET /v1/models/:model consistent with the list response.  Static
-		// model metadata is initialized at process start and does not include the
-		// endpoint capabilities derived from enabled channel abilities.
-		aiModel.SupportedEndpointTypes = getSupportedEndpointTypes(modelId)
+	models, err := getUserOpenAIModels(c, modelId)
+	if err != nil {
+		c.JSON(http.StatusOK, gin.H{
+			"success": false,
+			"message": err.Error(),
+		})
+		return
+	}
+	for _, aiModel := range models {
+		if aiModel.Id != modelId {
+			continue
+		}
 		switch modelType {
 		case constant.ChannelTypeAnthropic:
 			c.JSON(200, dto.AnthropicModel{
@@ -488,15 +512,15 @@ func RetrieveModel(c *gin.Context, modelType int) {
 		default:
 			c.JSON(200, aiModel)
 		}
-	} else {
-		openAIError := types.OpenAIError{
-			Message: fmt.Sprintf("The model '%s' does not exist", modelId),
-			Type:    "invalid_request_error",
-			Param:   "model",
-			Code:    "model_not_found",
-		}
-		c.JSON(200, gin.H{
-			"error": openAIError,
-		})
+		return
 	}
+	openAIError := types.OpenAIError{
+		Message: fmt.Sprintf("The model '%s' does not exist", modelId),
+		Type:    "invalid_request_error",
+		Param:   "model",
+		Code:    "model_not_found",
+	}
+	c.JSON(200, gin.H{
+		"error": openAIError,
+	})
 }
