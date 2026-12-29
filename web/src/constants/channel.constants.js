@@ -204,11 +204,16 @@ export const CHANNEL_OPTIONS = [
     color: 'purple',
     label: '视频模型', // 与后端渠道类型名称一致
   },
+  {
+    value: 100, // 与后端 ChannelTypeKeep 一致：协议透传，不做任何转换
+    color: 'teal',
+    label: 'Keep',
+  },
 ];
 
 // Channel types that support upstream model list fetching in UI.
 export const MODEL_FETCHABLE_CHANNEL_TYPES = new Set([
-  1, 4, 14, 34, 17, 26, 27, 24, 47, 25, 20, 23, 31, 40, 42, 48, 43, 45,
+  1, 4, 14, 34, 17, 26, 27, 24, 47, 25, 20, 23, 31, 40, 42, 48, 43, 45, 100,
 ]);
 
 export const MODEL_TABLE_PAGE_SIZE = 10;

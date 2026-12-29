@@ -175,13 +175,14 @@ func ClaudeHelper(c *gin.Context, info *relaycommon.RelayInfo) (newAPIError *typ
 	flashThinkingConversion := info.ChannelType != constant.ChannelTypeDeepSeek &&
 		relaycommon.UsesDeepSeekFlashChatThinking(info.ChannelType, request.Model) &&
 		(request.Thinking != nil || len(request.OutputConfig) > 0)
-	if !flashThinkingConversion && (model_setting.GetGlobalSettings().PassThroughRequestEnabled || info.ChannelSetting.PassThroughBodyEnabled) {
-		storage, err := common.GetBodyStorage(c)
+	if !flashThinkingConversion && relaycommon.PassThroughEnabled(info) {
+		// 透传保留客户端原始字节；PassThroughRequestBody 只在其上应用模型映射和渠道参数覆盖，
+		// 不做任何协议侧改写（safeguards、默认 max_tokens 等 DTO 预处理在此路径不生效）。
+		passThroughBody, err := relaycommon.PassThroughRequestBody(c, info)
 		if err != nil {
 			return types.NewErrorWithStatusCode(err, types.ErrorCodeReadRequestBodyFailed, http.StatusBadRequest, types.ErrOptionWithSkipRetry())
 		}
-		info.UpstreamRequestBodySize = storage.Size()
-		requestBody = common.ReaderOnly(storage)
+		requestBody = bytes.NewReader(passThroughBody)
 	} else {
 		convertedRequest, err := adaptor.ConvertClaudeRequest(c, info, request)
 		if err != nil {

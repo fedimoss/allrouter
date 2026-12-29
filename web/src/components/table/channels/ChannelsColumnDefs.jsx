@@ -393,7 +393,7 @@ export const getChannelsColumns = ({
             {passThroughEnabled && (
               <Tooltip
                 content={t(
-                  '该渠道已开启请求透传：参数覆写、模型重定向、渠道适配等 NewAPI 内置功能将失效，非最佳实践；如因此产生问题，请勿提交 issue 反馈。',
+                  '该渠道已开启请求透传：请求体不经协议转换和字段清理，渠道适配等内置功能不生效；参数覆盖与模型映射仍然生效。如因此产生问题，请勿提交 issue 反馈。',
                 )}
                 trigger='hover'
                 position='topLeft'

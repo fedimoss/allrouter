@@ -61,6 +61,11 @@ const (
 	ChannelTypeDummy               // this one is only for count, do not add any channel after this
 
 )
+
+// ChannelTypeKeep 是协议透传渠道：客户端用什么协议就原样转发到上游同名端点，不做协议转换。
+// 编号刻意远离上游 new-api 已使用的 58–64（AdvancedCustom/Sub2API/NewAPI/TaskPlugin/VLLM/SGLang/OpenCode），
+// 避免后续合并上游新渠道类型时冲突。它位于 ChannelTypeDummy 之外，依赖 Dummy 做范围遍历的地方需要单独处理。
+const ChannelTypeKeep = 100
 const (
 	AuthCodex       = 1001
 	AuthAnthropic   = 1002
@@ -135,6 +140,15 @@ var ChannelBaseURLs = []string{
 	"",                                            //60 视频模型没有默认地址，必须填写对方站点根地址
 }
 
+func init() {
+	// ChannelBaseURLs 按渠道类型下标取值，且 controller/channel-billing.go 在 switch 之前
+	// 无条件索引 channel.Type，编号 100 的 Keep 类型必须落在切片范围内，否则越界 panic。
+	// 61–99 是上游 new-api 已占用或预留的编号，本仓库不使用，置空即可；已核实没有任何地方遍历本切片。
+	for len(ChannelBaseURLs) <= ChannelTypeKeep {
+		ChannelBaseURLs = append(ChannelBaseURLs, "")
+	}
+}
+
 var ChannelTypeNames = map[int]string{
 	ChannelTypeUnknown:        "Unknown",
 	ChannelTypeOpenAI:         "OpenAI",
@@ -193,6 +207,7 @@ var ChannelTypeNames = map[int]string{
 	ChannelTypeResponsesChat:  "Responses→Chat",
 	ChannelTypeAutodl:         "autodl",
 	ChannelTypeNewAPIVideo:    "视频模型", // 渠道列表和编辑页显示的名称
+	ChannelTypeKeep:           "Keep", // 协议透传渠道
 }
 
 func GetChannelTypeName(channelType int) string {

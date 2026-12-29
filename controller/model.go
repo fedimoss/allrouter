@@ -111,6 +111,13 @@ func init() {
 		constant.ModelMiniMaxH3,
 		constant.ModelMiniMaxH3Ref2va,
 	}
+	// 类型 100 的透传渠道在 ChannelTypeDummy 遍历范围之外，单独登记；它不维护静态模型列表，
+	// 模型名由管理员手填或从上游拉取。
+	if apiType, ok := common.ChannelType2APIType(constant.ChannelTypeKeep); ok {
+		if adaptor := relay.GetAdaptor(apiType); adaptor != nil {
+			channelId2Models[constant.ChannelTypeKeep] = adaptor.GetModelList()
+		}
+	}
 	openAIModels = lo.UniqBy(openAIModels, func(m dto.OpenAIModels) string {
 		return m.Id
 	})

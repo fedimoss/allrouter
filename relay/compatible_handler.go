@@ -19,7 +19,6 @@ import (
 	relayconstant "github.com/QuantumNous/new-api/relay/constant"
 	"github.com/QuantumNous/new-api/relay/helper"
 	"github.com/QuantumNous/new-api/service"
-	"github.com/QuantumNous/new-api/setting/model_setting"
 	"github.com/QuantumNous/new-api/setting/ratio_setting"
 	"github.com/QuantumNous/new-api/types"
 	"github.com/samber/lo"
@@ -93,12 +92,11 @@ func TextHelper(c *gin.Context, info *relaycommon.RelayInfo) (newAPIError *types
 	}
 	adaptor.Init(info)
 
-	// 全局透传开关：是否将客户端原始请求体直接转发给上游，不做任何转换
-	passThroughGlobal := model_setting.GetGlobalSettings().PassThroughRequestEnabled
 	// 最终透传开关：综合判断是否启用请求体透传。
 	// 当 ForceRequestBodyConversion=true（Responses→Chat 兼容路径）时，强制禁用透传，
-	// 确保请求体必须经过格式转换；否则取决于全局或通道级配置。
-	passThroughBodyEnabled := !info.ForceRequestBodyConversion && (passThroughGlobal || info.ChannelSetting.PassThroughBodyEnabled)
+	// 确保请求体必须经过格式转换；否则由 PassThroughEnabled 决定——Keep 渠道恒透传，
+	// 其他渠道取决于全局或通道级配置。
+	passThroughBodyEnabled := !info.ForceRequestBodyConversion && relaycommon.PassThroughEnabled(info)
 
 	// Chat→Responses 反向兼容路径：
 	// 当满足以下条件时，将 Chat Completions 请求转换为 Responses API 请求发送给上游：
@@ -137,24 +135,20 @@ func TextHelper(c *gin.Context, info *relaycommon.RelayInfo) (newAPIError *types
 	var jsonData []byte
 
 	if passThroughBodyEnabled {
-		// 透传保留原始字段；Flash 的思考参数仍需校验和补默认值。
-		storage, err := common.GetBodyStorage(c)
+		// 透传保留客户端原始字节；PassThroughRequestBody 只在其上应用模型映射和渠道参数覆盖，
+		// 不做任何协议侧改写。Flash 的思考参数仍需校验和补默认值，这类请求保留字节供下方归一化。
+		passThroughBody, err := relaycommon.PassThroughRequestBody(c, info)
 		if err != nil {
 			return types.NewErrorWithStatusCode(err, types.ErrorCodeReadRequestBodyFailed, http.StatusBadRequest, types.ErrOptionWithSkipRetry())
 		}
 		// 调试模式下打印原始请求体
 		if common.DebugEnabled {
-			if debugBytes, bErr := storage.Bytes(); bErr == nil {
-				logger.LogDebug(c, "requestBody: %s", debugBytes)
-			}
+			logger.LogDebug(c, "requestBody: %s", passThroughBody)
 		}
 		if deepSeekFlashChat && len(request.THINKING) > 0 {
-			jsonData, err = storage.Bytes()
-			if err != nil {
-				return types.NewErrorWithStatusCode(err, types.ErrorCodeReadRequestBodyFailed, http.StatusBadRequest, types.ErrOptionWithSkipRetry())
-			}
+			jsonData = passThroughBody
 		} else {
-			requestBody = common.ReaderOnly(storage)
+			requestBody = bytes.NewReader(passThroughBody)
 		}
 	} else {
 		// 转换模式：通过适配器将请求转换为上游供应商所需的格式

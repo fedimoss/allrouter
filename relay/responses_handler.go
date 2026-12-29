@@ -16,7 +16,6 @@ import (
 	relayconstant "github.com/QuantumNous/new-api/relay/constant"
 	"github.com/QuantumNous/new-api/relay/helper"
 	"github.com/QuantumNous/new-api/service"
-	"github.com/QuantumNous/new-api/setting/model_setting"
 	"github.com/QuantumNous/new-api/types"
 
 	"github.com/gin-gonic/gin"
@@ -97,14 +96,15 @@ func ResponsesHelper(c *gin.Context, info *relaycommon.RelayInfo) (newAPIError *
 	// Claude (Anthropic) channels must never take the pass-through path: a raw
 	// /v1/responses body is not valid for the Claude Messages endpoint, so the
 	// request always has to go through the conversion branch below.
-	if info.ApiType != appconstant.APITypeAnthropic &&
-		(model_setting.GetGlobalSettings().PassThroughRequestEnabled || info.ChannelSetting.PassThroughBodyEnabled) {
+	// Keep 渠道的 ApiType 不是 Anthropic，天然放行；其他渠道由 PassThroughEnabled 按开关决定。
+	if info.ApiType != appconstant.APITypeAnthropic && relaycommon.PassThroughEnabled(info) {
 		logger.LogDebug(c, "responses route using original body pass-through: channel_id=%d channel_type=%d api_type=%d base_url=%q", info.ChannelId, info.ChannelType, info.ApiType, info.ChannelBaseUrl)
-		storage, err := common.GetBodyStorage(c)
+		// 透传保留客户端原始字节；PassThroughRequestBody 只在其上应用模型映射和渠道参数覆盖。
+		passThroughBody, err := relaycommon.PassThroughRequestBody(c, info)
 		if err != nil {
 			return types.NewError(err, types.ErrorCodeReadRequestBodyFailed, types.ErrOptionWithSkipRetry())
 		}
-		requestBody = common.ReaderOnly(storage)
+		requestBody = bytes.NewReader(passThroughBody)
 	} else {
 		// 请求格式转换的入口
 		convertedRequest, err := adaptor.ConvertOpenAIResponsesRequest(c, info, *request)
