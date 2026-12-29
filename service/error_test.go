@@ -10,6 +10,24 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
+func TestRelayValidationErrorForClient(test *testing.T) {
+	for _, body := range []string{
+		`{"error":{"message":"messages.0.role: Value error, Invalid role","type":"invalid_request_error","code":"invalid_value"}}`,
+		`{"message":"messages.0.role: Value error, Invalid role"}`,
+	} {
+		response := httptest.NewRecorder()
+		response.WriteHeader(http.StatusBadRequest)
+		_, err := response.WriteString(body)
+		require.NoError(test, err)
+		upstream := RelayErrorHandler(test.Context(), response.Result(), false)
+		client := upstream.ForClient()
+		require.Equal(test, http.StatusBadRequest, client.StatusCode)
+		require.Equal(test, "Invalid value for 'messages[0].role'.", client.ToOpenAIError().Message)
+		require.Equal(test, "messages[0].role", client.ToOpenAIError().Param)
+		require.Contains(test, upstream.Error(), "messages.0.role: Value error")
+	}
+}
+
 func TestResetStatusCode(t *testing.T) {
 	t.Parallel()
 

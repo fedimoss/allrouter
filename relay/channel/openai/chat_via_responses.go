@@ -333,8 +333,7 @@ func OaiResponsesToChatStreamHandler(c *gin.Context, info *relaycommon.RelayInfo
 		if info.StreamStatus != nil {
 			common.SetContextKey(c, constant.ContextKeyResponseStreamStatus, info.StreamStatus)
 		}
-		clientErr := streamErr.ForClient()
-		helper.StreamErrorEvent(c, info.RelayFormat, clientErr)
+		helper.StreamErrorEvent(c, info.RelayFormat, streamErr)
 		return usage, nil
 	}
 

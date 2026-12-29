@@ -154,12 +154,14 @@ func GeminiHelper(c *gin.Context, info *relaycommon.RelayInfo) (newAPIError *typ
 	}
 
 	var requestBody io.Reader
-	if model_setting.GetGlobalSettings().PassThroughRequestEnabled || info.ChannelSetting.PassThroughBodyEnabled {
-		storage, err := common.GetBodyStorage(c)
+	if relaycommon.PassThroughEnabled(info) {
+		// 透传保留客户端原始字节；Gemini 的模型名在 URL 里（由 keep 适配器替换路径中的模型段），
+		// PassThroughRequestBody 对 Gemini body 只应用渠道参数覆盖，不改写 model 字段。
+		passThroughBody, err := relaycommon.PassThroughRequestBody(c, info)
 		if err != nil {
 			return types.NewErrorWithStatusCode(err, types.ErrorCodeReadRequestBodyFailed, http.StatusBadRequest, types.ErrOptionWithSkipRetry())
 		}
-		requestBody = common.ReaderOnly(storage)
+		requestBody = bytes.NewReader(passThroughBody)
 	} else {
 		// Token counting normalizes its own file cache, not the request. Only
 		// change this attempt's copy so a later pass-through retry stays intact.

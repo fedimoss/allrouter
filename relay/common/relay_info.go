@@ -423,6 +423,7 @@ var streamSupportedChannels = map[int]bool{
 	constant.ChannelTypeMiniMax:     true,
 	constant.ChannelTypeSiliconFlow: true,
 	constant.ChannelTypeTencent:     true,
+	constant.ChannelTypeKeep:        true, // 透传渠道：客户端的 stream_options 原样到上游
 }
 
 func GenRelayInfoWs(c *gin.Context, ws *websocket.Conn) *RelayInfo {

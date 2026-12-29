@@ -2789,19 +2789,22 @@ const EditChannelModal = (props) => {
                       '将 reasoning_content 转换为 <think> 标签拼接到内容中',
                     )}
                   />
-                  <Form.Switch
-                    field='pass_through_body_enabled'
-                    label={t('透传请求体')}
-                    checkedText={t('开')}
-                    uncheckedText={t('关')}
-                    onChange={(value) =>
-                      handleChannelSettingsChange(
-                        'pass_through_body_enabled',
-                        value,
-                      )
-                    }
-                    extraText={t('启用请求体透传功能')}
-                  />
+                  {/* Keep（协议透传）渠道恒透传，不依赖也不展示这个开关，避免运营人员困惑 */}
+                  {inputs.type !== 100 && (
+                    <Form.Switch
+                      field='pass_through_body_enabled'
+                      label={t('透传请求体')}
+                      checkedText={t('开')}
+                      uncheckedText={t('关')}
+                      onChange={(value) =>
+                        handleChannelSettingsChange(
+                          'pass_through_body_enabled',
+                          value,
+                        )
+                      }
+                      extraText={t('启用请求体透传功能')}
+                    />
+                  )}
 
                   <Form.Input
                     field='proxy'

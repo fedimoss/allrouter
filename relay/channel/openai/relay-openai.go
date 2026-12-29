@@ -29,6 +29,11 @@ func sendStreamData(c *gin.Context, info *relaycommon.RelayInfo, data string, fo
 		return nil
 	}
 
+	if strings.Contains(data, `"error"`) {
+		if public, changed := publicValidationFrame(data); changed {
+			return helper.StringData(c, public)
+		}
+	}
 	if !forceFormat && !thinkToContent {
 		return helper.StringData(c, data)
 	}

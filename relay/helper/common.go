@@ -162,6 +162,7 @@ func StreamErrorData(c *gin.Context, format types.RelayFormat, apiError *types.N
 
 // StreamErrorEvent writes only the error frame. The caller owns stream termination.
 func StreamErrorEvent(c *gin.Context, format types.RelayFormat, apiError *types.NewAPIError) {
+	apiError = apiError.ForClient()
 	if format == types.RelayFormatClaude {
 		_ = ClaudeData(c, dto.ClaudeResponse{Type: "error", Error: apiError.ToClaudeError()})
 		return

@@ -1562,7 +1562,7 @@ func writeResponsesImageClientStreamError(c *gin.Context, newAPIError *types.New
 		return
 	}
 	c.Header("Cache-Control", "no-store")
-	c.JSON(newAPIError.StatusCode, gin.H{"error": newAPIError.ToOpenAIError()})
+	c.JSON(newAPIError.StatusCode, gin.H{"error": newAPIError.ForClient().ToOpenAIError()})
 }
 
 func executeResponsesImageRequest(

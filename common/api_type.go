@@ -77,6 +77,8 @@ func ChannelType2APIType(channelType int) (int, bool) {
 		apiType = constant.APITypeCodex
 	case constant.ChannelTypeResponsesChat:
 		apiType = constant.APITypeResponsesChat
+	case constant.ChannelTypeKeep:
+		apiType = constant.APITypeKeep
 	}
 	if apiType == -1 {
 		return constant.APITypeOpenAI, false
