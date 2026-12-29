@@ -4925,6 +4925,8 @@
     "用户最大令牌数量": "Maximum Tokens per User",
     "用户ID": "User ID",
     "用时/首字": "Time/first word",
+    "用时大于（秒）": "Duration greater than (s)",
+    "首字大于（秒）": "Time to first token greater than (s)",
     "用统一模型网关、透明结算和运营支持，降低代理推广门槛。": "A unified model gateway, transparent settlement, and operational support lower the barrier to agent promotion.",
     "用以防止恶意用户利用临时邮箱批量注册": "To prevent malicious users from bulk registration using temporary email addresses",
     "用以支持 Telegram 群聊入群欢迎、Mini App 账号绑定与通知消息发送。": "Used to support Telegram group welcome-on-join, Mini App account binding, and notification delivery.",

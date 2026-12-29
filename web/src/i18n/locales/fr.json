@@ -4898,6 +4898,8 @@
     "用户最大令牌数量": "Nombre maximal de jetons par utilisateur",
     "用户ID": "ID d l'utilisateur",
     "用时/首字": "Temps/premier mot",
+    "用时大于（秒）": "Durée supérieure à (s)",
+    "首字大于（秒）": "Délai avant le premier token supérieur à (s)",
     "用统一模型网关、透明结算和运营支持，降低代理推广门槛。": "Passerelle unifiée, règlement transparent et support opérationnel pour faciliter la promotion.",
     "用以防止恶意用户利用临时邮箱批量注册": "Pour empêcher les utilisateurs malveillants d'utiliser des e-mails temporaires pour s'inscrire en masse",
     "用以支持 Telegram 群聊入群欢迎、Mini App 账号绑定与通知消息发送。": "Sert à la prise en charge des messages de bienvenue dans les groupes Telegram, de la liaison de compte Mini App et de l'envoi de notifications.",

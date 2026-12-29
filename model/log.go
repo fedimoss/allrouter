@@ -20,27 +20,46 @@ import (
 	"gorm.io/gorm"
 )
 
-func firstBillingSource(values []string) string {
-	if len(values) == 0 {
-		return ""
-	}
-	source := strings.TrimSpace(values[0])
-	if source == "wallet" || source == "subscription" {
-		return source
-	}
-	return ""
+// 空指针表示未筛选，显式传 0 仍按严格大于比较。
+type LogQueryFilter struct {
+	BillingSource     string
+	UseTimeGT         *uint64
+	FirstResponseMsGT *uint64
 }
 
-// billingSource is stored in the JSON Other column for consume logs.
-func applyBillingSourceFilter(tx *gorm.DB, column, source string) *gorm.DB {
-	if source == "" {
-		return tx
+func applyLogQueryFilters(tx *gorm.DB, filters []LogQueryFilter) *gorm.DB {
+	for _, filter := range filters {
+		if source := strings.TrimSpace(filter.BillingSource); source == "wallet" || source == "subscription" {
+			tx = tx.Where("logs.other LIKE ?", "%\"billing_source\":\""+source+"\"%")
+		}
+		if filter.UseTimeGT != nil {
+			tx = tx.Where("logs.use_time > ?", *filter.UseTimeGT)
+		}
+		if filter.FirstResponseMsGT != nil {
+			tx = tx.Where("logs.is_stream = ?", true)
+			tx = tx.Where(firstResponseMsExpr(tx.Dialector.Name())+" > ?", *filter.FirstResponseMsGT)
+		}
 	}
-	// JSON_EXTRACT is not portable across all supported databases; matching the
-	// serialized key/value keeps this filter compatible with SQLite, MySQL and
-	// PostgreSQL while remaining parameterized.
-	return tx.Where(column+" LIKE ?", "%\"billing_source\":\""+source+"\"%")
+	return tx
 }
+
+// other 是文本列，历史记录可能为空或不是合法 JSON。只转换数值，避免单条坏数据导致整个查询失败。
+func firstResponseMsExpr(dialect string) string {
+	switch dialect {
+	case "postgres":
+		// PostgreSQL 9.6 没有 IS JSON。只截取日志写入的非负整数毫秒，限制位数以免 bigint 溢出。
+		return `CAST(substring(logs.other from '[{,][[:space:]]*"frt"[[:space:]]*:[[:space:]]*([0-9]{1,18})[[:space:]]*[,}]') AS bigint)`
+	case "mysql":
+		return `CASE WHEN JSON_VALID(logs.other) THEN
+			CASE WHEN JSON_TYPE(JSON_EXTRACT(logs.other, '$.frt')) = 'INTEGER'
+			THEN CAST(JSON_UNQUOTE(JSON_EXTRACT(logs.other, '$.frt')) AS SIGNED) END END`
+	default: // SQLite
+		return `CASE WHEN json_valid(logs.other) THEN
+			CASE WHEN json_type(logs.other, '$.frt') = 'integer'
+			THEN json_extract(logs.other, '$.frt') END END`
+	}
+}
+
 func applyExplicitLogTextFilter(tx *gorm.DB, column string, value string) (*gorm.DB, error) {
 	if value == "" {
 		return tx, nil
@@ -531,16 +550,12 @@ func RecordTaskBillingLog(params RecordTaskBillingLogParams) {
 	}
 }
 
-func GetAllLogs(logType int, startTimestamp int64, endTimestamp int64, modelName string, username string, tokenName string, startIdx int, num int, channel int, group string, requestId string, upstreamRequestId string, userId int, email string, billingSource ...string) (logs []*Log, total int64, err error) {
+func GetAllLogs(logType int, startTimestamp int64, endTimestamp int64, modelName string, username string, tokenName string, startIdx int, num int, channel int, group string, requestId string, upstreamRequestId string, userId int, email string, filters ...LogQueryFilter) (logs []*Log, total int64, err error) {
 	var tx *gorm.DB
 	if logType == LogTypeUnknown {
 		tx = LOG_DB
 	} else {
 		tx = LOG_DB.Where("logs.type = ?", logType)
-	}
-
-	if source := firstBillingSource(billingSource); source != "" {
-		tx = applyBillingSourceFilter(tx, "logs.other", source)
 	}
 
 	if tx, err = applyExplicitLogTextFilter(tx, "logs.model_name", modelName); err != nil {
@@ -576,6 +591,7 @@ func GetAllLogs(logType int, startTimestamp int64, endTimestamp int64, modelName
 		return nil, 0, err
 	}
 	tx = applyLogUserIds(tx, userIds, userFilterActive)
+	tx = applyLogQueryFilters(tx, filters)
 	// 使用新 session 分别执行 Count 和 Find，避免 GORM 链式调用的状态污染
 	// 导致 Count 的 SELECT count(*) 或 Limit 残留影响 Find 的结果
 	countTx := tx.Session(&gorm.Session{})
@@ -640,12 +656,13 @@ func buildAdminCallLogsQuery(startTimestamp int64, endTimestamp int64, modelName
 	return tx, nil
 }
 
-func GetAdminCallLogs(startTimestamp int64, endTimestamp int64, modelName string, username string, tokenName string, startIdx int, num int, channel int, group string, requestId string, upstreamRequestId string, userId int, email string) (logs []*Log, total int64, err error) {
+func GetAdminCallLogs(startTimestamp int64, endTimestamp int64, modelName string, username string, tokenName string, startIdx int, num int, channel int, group string, requestId string, upstreamRequestId string, userId int, email string, filters ...LogQueryFilter) (logs []*Log, total int64, err error) {
 	tx, err := buildAdminCallLogsQuery(startTimestamp, endTimestamp, modelName, username, tokenName, channel, group, requestId, upstreamRequestId, userId, email)
 	if err != nil {
 		return nil, 0, err
 	}
 
+	tx = applyLogQueryFilters(tx, filters)
 	if err = tx.Session(&gorm.Session{}).Count(&total).Error; err != nil {
 		return nil, 0, err
 	}
@@ -661,7 +678,7 @@ func GetAdminCallLogs(startTimestamp int64, endTimestamp int64, modelName string
 	return logs, total, nil
 }
 
-func GetUserLogs(userId int, logType int, startTimestamp int64, endTimestamp int64, modelName string, tokenName string, startIdx int, num int, group string, requestId string, upstreamRequestId string, billingSource ...string) (logs []*Log, total int64, err error) {
+func GetUserLogs(userId int, logType int, startTimestamp int64, endTimestamp int64, modelName string, tokenName string, startIdx int, num int, group string, requestId string, upstreamRequestId string, filters ...LogQueryFilter) (logs []*Log, total int64, err error) {
 	var tx *gorm.DB
 	if logType == LogTypeUnknown {
 		tx = LOG_DB.Where("logs.user_id = ?", userId)
@@ -669,10 +686,6 @@ func GetUserLogs(userId int, logType int, startTimestamp int64, endTimestamp int
 		tx = LOG_DB.Where("logs.user_id = ? and logs.type = ?", userId, logType)
 	}
 	tx = excludeProviderCostLogs(tx, "logs.billing_side")
-
-	if source := firstBillingSource(billingSource); source != "" {
-		tx = applyBillingSourceFilter(tx, "logs.other", source)
-	}
 
 	if tx, err = applyExplicitLogTextFilter(tx, "logs.model_name", modelName); err != nil {
 		return nil, 0, err
@@ -695,6 +708,7 @@ func GetUserLogs(userId int, logType int, startTimestamp int64, endTimestamp int
 	if group != "" {
 		tx = tx.Where("logs."+logGroupCol+" = ?", group)
 	}
+	tx = applyLogQueryFilters(tx, filters)
 	err = tx.Session(&gorm.Session{}).Model(&Log{}).Limit(logSearchCountLimit).Count(&total).Error
 	if err != nil {
 		common.SysError("failed to count user logs: " + err.Error())
@@ -710,7 +724,7 @@ func GetUserLogs(userId int, logType int, startTimestamp int64, endTimestamp int
 	return logs, total, err
 }
 
-func GetProviderUserLogs(providerId int, logType int, startTimestamp int64, endTimestamp int64, modelName string, username string, tokenName string, startIdx int, num int, group string, requestId string, userId int, email string, billingSource ...string) (logs []*Log, total int64, err error) {
+func GetProviderUserLogs(providerId int, logType int, startTimestamp int64, endTimestamp int64, modelName string, username string, tokenName string, startIdx int, num int, group string, requestId string, userId int, email string, filters ...LogQueryFilter) (logs []*Log, total int64, err error) {
 	var tx *gorm.DB
 	if logType == LogTypeUnknown {
 		tx = LOG_DB.Where("logs.provider_id = ?", providerId)
@@ -718,10 +732,6 @@ func GetProviderUserLogs(providerId int, logType int, startTimestamp int64, endT
 		tx = LOG_DB.Where("logs.provider_id = ? and logs.type = ?", providerId, logType)
 	}
 	tx = tx.Where("(logs.billing_side = ? OR logs.billing_side = ? OR logs.billing_side IS NULL)", "", "provider_user")
-
-	if source := firstBillingSource(billingSource); source != "" {
-		tx = applyBillingSourceFilter(tx, "logs.other", source)
-	}
 
 	if tx, err = applyExplicitLogTextFilter(tx, "logs.model_name", modelName); err != nil {
 		return nil, 0, err
@@ -750,6 +760,7 @@ func GetProviderUserLogs(providerId int, logType int, startTimestamp int64, endT
 		return nil, 0, err
 	}
 	tx = applyLogUserIds(tx, userIds, userFilterActive)
+	tx = applyLogQueryFilters(tx, filters)
 	err = tx.Session(&gorm.Session{}).Model(&Log{}).Limit(logSearchCountLimit).Count(&total).Error
 	if err != nil {
 		common.SysError("failed to count provider user logs: " + err.Error())
@@ -771,7 +782,7 @@ type Stat struct {
 	Tpm   int `json:"tpm"`
 }
 
-func sumUsageStats(userId *int, startTimestamp int64, endTimestamp int64, modelName string, username string, tokenName string, channel int, group string, includeProviderCost bool, filterUserIds []int, filterUserActive bool, billingSource ...string) (stat Stat, err error) {
+func sumUsageStats(userId *int, startTimestamp int64, endTimestamp int64, modelName string, username string, tokenName string, channel int, group string, includeProviderCost bool, filterUserIds []int, filterUserActive bool, filters ...LogQueryFilter) (stat Stat, err error) {
 	tx := LOG_DB.Table("logs").Select("COALESCE(SUM(quota), 0) quota")
 	rpmTpmQuery := LOG_DB.Table("logs").Select("COUNT(*) rpm, COALESCE(SUM(prompt_tokens), 0) + COALESCE(SUM(completion_tokens), 0) tpm")
 
@@ -787,11 +798,6 @@ func sumUsageStats(userId *int, startTimestamp int64, endTimestamp int64, modelN
 	if !includeProviderCost {
 		tx = excludeProviderCostLogs(tx, "billing_side")
 		rpmTpmQuery = excludeProviderCostLogs(rpmTpmQuery, "billing_side")
-	}
-
-	if source := firstBillingSource(billingSource); source != "" {
-		tx = applyBillingSourceFilter(tx, "other", source)
-		rpmTpmQuery = applyBillingSourceFilter(rpmTpmQuery, "other", source)
 	}
 
 	if tx, err = applyExplicitLogTextFilter(tx, "username", username); err != nil {
@@ -833,6 +839,8 @@ func sumUsageStats(userId *int, startTimestamp int64, endTimestamp int64, modelN
 	// 只统计最近60秒的rpm和tpm
 	rpmTpmQuery = rpmTpmQuery.Where("created_at >= ?", time.Now().Add(-60*time.Second).Unix())
 
+	tx = applyLogQueryFilters(tx, filters)
+	rpmTpmQuery = applyLogQueryFilters(rpmTpmQuery, filters)
 	// 执行查询。GORM 1.31 的 Scan 会先清零目标结构体，两个查询必须使用独立目标。
 	var quotaStat Stat
 	if err := tx.Scan(&quotaStat).Error; err != nil {
@@ -850,22 +858,22 @@ func sumUsageStats(userId *int, startTimestamp int64, endTimestamp int64, modelN
 
 // SumUsedQuota serves the administrator's all-log view, which intentionally
 // includes provider cost entries to match GetAllLogs.
-func SumUsedQuota(logType int, startTimestamp int64, endTimestamp int64, modelName string, username string, tokenName string, channel int, group string, userId int, email string, billingSource ...string) (stat Stat, err error) {
+func SumUsedQuota(logType int, startTimestamp int64, endTimestamp int64, modelName string, username string, tokenName string, channel int, group string, userId int, email string, filters ...LogQueryFilter) (stat Stat, err error) {
 	// 解析用户筛选条件并应用到统计查询，保证与列表使用同一口径。
 	filterUserIds, filterUserActive, err := resolveLogUserIds(userId, email)
 	if err != nil {
 		return stat, err
 	}
-	return sumUsageStats(nil, startTimestamp, endTimestamp, modelName, username, tokenName, channel, group, true, filterUserIds, filterUserActive, billingSource...)
+	return sumUsageStats(nil, startTimestamp, endTimestamp, modelName, username, tokenName, channel, group, true, filterUserIds, filterUserActive, filters...)
 }
 
 // SumUserUsedQuota matches the user-visible log list: it is scoped by the
 // immutable user ID and excludes synthetic provider cost entries.
-func SumUserUsedQuota(userId int, logType int, startTimestamp int64, endTimestamp int64, modelName string, tokenName string, channel int, group string, billingSource ...string) (stat Stat, err error) {
-	return sumUsageStats(&userId, startTimestamp, endTimestamp, modelName, "", tokenName, channel, group, false, nil, false, billingSource...)
+func SumUserUsedQuota(userId int, logType int, startTimestamp int64, endTimestamp int64, modelName string, tokenName string, channel int, group string, filters ...LogQueryFilter) (stat Stat, err error) {
+	return sumUsageStats(&userId, startTimestamp, endTimestamp, modelName, "", tokenName, channel, group, false, nil, false, filters...)
 }
 
-func SumAdminCallUsedQuota(startTimestamp int64, endTimestamp int64, modelName string, username string, tokenName string, channel int, group string, userId int, email string) (stat Stat, err error) {
+func SumAdminCallUsedQuota(startTimestamp int64, endTimestamp int64, modelName string, username string, tokenName string, channel int, group string, userId int, email string, filters ...LogQueryFilter) (stat Stat, err error) {
 	tx := LOG_DB.Table("logs").Select("COALESCE(SUM(quota), 0) quota")
 	rpmTpmQuery := LOG_DB.Table("logs").Select("COUNT(*) rpm, COALESCE(SUM(prompt_tokens), 0) + COALESCE(SUM(completion_tokens), 0) tpm")
 
@@ -917,6 +925,8 @@ func SumAdminCallUsedQuota(startTimestamp int64, endTimestamp int64, modelName s
 
 	rpmTpmQuery = rpmTpmQuery.Where("created_at >= ?", time.Now().Add(-60*time.Second).Unix())
 
+	tx = applyLogQueryFilters(tx, filters)
+	rpmTpmQuery = applyLogQueryFilters(rpmTpmQuery, filters)
 	var quotaStat Stat
 	if err := tx.Scan(&quotaStat).Error; err != nil {
 		common.SysError("failed to query admin call log stat: " + err.Error())
@@ -931,7 +941,7 @@ func SumAdminCallUsedQuota(startTimestamp int64, endTimestamp int64, modelName s
 	return stat, nil
 }
 
-func SumProviderUserUsedQuota(providerId int, logType int, startTimestamp int64, endTimestamp int64, modelName string, username string, tokenName string, group string, userId int, email string, billingSource ...string) (stat Stat, err error) {
+func SumProviderUserUsedQuota(providerId int, logType int, startTimestamp int64, endTimestamp int64, modelName string, username string, tokenName string, group string, userId int, email string, filters ...LogQueryFilter) (stat Stat, err error) {
 	tx := LOG_DB.Table("logs").Select("sum(quota) quota")
 	rpmTpmQuery := LOG_DB.Table("logs").Select("count(*) rpm, sum(prompt_tokens) + sum(completion_tokens) tpm")
 
@@ -939,10 +949,6 @@ func SumProviderUserUsedQuota(providerId int, logType int, startTimestamp int64,
 	rpmTpmQuery = rpmTpmQuery.Where("provider_id = ?", providerId)
 	tx = tx.Where("(billing_side = ? OR billing_side = ? OR billing_side IS NULL)", "", "provider_user")
 	rpmTpmQuery = rpmTpmQuery.Where("(billing_side = ? OR billing_side = ? OR billing_side IS NULL)", "", "provider_user")
-	if source := firstBillingSource(billingSource); source != "" {
-		tx = applyBillingSourceFilter(tx, "other", source)
-		rpmTpmQuery = applyBillingSourceFilter(rpmTpmQuery, "other", source)
-	}
 
 	if tx, err = applyExplicitLogTextFilter(tx, "username", username); err != nil {
 		return stat, err
@@ -985,6 +991,8 @@ func SumProviderUserUsedQuota(providerId int, logType int, startTimestamp int64,
 	rpmTpmQuery = rpmTpmQuery.Where("type = ?", LogTypeConsume)
 	rpmTpmQuery = rpmTpmQuery.Where("created_at >= ?", time.Now().Add(-60*time.Second).Unix())
 
+	tx = applyLogQueryFilters(tx, filters)
+	rpmTpmQuery = applyLogQueryFilters(rpmTpmQuery, filters)
 	var quotaStat Stat
 	if err := tx.Scan(&quotaStat).Error; err != nil {
 		common.SysError("failed to query provider log stat: " + err.Error())

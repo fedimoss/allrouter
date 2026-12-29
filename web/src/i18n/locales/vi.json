@@ -5284,6 +5284,8 @@
     "用户最大令牌数量": "Số token tối đa mỗi người dùng",
     "用户ID": "ID người dùng",
     "用时/首字": "Thời gian/từ đầu tiên",
+    "用时大于（秒）": "Thời lượng lớn hơn (giây)",
+    "首字大于（秒）": "Thời gian đến token đầu tiên lớn hơn (giây)",
     "用统一模型网关、透明结算和运营支持，降低代理推广门槛。": "Gateway mô hình thống nhất, thanh toán minh bạch và hỗ trợ vận hành giúp giảm rào cản quảng cáo.",
     "用途": "Mục đích",
     "用以防止恶意用户利用临时邮箱批量注册": "Để ngăn chặn người dùng độc hại đăng ký hàng loạt bằng địa chỉ email tạm thời",

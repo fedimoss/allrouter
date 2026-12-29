@@ -166,6 +166,41 @@ const LogsFilters = ({
               />
             </div>
 
+            <div className='usage-logs-v2-filter-item'>
+              <div className='usage-logs-v2-filter-label'>
+                {t('用时大于（秒）')}
+              </div>
+              <Form.InputNumber
+                field='use_time_gt'
+                aria-label={t('用时大于（秒）')}
+                min={0}
+                precision={0}
+                placeholder='30'
+                showClear
+                pure
+                size='large'
+                className='usage-logs-v2-control'
+              />
+            </div>
+
+            <div className='usage-logs-v2-filter-item'>
+              <div className='usage-logs-v2-filter-label'>
+                {t('首字大于（秒）')}
+              </div>
+              <Form.InputNumber
+                field='frt_gt'
+                aria-label={t('首字大于（秒）')}
+                min={0}
+                step={0.1}
+                precision={3}
+                placeholder='3.5'
+                showClear
+                pure
+                size='large'
+                className='usage-logs-v2-control'
+              />
+            </div>
+
             {!isAdminCallScope && (
               <div className='usage-logs-v2-filter-item'>
                 <div className='usage-logs-v2-filter-label'>{t('日志类型')}</div>
