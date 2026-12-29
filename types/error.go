@@ -582,10 +582,25 @@ func ErrOptionWithClientDetail(detail OpenAIError) NewAPIErrorOptions {
 // ForClient selects the final wire error, after policy decisions are complete.
 // The regular protocol serializers still apply their public-field filters.
 func (e *NewAPIError) ForClient() *NewAPIError {
-	if e == nil || e.clientDetail == nil {
+	if e == nil {
+		return nil
+	}
+	if e.clientDetail != nil {
+		e = WithOpenAIError(*e.clientDetail, e.StatusCode)
+	}
+	var detail OpenAIError
+	switch upstream := e.RelayError.(type) {
+	case OpenAIError:
+		detail = upstream
+	case ClaudeError:
+		detail = OpenAIError{Message: upstream.Message, Type: upstream.Type}
+	default:
 		return e
 	}
-	return WithOpenAIError(*e.clientDetail, e.StatusCode)
+	if public, ok := detail.PublicValidationError(); ok {
+		return WithOpenAIError(public, e.StatusCode)
+	}
+	return e
 }
 
 func ErrOptionWithSkipRetry() NewAPIErrorOptions {

@@ -363,5 +363,44 @@ func sendResponsesStreamData(c *gin.Context, streamResponse dto.ResponsesStreamR
 	if data == "" {
 		return
 	}
+	if streamResponse.Type == "error" || streamResponse.Type == "response.error" || streamResponse.Type == "response.failed" ||
+		(streamResponse.Response != nil && streamResponse.Response.Error != nil) {
+		data, _ = publicValidationFrame(data)
+	}
 	helper.ResponseChunkData(c, streamResponse, data)
+}
+
+func publicValidationFrame(data string) (string, bool) {
+	if !strings.Contains(data, `"error"`) && !strings.Contains(data, `"message"`) {
+		return data, false
+	}
+	var frame map[string]any
+	if common.UnmarshalJsonStr(data, &frame) != nil {
+		return data, false
+	}
+	changed := false
+	response, _ := frame["response"].(map[string]any)
+	for _, container := range []map[string]any{frame, response} {
+		if detail := dto.GetOpenAIError(container["error"]); detail != nil {
+			if public, ok := detail.PublicValidationError(); ok {
+				container["error"] = public
+				changed = true
+			}
+		}
+	}
+	if frame["message"] != nil {
+		if public, ok := dto.GetOpenAIError(frame).PublicValidationError(); ok {
+			frame["message"], frame["code"], frame["param"] = public.Message, public.Code, public.Param
+			changed = true
+		}
+	}
+	if !changed {
+		return data, false
+	}
+	delete(frame, "metadata")
+	encoded, err := common.Marshal(frame)
+	if err != nil {
+		return data, false
+	}
+	return string(encoded), true
 }

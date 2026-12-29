@@ -9,6 +9,7 @@ import (
 
 	"github.com/QuantumNous/new-api/common"
 	"github.com/QuantumNous/new-api/constant"
+	"github.com/QuantumNous/new-api/dto"
 	relaycommon "github.com/QuantumNous/new-api/relay/common"
 	"github.com/QuantumNous/new-api/relay/helper"
 	"github.com/QuantumNous/new-api/types"
@@ -44,6 +45,40 @@ func setupResponsesChatTest(t *testing.T) {
 	oldTimeout := constant.StreamingTimeout
 	constant.StreamingTimeout = 30
 	t.Cleanup(func() { constant.StreamingTimeout = oldTimeout })
+}
+
+func TestValidationErrorFrames(test *testing.T) {
+	setupResponsesChatTest(test)
+	const raw = `{"message":"messages.0.role: Value error, private","metadata":{"raw":"private"},"type":"invalid_request_error"}`
+	const expected = "Invalid value for 'messages[0].role'."
+	for _, format := range []types.RelayFormat{types.RelayFormatOpenAI, types.RelayFormatGemini, types.RelayFormatClaude} {
+		ctx, recorder, _, _ := newResponsesChatTestContext(test, "", true)
+		upstream := types.WithClaudeError(types.ClaudeError{Message: "messages.0.role: Value error, private"}, 500)
+		helper.StreamErrorEvent(ctx, format, upstream)
+		require.Contains(test, recorder.Body.String(), expected)
+		require.NotContains(test, recorder.Body.String(), "private")
+	}
+	ctx, recorder, _, info := newResponsesChatTestContext(test, "", true)
+	require.NoError(test, sendStreamData(ctx, info, `{"error":`+raw+`}`, false, false))
+	require.Contains(test, recorder.Body.String(), expected)
+	require.NotContains(test, recorder.Body.String(), "private")
+	for _, event := range []string{
+		`{"type":"error","message":"messages.0.role: Value error, private","sequence_number":3}`,
+		`{"type":"response.failed","response":{"status":"failed","error":` + raw + `},"sequence_number":3}`,
+	} {
+		recorder.Body.Reset()
+		var frame dto.ResponsesStreamResponse
+		require.NoError(test, common.UnmarshalJsonStr(event, &frame))
+		sendResponsesStreamData(ctx, frame, event)
+		require.Contains(test, recorder.Body.String(), "event: "+frame.Type)
+		require.Contains(test, recorder.Body.String(), `"sequence_number":3`)
+		require.Contains(test, recorder.Body.String(), expected)
+		require.NotContains(test, recorder.Body.String(), "private")
+	}
+	const normal = `{"error":{"message":"Rate limit exceeded","code":"rate_limit_exceeded"}}`
+	got, changed := publicValidationFrame(normal)
+	require.False(test, changed)
+	require.Equal(test, normal, got)
 }
 
 func TestOaiResponsesToChatStreamHandlerConvertsSSEOrderAndUsage(t *testing.T) {

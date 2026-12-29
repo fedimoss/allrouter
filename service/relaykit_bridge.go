@@ -110,7 +110,7 @@ func RelayKitFailResponsesStream(c *gin.Context, info *relaycommon.RelayInfo, st
 	if public := common.PublicErrorText(raw); public != raw {
 		return state.FailResponsesStream("server_error", public, "")
 	}
-	message := types.NewError(err, types.ErrorCodeBadResponse).MaskSensitiveError()
+	message := types.NewError(err, types.ErrorCodeBadResponse).ForClient().MaskSensitiveError()
 	return state.FailResponsesStream("server_error", message, "")
 }
 
