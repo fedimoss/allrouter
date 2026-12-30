@@ -18,7 +18,6 @@ For commercial licensing, please contact support@quantumnous.com
 */
 
 import React, { useMemo } from 'react';
-import { Tooltip } from '@douyinfe/semi-ui';
 import { VChart } from '@visactor/react-vchart';
 import { AlertTriangle, HeartPulse, Timer, Zap } from 'lucide-react';
 import {
@@ -78,10 +77,9 @@ const MetricCard = ({ icon: Icon, label, value, color, hint }) => (
 );
 
 const RateHistory = ({ row }) => {
-  const hasRate =
-    performanceValue(row.success_rate) !== null && row.success_rate <= 100;
   return (
     <div className='flex items-center gap-2'>
+      {/* 暂时隐藏详情侧栏分组历史颜色条；模型卡片列表的健康条不受影响。
       {hasRate && row.series?.length > 0 && (
         <div className='flex shrink-0 gap-px items-end w-20 sm:w-24 h-3'>
           {row.series.map(({ ts, success_rate: rate }) => (
@@ -100,6 +98,7 @@ const RateHistory = ({ row }) => {
           ))}
         </div>
       )}
+      */}
       <span style={{ color: rateColor(row.success_rate) }}>
         {formatPerformanceRate(row.success_rate)}
       </span>
