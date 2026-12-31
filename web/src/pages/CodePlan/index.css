@@ -544,7 +544,8 @@ For commercial licensing, please contact support@quantumnous.com
   color: var(--cp-brand-strong);
 }
 
-.cp-section-heading h2 {
+.cp-section-heading h2,
+.cp-faq-heading h2 {
   font-size: 36px;
   font-weight: 650;
   letter-spacing: -0.045em;
@@ -883,11 +884,6 @@ For commercial licensing, please contact support@quantumnous.com
   margin: 0 auto 20px;
   border-radius: 18px;
   filter: drop-shadow(0 10px 22px rgba(18, 184, 173, 0.22));
-}
-
-.cp-faq-heading h2 {
-  font-size: 36px;
-  letter-spacing: -0.05em;
 }
 
 .cp-faq-list {
@@ -1293,7 +1289,8 @@ For commercial licensing, please contact support@quantumnous.com
   .cp-section-heading {
     margin-bottom: 28px;
   }
-  .cp-section-heading h2 {
+  .cp-section-heading h2,
+  .cp-faq-heading h2 {
     font-size: 28px;
   }
   .cp-section-heading p {
@@ -1350,9 +1347,6 @@ For commercial licensing, please contact support@quantumnous.com
   }
   .cp-faq {
     padding: 60px 0 48px;
-  }
-  .cp-faq-heading h2 {
-    font-size: 25px;
   }
   .cp-faq-mascot {
     width: 52px;
