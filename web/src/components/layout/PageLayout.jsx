@@ -88,6 +88,8 @@ const PageLayout = () => {
   // 页面撑得比 100dvh 更高，从而出现多余的页面滚动条。
   const selfContainedPages = [
     '/agent-partner',
+    '/code-plan',
+    '/code-plan/rules',
     '/about',
     '/landing',
     '/payment/lakala/qrcode',

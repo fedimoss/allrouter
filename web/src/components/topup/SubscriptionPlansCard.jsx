@@ -1031,7 +1031,7 @@ const SubscriptionPlansCard = ({
                 // 使用统一的 formatPlanPrice 格式化价格，替代旧的 getCurrencyConfig + 手动换算
                 // formatPlanPrice 内部会根据币种自动进行汇率换算（CNY 时 ×unitPrice）
                 const displayPrice = formatPlanPrice(plan?.price_amount || 0);
-                const isPopular = index === 0 && plans.length > 1;
+                const isPopular = plan?.is_popular === true;
                 const purchaseScopeStats = getPlanPurchaseScopeStats(plan);
                 const limit = purchaseScopeStats.maxPurchasePerUser;
                 const limitLabel = limit > 0 ? `${t('限购')} ${limit}` : null;

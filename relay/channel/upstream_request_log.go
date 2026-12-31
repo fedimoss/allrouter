@@ -66,9 +66,7 @@ func captureUpstreamRequestBody(requestBody io.Reader) (io.Reader, []byte, error
 
 // logUpstreamRequest 把最终发往上游的请求写入日志文件。渠道测试请求不记录，避免噪音。
 func logUpstreamRequest(c *gin.Context, info *common.RelayInfo, req *http.Request, upstreamBody []byte) {
-	if info != nil && info.IsChannelTest {
-		return
-	}
+	// 渠道测试请求也记录：后台"测试"按钮触发的上游 404 同样需要定位。
 	if common2.LogDir == nil || *common2.LogDir == "" {
 		return
 	}
@@ -95,9 +93,6 @@ func logUpstreamRequest(c *gin.Context, info *common.RelayInfo, req *http.Reques
 // logUpstreamResponse 追加一行上游响应状态，便于把请求和结果对应起来。
 // 非 2xx 响应同时把上游返回的错误体落盘，便于定位被拒的具体参数。
 func logUpstreamResponse(c *gin.Context, info *common.RelayInfo, resp *http.Response) {
-	if info != nil && info.IsChannelTest {
-		return
-	}
 	if common2.LogDir == nil || *common2.LogDir == "" {
 		return
 	}

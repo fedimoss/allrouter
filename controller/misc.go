@@ -163,6 +163,9 @@ func GetStatus(c *gin.Context) {
 		"privacy_policy_enabled":      legalSetting.PrivacyPolicy != "",
 		"checkin_enabled":             getStatusCheckinEnabled(c),
 		"topup_gift_timed":            topUpGiftTimed,
+		// 当前访问站点(按域名解析,与登录账号归属无关)是否有已启用的订阅套餐。
+		// 首页"订阅套餐"入口据此决定跳转目标:有则进套餐介绍页,无则回退到钱包充值页。
+		"subscription_plan_enabled": getStatusSubscriptionPlanEnabled(c),
 		// 当前域名绑定的服务商 ID(域名租户上下文):0=主站,>0=服务商站点。
 		// 前端据此区分站点维度(注意与服务商属主的账号归属无关,属主账号注册在主站)。
 		"site_provider_id": providerId,
@@ -607,6 +610,20 @@ func resolveProviderId(c *gin.Context) int {
 		}
 	}
 	return 0
+}
+
+// getStatusSubscriptionPlanEnabled 返回当前访问站点是否配置了已启用的订阅套餐。
+// 必须按域名解析的 provider id(domain_provider_id)判断，而不是 resolveProviderId 的
+// 会话回退结果：否则服务商站长登录后在主站域名上也会被误判为"有套餐"。
+// 查询失败时按"无套餐"处理，让入口安全回退到钱包充值页。
+func getStatusSubscriptionPlanEnabled(c *gin.Context) bool {
+	providerId := common.GetContextKeyInt(c, constant.ContextKeyProviderId)
+	enabled, err := model.HasEnabledSubscriptionPlan(providerId)
+	if err != nil {
+		logger.LogError(c, "failed to check enabled subscription plans for status: "+err.Error())
+		return false
+	}
+	return enabled
 }
 
 // getStringField 从 map[string]interface{} 中安全提取指定 key 的字符串值。

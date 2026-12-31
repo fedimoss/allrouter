@@ -39,7 +39,11 @@ import { StatusContext } from '../../../../context/Status';
 import { UserContext } from '../../../../context/User';
 import { useActualTheme, useSetTheme } from '../../../../context/Theme';
 import UserArea from '../../../../components/layout/headerbar/UserArea';
-import { COOPERATION_APPLICATION_PATH } from '../../../../constants/navigation';
+import {
+  COOPERATION_APPLICATION_PATH,
+  CODE_PLAN_PATH,
+  hasSubscriptionPlanNav,
+} from '../../../../constants/navigation';
 import brandLogo from '../../../../../public/theme/theme3/allrouter-logo.svg';
 
 import './index.css';
@@ -402,10 +406,8 @@ const Theme3Header = () => {
   const consoleNavTarget = isLoggedIn ? '/console' : '/login';
   const pricingNavTarget =
     !isLoggedIn && pricingRequireAuth ? '/login' : '/pricing';
-  const subscriptionNavTarget = isLoggedIn ? '/console/topup' : '/login';
-  const subscriptionNavState = isLoggedIn
-    ? undefined
-    : { from: { pathname: '/console/topup' } };
+  // 仅当当前站点配置了已启用的套餐时,才在导航栏显示"订阅套餐"入口(指向 Code Plan 介绍页)
+  const showSubscriptionNav = hasSubscriptionPlanNav(statusState?.status);
   const showAgentPartnerNav = shouldShowProviderAgentPartner(
     statusState?.status,
   );
@@ -415,12 +417,10 @@ const Theme3Header = () => {
       { label: t('首页'), to: '/' },
       { label: t('控制台'), to: consoleNavTarget },
       { label: t('模型广场'), to: pricingNavTarget },
-      {
-        label: t('订阅套餐'),
-        to: subscriptionNavTarget,
-        state: subscriptionNavState,
-      },
     ];
+    if (showSubscriptionNav) {
+      links.push({ label: t('订阅套餐'), to: CODE_PLAN_PATH });
+    }
     if (showAgentPartnerNav) {
       links.push({ label: t('代理加盟'), to: '/agent-partner' });
     }
@@ -435,8 +435,7 @@ const Theme3Header = () => {
     docsHref,
     headerNavModules,
     pricingNavTarget,
-    subscriptionNavState,
-    subscriptionNavTarget,
+    showSubscriptionNav,
     showAgentPartnerNav,
     t,
   ]);

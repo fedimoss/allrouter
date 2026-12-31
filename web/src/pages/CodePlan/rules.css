@@ -1,0 +1,154 @@
+/*
+Copyright (C) 2025 QuantumNous
+
+This program is free software: you can redistribute it and/or modify
+it under the terms of the GNU Affero General Public License as
+published by the Free Software Foundation, either version 3 of the
+License, or (at your option) any later version.
+
+This program is distributed in the hope that it will be useful,
+but WITHOUT ANY WARRANTY; without even the implied warranty of
+MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE. See the
+GNU Affero General Public License for more details.
+
+You should have received a copy of the GNU Affero General Public License
+along with this program. If not, see <https://www.gnu.org/licenses/>.
+
+For commercial licensing, please contact support@quantumnous.com
+*/
+
+.cpr-root {
+  min-height: 100vh;
+  background: #fff;
+  color: #12181b;
+  font: 14px/1.7 -apple-system, BlinkMacSystemFont, 'Segoe UI', 'PingFang SC',
+    'Microsoft YaHei', sans-serif;
+  --cpr-muted: #536168;
+  --cpr-line: #e4eaed;
+  --cpr-brand: #008f86;
+}
+
+.cpr-root * { box-sizing: border-box; }
+.cpr-root a { color: inherit; }
+.cpr-header { height: 72px; border-bottom: 1px solid var(--cpr-line); }
+.cpr-header-inner {
+  max-width: 1060px;
+  height: 100%;
+  margin: auto;
+  padding: 0 28px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+.cpr-brand {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  text-decoration: none;
+  font-size: 17px;
+  font-weight: 700;
+}
+.cpr-brand img { width: 34px; height: 34px; object-fit: contain; }
+.cpr-brand span {
+  padding-left: 9px;
+  border-left: 1px solid var(--cpr-line);
+  color: var(--cpr-muted);
+  font-size: 11px;
+  font-weight: 500;
+}
+.cpr-back-link { color: var(--cpr-muted); font-size: 12px; text-decoration: none; }
+.cpr-back-link:hover { color: var(--cpr-brand); }
+.cpr-main { max-width: 1060px; margin: auto; padding: 56px 28px 32px; }
+.cpr-rule-hero {
+  padding: 38px;
+  border: 1px solid var(--cpr-line);
+  border-radius: 18px;
+  background: #f3f8f7;
+}
+.cpr-eyebrow {
+  margin: 0 0 12px;
+  color: var(--cpr-brand);
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.16em;
+}
+.cpr-rule-hero h1 {
+  margin: 0 0 14px;
+  font-size: 36px;
+  line-height: 1.25;
+  letter-spacing: -0.04em;
+}
+.cpr-rule-hero > p:not(.cpr-eyebrow) {
+  max-width: 620px;
+  margin: 0;
+  color: var(--cpr-muted);
+}
+.cpr-demo-badge {
+  display: inline-block;
+  margin-top: 22px;
+  padding: 5px 10px;
+  border: 1px solid var(--cpr-line);
+  border-radius: 999px;
+  color: var(--cpr-muted);
+  font-size: 11px;
+}
+.cpr-rule-nav {
+  display: flex;
+  gap: 8px;
+  margin: 26px 0 38px;
+  overflow-x: auto;
+  padding-bottom: 4px;
+}
+.cpr-rule-nav a {
+  flex: 0 0 auto;
+  padding: 8px 13px;
+  border: 1px solid var(--cpr-line);
+  border-radius: 999px;
+  color: var(--cpr-muted);
+  font-size: 12px;
+  text-decoration: none;
+}
+.cpr-rule-nav a:hover { border-color: var(--cpr-brand); color: var(--cpr-brand); }
+.cpr-rule-section {
+  scroll-margin-top: 24px;
+  margin-bottom: 20px;
+  padding: 32px;
+  border: 1px solid var(--cpr-line);
+  border-radius: 18px;
+}
+.cpr-rule-title { display: flex; align-items: baseline; gap: 12px; margin-bottom: 18px; }
+.cpr-rule-index { color: var(--cpr-brand); font-size: 11px; font-weight: 700; letter-spacing: 0.12em; }
+.cpr-rule-section h2 { margin: 0; font-size: 22px; }
+.cpr-rule-section ul { margin: 10px 0 0; padding-left: 20px; color: var(--cpr-muted); }
+.cpr-rule-section li + li { margin-top: 8px; }
+.cpr-placeholder {
+  margin-top: 20px;
+  padding: 12px 14px;
+  border-radius: 10px;
+  background: #eaf7f4;
+  color: #347158;
+  font-size: 12px;
+}
+.cpr-footer {
+  max-width: 1060px;
+  margin: auto;
+  padding: 20px 28px 36px;
+  display: flex;
+  justify-content: space-between;
+  gap: 16px;
+  color: var(--cpr-muted);
+  font-size: 11px;
+}
+.cpr-footer a { color: var(--cpr-brand); text-decoration: none; }
+
+@media (max-width: 600px) {
+  .cpr-header { height: 62px; }
+  .cpr-header-inner { padding: 0 16px; }
+  .cpr-brand span { display: none; }
+  .cpr-main { padding: 28px 16px 20px; }
+  .cpr-rule-hero { padding: 26px 22px; }
+  .cpr-rule-hero h1 { font-size: 29px; }
+  .cpr-rule-section { padding: 24px 20px; }
+  .cpr-rule-section h2 { font-size: 20px; }
+  .cpr-footer { padding: 16px; flex-direction: column; gap: 6px; }
+}

@@ -46,6 +46,10 @@ import {
 } from '../../../../helpers';
 import { StatusContext } from '../../../../context/Status';
 import { UserContext } from '../../../../context/User';
+import {
+  CODE_PLAN_PATH,
+  hasSubscriptionPlanNav,
+} from '../../../../constants/navigation';
 import { useActualTheme } from '../../../../context/Theme';
 import { useIsMobile } from '../../../../hooks/common/useIsMobile';
 import { useNoticePopup } from '../../../../hooks/common/useNoticePopup';
@@ -762,18 +766,12 @@ const Theme3Home = () => {
                   <Play size={15} fill='currentColor' aria-hidden='true' />
                   {t('阅读文档')}
                 </a>
-                <Link
-                  className='secondary-cta'
-                  to={isLoggedIn ? '/console/topup' : '/login'}
-                  state={
-                    isLoggedIn
-                      ? undefined
-                      : { from: { pathname: '/console/topup' } }
-                  }
-                >
-                  {t('订阅套餐')}
-                  <ArrowRight size={16} aria-hidden='true' />
-                </Link>
+                {hasSubscriptionPlanNav(statusState?.status) ? (
+                  <Link className='secondary-cta' to={CODE_PLAN_PATH}>
+                    {t('订阅套餐')}
+                    <ArrowRight size={16} aria-hidden='true' />
+                  </Link>
+                ) : null}
               </div>
               <ModelEcosystem t={t} />
             </div>

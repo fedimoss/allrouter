@@ -400,6 +400,11 @@ func DoApiRequest(a Adaptor, c *gin.Context, info *common.RelayInfo, requestBody
 		return nil, fmt.Errorf("get request url failed: %w", err)
 	}
 	logger.LogDebug(c, "fullRequestURL: %s", fullRequestURL)
+	// 【临时诊断】读尽请求体用于落盘，并用可重复读取的 reader 重建；排查完成后删除这三行。
+	requestBody, capturedUpstreamBody, err := captureUpstreamRequestBody(requestBody)
+	if err != nil {
+		return nil, fmt.Errorf("capture request body for upstream log failed: %w", err)
+	}
 	req, err := http.NewRequest(c.Request.Method, fullRequestURL, requestBody)
 	if err != nil {
 		return nil, fmt.Errorf("new request failed: %w", err)
@@ -425,10 +430,14 @@ func DoApiRequest(a Adaptor, c *gin.Context, info *common.RelayInfo, requestBody
 	applyHeaderOverrideToRequest(req, headerOverride)
 	// 应用上游 User-Agent 策略，屏蔽 SDK 标识
 	applyUpstreamUserAgentPolicy(req.Header, info)
+	// 【临时诊断】落盘最终发往上游的请求；排查完成后删除这一行。
+	logUpstreamRequest(c, info, req, capturedUpstreamBody)
 	resp, err := doRequest(c, req, info)
 	if err != nil {
 		return nil, fmt.Errorf("do request failed: %w", err)
 	}
+	// 【临时诊断】记录上游响应状态；排查完成后删除这一行。
+	logUpstreamResponse(c, info, resp)
 	return resp, nil
 }
 

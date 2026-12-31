@@ -46,7 +46,11 @@ import ThemeToggle from '../../components/layout/headerbar/ThemeToggle';
 import LanguageSelector from '../../components/layout/headerbar/LanguageSelector';
 import NotificationButton from '../../components/layout/headerbar/NotificationButton';
 import UserArea from '../../components/layout/headerbar/UserArea';
-import { COOPERATION_APPLICATION_PATH } from '../../constants/navigation';
+import {
+  COOPERATION_APPLICATION_PATH,
+  CODE_PLAN_PATH,
+  hasSubscriptionPlanNav,
+} from '../../constants/navigation';
 import MarqueeLogos from '../../components/common/MarqueeLogos';
 import PageTheme1Home from './theme/pageTheme1';
 import PageTheme3Home from './theme/pageTheme3';
@@ -221,10 +225,7 @@ const Home = () => {
   const consoleNavTarget = isLoggedIn ? '/console' : '/login';
   const pricingNavTarget =
     !isLoggedIn && pricingRequireAuth ? '/login' : '/pricing';
-  const subscriptionNavTarget = isLoggedIn ? '/console/topup' : '/login';
-  const subscriptionNavState = isLoggedIn
-    ? undefined
-    : { from: { pathname: '/console/topup' } };
+  const showSubscriptionNav = hasSubscriptionPlanNav(statusState?.status);
   const showAgentPartnerNav = shouldShowProviderAgentPartner(
     statusState?.status,
   );
@@ -505,9 +506,9 @@ const Home = () => {
               </Link>
               <Link to={consoleNavTarget}>{t('控制台')}</Link>
               <Link to={pricingNavTarget}>{t('模型广场')}</Link>
-              <Link to={subscriptionNavTarget} state={subscriptionNavState}>
-                {t('订阅套餐')}
-              </Link>
+              {showSubscriptionNav ? (
+                <Link to={CODE_PLAN_PATH}>{t('订阅套餐')}</Link>
+              ) : null}
               {showAgentPartnerNav ? (
                 <Link to='/agent-partner'>{t('代理加盟')}</Link>
               ) : null}
@@ -597,13 +598,14 @@ const Home = () => {
                   >
                     {t('阅读文档')}
                   </a>
-                  <Link
-                    to={subscriptionNavTarget}
-                    state={subscriptionNavState}
-                    className='landing-v2-btn-secondary landing-v2-btn-lg'
-                  >
-                    {t('订阅套餐')}
-                  </Link>
+                  {showSubscriptionNav ? (
+                    <Link
+                      to={CODE_PLAN_PATH}
+                      className='landing-v2-btn-secondary landing-v2-btn-lg'
+                    >
+                      {t('订阅套餐')}
+                    </Link>
+                  ) : null}
                 </div>
               </div>
 
@@ -708,11 +710,11 @@ const Home = () => {
                   <li>
                     <Link to='/pricing'>{t('定价')}</Link>
                   </li>
-                  <li>
-                    <Link to={subscriptionNavTarget} state={subscriptionNavState}>
-                      {t('订阅套餐')}
-                    </Link>
-                  </li>
+                  {showSubscriptionNav ? (
+                    <li>
+                      <Link to={CODE_PLAN_PATH}>{t('订阅套餐')}</Link>
+                    </li>
+                  ) : null}
                 </ul>
               </div>
 

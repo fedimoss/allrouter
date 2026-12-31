@@ -487,6 +487,8 @@ type SubscriptionPlan struct {
 
 	Enabled   bool `json:"enabled" gorm:"default:true"`
 	SortOrder int  `json:"sort_order" gorm:"type:int;default:0"`
+	// IsPopular 独立控制用户钱包卡片上的"推荐"标识，不影响套餐排序。
+	IsPopular bool `json:"is_popular" gorm:"type:boolean;not null;default:false"`
 
 	// AllowPurchase 控制套餐是否允许用户在前端自助购买。
 	// 1=允许购买（默认），0=禁止购买（仅管理员可手动绑定，如 VIP 专属套餐）。
@@ -948,6 +950,17 @@ func ListVisibleSubscriptionPlans(providerId int) ([]SubscriptionPlan, error) {
 		plans[i].NormalizeQuotaWindows()
 	}
 	return plans, err
+}
+
+// HasEnabledSubscriptionPlan 判断某站点(providerId=0 为主站，>0 为服务商站点)是否存在已启用的套餐。
+// 只做计数查询，供 /api/status 的 subscription_plan_enabled 字段使用：
+// 首页"订阅套餐"入口据此决定跳转到套餐介绍页还是钱包充值页。
+func HasEnabledSubscriptionPlan(providerId int) (bool, error) {
+	var count int64
+	err := DB.Model(&SubscriptionPlan{}).
+		Where("enabled = ? AND provider_id = ?", true, providerId).
+		Count(&count).Error
+	return count > 0, err
 }
 
 // ListProviderSubscriptionPlanModels 列出某服务商可加入套餐模型白名单的候选模型名称。

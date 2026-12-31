@@ -618,6 +618,7 @@ const AddEditSubscriptionModal = ({
     model_group: '',
     model_limits: [],
     sort_order: 0,
+    is_popular: false,
     max_purchase_per_user: 0,
     total_purchase_limit: 0,
     purchase_limit_group: '',
@@ -667,6 +668,7 @@ const AddEditSubscriptionModal = ({
                 .filter(Boolean)
             : [],
       sort_order: Number(p.sort_order || 0),
+      is_popular: p.is_popular === true,
       max_purchase_per_user: Number(p.max_purchase_per_user || 0),
       total_purchase_limit: Number(p.total_purchase_limit || 0),
       purchase_limit_group: p.purchase_limit_group || '',
@@ -896,6 +898,7 @@ const AddEditSubscriptionModal = ({
               ? Number(values.quota_reset_custom_seconds || 0)
               : 0,
           sort_order: Number(values.sort_order || 0),
+          is_popular: values.is_popular === true,
           max_purchase_per_user: Number(values.max_purchase_per_user || 0),
           total_purchase_limit: Number(values.total_purchase_limit || 0),
           purchase_limit_group: String(values.purchase_limit_group || '')
@@ -1291,6 +1294,17 @@ const AddEditSubscriptionModal = ({
                         label={t('排序')}
                         precision={0}
                         style={{ width: '100%' }}
+                      />
+                    </Col>
+
+                    <Col span={12}>
+                      <Form.Switch
+                        field='is_popular'
+                        label={t('显示推荐')}
+                        size='large'
+                        extraText={t(
+                          '在用户钱包的订阅套餐卡片上显示“推荐”标识',
+                        )}
                       />
                     </Col>
 

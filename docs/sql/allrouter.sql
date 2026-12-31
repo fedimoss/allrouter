@@ -2989,6 +2989,7 @@ CREATE TABLE subscription_plans (
     custom_seconds bigint DEFAULT 0 NOT NULL,
     enabled boolean DEFAULT true,
     sort_order bigint DEFAULT 0,
+    is_popular boolean NOT NULL DEFAULT false,
     stripe_price_id character varying(128) DEFAULT ''::character varying,
     creem_product_id character varying(128) DEFAULT ''::character varying,
     max_purchase_per_user bigint DEFAULT 0,
@@ -3017,6 +3018,9 @@ CREATE TABLE subscription_plans (
 
 COMMENT ON COLUMN subscription_plans.provider_id
     IS '订阅套餐归属服务商 ID，0 表示主站套餐，>0 表示服务商私有套餐';
+
+COMMENT ON COLUMN subscription_plans.is_popular
+    IS '是否在用户钱包的订阅套餐卡片上显示推荐标识';
 
 
 CREATE SEQUENCE subscription_plans_id_seq

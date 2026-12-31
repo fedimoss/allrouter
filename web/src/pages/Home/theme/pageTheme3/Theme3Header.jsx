@@ -39,15 +39,21 @@ import { StatusContext } from '../../../../context/Status';
 import { UserContext } from '../../../../context/User';
 import { useActualTheme, useSetTheme } from '../../../../context/Theme';
 import UserArea from '../../../../components/layout/headerbar/UserArea';
-import { COOPERATION_APPLICATION_PATH } from '../../../../constants/navigation';
+import {
+  COOPERATION_APPLICATION_PATH,
+  CODE_PLAN_PATH,
+  hasSubscriptionPlanNav,
+} from '../../../../constants/navigation';
 import brandLogo from '../../../../../public/theme/theme3/allrouter-logo.svg';
 
 import './index.css';
 
-const BrandLockup = ({ logo, name }) => (
+const BrandLockup = ({ logo, name, product }) => (
   <Link className='brand-lockup' to='/' aria-label={`${name} 首页`}>
     <img src={logo} alt='' width='32' height='32' />
     <span>{name}</span>
+    {/* product 仅在特定页面(如 /code-plan)传入,用于在站名右侧标注子产品名 */}
+    {product ? <span className='brand-lockup__product'>{product}</span> : null}
   </Link>
 );
 
@@ -201,6 +207,7 @@ const DesignLangToggle = ({ currentLang, onChange }) => {
 const HeaderView = ({
   logo,
   name,
+  product,
   menuOpen,
   setMenuOpen,
   isLoggedIn,
@@ -235,7 +242,7 @@ const HeaderView = ({
   return (
     <>
       <header className='site-header' lang={currentLang}>
-        <BrandLockup logo={logo} name={name} />
+        <BrandLockup logo={logo} name={name} product={product} />
         <nav className='desktop-nav' aria-label='主导航'>
           {navLinks.map((link) => {
             const isActive = isLinkActive(link);
@@ -371,6 +378,9 @@ const Theme3Header = () => {
   const isSelfUseMode = statusState?.status?.self_use_mode_enabled || false;
   const logo = getLogo() || brandLogo;
   const systemName = getSystemName() || 'AllRouter.AI';
+  // 子产品名只在对应页面显示:当前路径命中 /code-plan 时,在站名右侧标注 "Code Plan"
+  const brandProduct =
+    location.pathname === CODE_PLAN_PATH ? 'Code Plan' : null;
   const docsLink = statusState?.status?.docs_link || '';
   const docsLangPrefix = i18n.language.startsWith('zh') ? 'zh' : 'en';
   const docsHref = docsLink || withBrowserBaseUrl(`/${docsLangPrefix}/docs`);
@@ -402,10 +412,8 @@ const Theme3Header = () => {
   const consoleNavTarget = isLoggedIn ? '/console' : '/login';
   const pricingNavTarget =
     !isLoggedIn && pricingRequireAuth ? '/login' : '/pricing';
-  const subscriptionNavTarget = isLoggedIn ? '/console/topup' : '/login';
-  const subscriptionNavState = isLoggedIn
-    ? undefined
-    : { from: { pathname: '/console/topup' } };
+  // 仅当当前站点配置了已启用的套餐时,才在导航栏显示"订阅套餐"入口(指向 Code Plan 介绍页)
+  const showSubscriptionNav = hasSubscriptionPlanNav(statusState?.status);
   const showAgentPartnerNav = shouldShowProviderAgentPartner(
     statusState?.status,
   );
@@ -415,12 +423,10 @@ const Theme3Header = () => {
       { label: t('首页'), to: '/' },
       { label: t('控制台'), to: consoleNavTarget },
       { label: t('模型广场'), to: pricingNavTarget },
-      {
-        label: t('订阅套餐'),
-        to: subscriptionNavTarget,
-        state: subscriptionNavState,
-      },
     ];
+    if (showSubscriptionNav) {
+      links.push({ label: t('订阅套餐'), to: CODE_PLAN_PATH });
+    }
     if (showAgentPartnerNav) {
       links.push({ label: t('代理加盟'), to: '/agent-partner' });
     }
@@ -435,8 +441,7 @@ const Theme3Header = () => {
     docsHref,
     headerNavModules,
     pricingNavTarget,
-    subscriptionNavState,
-    subscriptionNavTarget,
+    showSubscriptionNav,
     showAgentPartnerNav,
     t,
   ]);
@@ -487,6 +492,7 @@ const Theme3Header = () => {
       <HeaderView
         logo={logo}
         name={systemName}
+        product={brandProduct}
         menuOpen={menuOpen}
         setMenuOpen={setMenuOpen}
         isLoggedIn={isLoggedIn}

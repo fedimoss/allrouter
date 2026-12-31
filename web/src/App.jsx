@@ -85,6 +85,8 @@ import ProviderUsersPage from './pages/Provider/Users';
 import ProviderWithdrawPage from './pages/Provider/Withdraw';
 import ProviderSettingPage from './pages/Provider/Setting';
 import LandingPage from './pages/LandingPage';
+import CodePlan from './pages/CodePlan';
+import CodePlanRules from './pages/CodePlan/RulesPage';
 import WechatScan from './pages/WechatScan';
 import WechatLoginConfirm from './pages/WechatLoginConfirm';
 // 服务商私有订阅管理页（复用主站订阅组件，注入服务商接口）。
@@ -671,6 +673,22 @@ function App() {
           element={
             <Suspense fallback={<Loading></Loading>} key={location.pathname}>
               <About />
+            </Suspense>
+          }
+        />
+        <Route
+          path='/code-plan/rules'
+          element={
+            <Suspense fallback={<Loading></Loading>} key={location.pathname}>
+              <CodePlanRules />
+            </Suspense>
+          }
+        />
+        <Route
+          path='/code-plan'
+          element={
+            <Suspense fallback={<Loading></Loading>} key={location.pathname}>
+              <CodePlan />
             </Suspense>
           }
         />
