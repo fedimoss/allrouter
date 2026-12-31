@@ -134,7 +134,7 @@ For commercial licensing, please contact support@quantumnous.com
   margin: auto;
   padding: 20px 28px 36px;
   display: flex;
-  justify-content: space-between;
+  justify-content: flex-end;
   gap: 16px;
   color: var(--cpr-muted);
   font-size: 11px;

@@ -36,57 +36,56 @@ import './index.css';
 
 const PRODUCT_NAME = 'Code Plan';
 
-const DOCS_GUIDE_URL =
-  'https://allrouter.ai/docs/zh/doc/Common_AI_Programming_Tools_Configuration_Guide';
+const DOCS_GUIDE_PATH =
+  '/zh/doc/Common_AI_Programming_Tools_Configuration_Guide';
 
 // 首页工具矩阵：每个条目链接到文档站对应的配置手册。
 const TOOL_ITEMS = [
   {
     name: 'Claude Code',
     icon: '/code-plan-assets/tools/claude-code.png',
-    guide: `${DOCS_GUIDE_URL}#3ClaudeCode配置`,
+    guide: `${DOCS_GUIDE_PATH}#3ClaudeCode配置`,
   },
   {
     name: 'Codex',
     icon: '/code-plan-assets/tools/codex.png',
-    guide: `${DOCS_GUIDE_URL}#4CodexCLI配置`,
+    guide: `${DOCS_GUIDE_PATH}#4CodexCLI配置`,
   },
   {
     name: 'WorkBuddy',
     icon: '/code-plan-assets/tools/workbuddy.png',
-    guide: 'https://allrouter.ai/docs/zh/doc/WorkBuddy_Configuration_Guide',
+    guide: '/zh/doc/WorkBuddy_Configuration_Guide',
   },
   {
     name: 'Trae Work',
     icon: '/code-plan-assets/tools/traework.png',
-    guide: 'https://allrouter.ai/docs/zh/doc/Trae-Work-Configuration-Guide',
+    guide: '/zh/doc/Trae-Work-Configuration-Guide',
   },
   {
     name: 'ZCode',
     icon: '/code-plan-assets/tools/zcode.png',
     darkIcon: true,
-    guide: 'https://allrouter.ai/docs/zh/doc/ZCode-Configuratione-Guide',
+    guide: '/zh/doc/ZCode-Configuratione-Guide',
   },
   {
     name: 'DeepSeek Harness',
     icon: '/code-plan-assets/tools/deepseek-harness.svg',
-    guide:
-      'https://allrouter.ai/docs/zh/doc/DeepSeek-Harness-Configuratione-Guide',
+    guide: '/zh/doc/DeepSeek-Harness-Configuratione-Guide',
   },
   {
     name: 'Cursor',
     icon: '/code-plan-assets/tools/cursor.png',
-    guide: DOCS_GUIDE_URL,
+    guide: DOCS_GUIDE_PATH,
   },
   {
     name: 'Qoder',
     icon: '/code-plan-assets/tools/qoder.svg',
-    guide: DOCS_GUIDE_URL,
+    guide: DOCS_GUIDE_PATH,
   },
   {
     name: '千问办公',
     icon: '/code-plan-assets/tools/qwen-office.svg',
-    guide: DOCS_GUIDE_URL,
+    guide: DOCS_GUIDE_PATH,
   },
 ];
 
@@ -273,6 +272,12 @@ export default function CodePlan() {
   const docsLink = statusState?.status?.docs_link;
   const docsLangPrefix = i18n.language.startsWith('zh') ? 'zh' : 'en';
   const docsHref = docsLink || withBrowserBaseUrl(`/${docsLangPrefix}/docs`);
+  const toolDocsBaseUrl = new URL(
+    docsLink || withBrowserBaseUrl('/docs'),
+    window.location.origin,
+  )
+    .toString()
+    .replace(/\/+$/, '');
 
   const logo = getLogo() || statusState?.status?.logo || '/logo.png';
 
@@ -483,7 +488,7 @@ export default function CodePlan() {
                         <a
                           key={tool.name}
                           className='cp-tool-item'
-                          href={tool.guide}
+                          href={`${toolDocsBaseUrl}${tool.guide}`}
                           target='_blank'
                           rel='noopener noreferrer'
                           aria-label={t('查看 {{name}} 配置手册', {
@@ -833,7 +838,7 @@ export default function CodePlan() {
               {t('查看完整规则页')}
             </a>
             <p className='cp-modal-note'>
-              {t('当前为演示规则，正式说明以官方发布为准。')}
+              {t('正式说明以官方解释为准')}
             </p>
           </div>
         </div>

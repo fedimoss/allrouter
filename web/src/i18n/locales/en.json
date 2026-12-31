@@ -6165,7 +6165,6 @@
     "对比三档方案": "Compare the three plans",
     "已选择 {{name}}，前往钱包页完成购买": "{{name}} selected. Go to Wallet to complete your purchase",
     "常见工具包括 WorkBuddy、Zcode、Trae、DeepSeek Harness、ChatGPT、Claude Code，以及其他兼容对应 API 协议的工具。具体配置方式请参考各工具的接入说明。": "Supported tools include WorkBuddy, Zcode, Trae, DeepSeek Harness, ChatGPT, Claude Code, and other tools compatible with the relevant API protocol. See each tool’s setup guide for configuration details.",
-    "当前为演示规则，正式说明以官方发布为准。": "These are draft rules. The officially published terms prevail.",
     "当前额度使用完后，你可以再次购买同档月卡或充值，也可以升级至额度更高的月卡套餐。具体可购买的套餐以订阅页面显示为准。": "When your quota runs out, you can buy the same tier again, top up, or upgrade to a higher tier. Available options are shown on the subscription page.",
     "成本控制方法": "Cost control",
     "折合官方价": "Equivalent to",
@@ -6190,7 +6189,6 @@
     "用量与额度": "Usage and quota",
     "登录控制台后，进入「钱包」，选择「订阅套餐」，在「我的订阅」中查看当前月卡。": "In the console, open Wallet, select Subscription Plans, then find your current plan under My Subscriptions.",
     "第 {{index}} 张": "Slide {{index}}",
-    "规则内容待最终确认": "Rules are subject to final confirmation",
     "规则章节": "Rule sections",
     "规则细则": "Rules",
     "规则说明": "Rule details",
@@ -6220,6 +6218,7 @@
     "额度用尽后可再次购买同档或其他档位": "Buy the same tier or another tier when your quota runs out",
     "高频开发与 Agent": "High-frequency development and agents",
     "显示推荐": "Show recommended badge",
-    "在用户钱包的订阅套餐卡片上显示“推荐”标识": "Show the “Recommended” badge on this plan in the user’s wallet."
+    "在用户钱包的订阅套餐卡片上显示“推荐”标识": "Show the “Recommended” badge on this plan in the user’s wallet.",
+    "正式说明以官方解释为准": "Official explanations prevail."
   }
 }

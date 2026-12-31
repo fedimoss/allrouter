@@ -1056,9 +1056,14 @@ For commercial licensing, please contact support@quantumnous.com
   font-weight: 600;
 }
 
-.cp-modal-link {
+.cp-root .cp-modal-link {
   display: inline-block;
   margin-top: 22px;
+  color: #9ca3af;
+}
+
+.cp-root .cp-modal-link:hover {
+  color: #000;
 }
 
 .cp-modal-note {

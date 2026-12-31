@@ -35,9 +35,6 @@
 
 /* ===== 细节优化 v2：字号下限12px且均为偶数 / 算力卡片放大 / 导航16px / 移动端适配 / 能力条交互 ===== */
 .t3-app .brand-lockup{font-size:18px}
-/* 站名右侧的子产品名(仅在 /code-plan 页面由 Theme3Header 注入),与站名之间用细分隔线隔开 */
-.t3-app .brand-lockup__product{margin-left:3px;padding-left:11px;border-left:1px solid #ffffff33;font-size:13px;font-weight:500;letter-spacing:-.01em}
-.t3-app--light .brand-lockup__product{border-left-color:#0e191533}
 .t3-app .hero-eyebrow{font-size:12px}
 .t3-app .hero h1{font-size:44px}
 .t3-app .model-ecosystem__label{font-size:12px}

@@ -6606,7 +6606,6 @@
     "对比三档方案": "So sánh ba lựa chọn",
     "已选择 {{name}}，前往钱包页完成购买": "{{name}} đã được chọn, hãy truy cập trang ví để hoàn tất giao dịch mua",
     "常见工具包括 WorkBuddy、Zcode、Trae、DeepSeek Harness、ChatGPT、Claude Code，以及其他兼容对应 API 协议的工具。具体配置方式请参考各工具的接入说明。": "Các công cụ phổ biến bao gồm WorkBuddy, Zcode, Trae, DeepSeek Harness, ChatGPT, Claude Code và các công cụ khác tương thích với các giao thức API tương ứng. Để biết các phương pháp cấu hình cụ thể, vui lòng tham khảo hướng dẫn truy cập của từng công cụ.",
-    "当前为演示规则，正式说明以官方发布为准。": "Các quy tắc hiện hành là quy tắc trình diễn và các hướng dẫn chính thức sẽ phải được phát hành chính thức.",
     "当前额度使用完后，你可以再次购买同档月卡或充值，也可以升级至额度更高的月卡套餐。具体可购买的套餐以订阅页面显示为准。": "Sau khi sử dụng hết hạn mức hiện tại, bạn có thể mua hoặc nạp lại thẻ tháng đó hoặc có thể nâng cấp lên gói thẻ tháng có hạn mức cao hơn. Các gói cụ thể có sẵn để mua tùy thuộc vào trang đăng ký.",
     "成本控制方法": "phương pháp kiểm soát chi phí",
     "折合官方价": "Tương đương",
@@ -6631,7 +6630,6 @@
     "用量与额度": "Cách sử dụng và hạn ngạch",
     "登录控制台后，进入「钱包」，选择「订阅套餐」，在「我的订阅」中查看当前月卡。": "Sau khi đăng nhập vào bảng điều khiển, nhập \"Ví\", chọn \"Gói đăng ký\" và xem thẻ hàng tháng hiện tại trong \"Đăng ký của tôi\".",
     "第 {{index}} 张": "Trang {{index}}",
-    "规则内容待最终确认": "Nội dung của các quy tắc phải được xác nhận cuối cùng",
     "规则章节": "phần quy tắc",
     "规则细则": "Các quy tắc và quy định",
     "规则说明": "Mô tả quy tắc",
@@ -6661,6 +6659,7 @@
     "额度用尽后可再次购买同档或其他档位": "Sau khi hết hạn ngạch, bạn có thể mua lại loại tương tự hoặc loại khác.",
     "高频开发与 Agent": "Đại lý và phát triển tần số cao",
     "显示推荐": "Hiển thị nhãn Đề xuất",
-    "在用户钱包的订阅套餐卡片上显示“推荐”标识": "Hiển thị nhãn “Đề xuất” trên thẻ gói này trong ví của người dùng."
+    "在用户钱包的订阅套餐卡片上显示“推荐”标识": "Hiển thị nhãn “Đề xuất” trên thẻ gói này trong ví của người dùng.",
+    "正式说明以官方解释为准": "Giải thích chính thức từ nhà phát hành được ưu tiên áp dụng."
   }
 }

@@ -67,7 +67,7 @@ export default function CodePlanRules() {
           <h1>{t('订阅与使用规则')}</h1>
           <p>{t('集中说明套餐购买与叠加、用量额度与 Key 使用范围。')}</p>
           <span className='cpr-demo-badge'>
-            {t('演示规则 · 待最终确认')}
+            {t('规则说明')}
           </span>
         </section>
 
@@ -100,7 +100,6 @@ export default function CodePlanRules() {
       </main>
 
       <footer className='cpr-footer'>
-        <span>{t('规则内容待最终确认')}</span>
         <Link to={`${CODE_PLAN_PATH}#plans`}>{t('返回三档月卡 →')}</Link>
       </footer>
     </div>

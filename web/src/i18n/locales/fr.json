@@ -6125,7 +6125,6 @@
     "对比三档方案": "Comparez trois options",
     "已选择 {{name}}，前往钱包页完成购买": "{{name}} a été sélectionné, accédez à la page du portefeuille pour finaliser l'achat",
     "常见工具包括 WorkBuddy、Zcode、Trae、DeepSeek Harness、ChatGPT、Claude Code，以及其他兼容对应 API 协议的工具。具体配置方式请参考各工具的接入说明。": "Les outils courants incluent WorkBuddy, Zcode, Trae, DeepSeek Harness, ChatGPT, Claude Code et d'autres outils compatibles avec les protocoles API correspondants. Pour les méthodes de configuration spécifiques, veuillez vous référer aux instructions d'accès de chaque outil.",
-    "当前为演示规则，正式说明以官方发布为准。": "Les règles actuelles sont des règles de démonstration, et les instructions officielles seront soumises à la publication officielle.",
     "当前额度使用完后，你可以再次购买同档月卡或充值，也可以升级至额度更高的月卡套餐。具体可购买的套餐以订阅页面显示为准。": "Une fois la limite actuelle épuisée, vous pouvez acheter ou recharger à nouveau la même carte mensuelle, ou vous pouvez passer à un forfait de carte mensuel avec une limite plus élevée. Les forfaits spécifiques disponibles à l'achat sont soumis à la page d'abonnement.",
     "成本控制方法": "méthodes de contrôle des coûts",
     "折合官方价": "Équivalent à",
@@ -6150,7 +6149,6 @@
     "用量与额度": "Utilisation et quota",
     "登录控制台后，进入「钱包」，选择「订阅套餐」，在「我的订阅」中查看当前月卡。": "Après vous être connecté à la console, entrez « Portefeuille », sélectionnez « Forfait d'abonnement » et consultez la carte mensuelle actuelle dans « Mes abonnements ».",
     "第 {{index}} 张": "Diapositive {{index}}",
-    "规则内容待最终确认": "Le contenu du règlement est soumis à confirmation définitive",
     "规则章节": "section des règles",
     "规则细则": "Règles et règlements",
     "规则说明": "Description de la règle",
@@ -6180,6 +6178,7 @@
     "额度用尽后可再次购买同档或其他档位": "Une fois le quota épuisé, vous pouvez acheter à nouveau la même qualité ou d’autres qualités.",
     "高频开发与 Agent": "Développement et agent haute fréquence",
     "显示推荐": "Afficher le badge Recommandé",
-    "在用户钱包的订阅套餐卡片上显示“推荐”标识": "Afficher le badge « Recommandé » sur cette formule dans le portefeuille de l’utilisateur."
+    "在用户钱包的订阅套餐卡片上显示“推荐”标识": "Afficher le badge « Recommandé » sur cette formule dans le portefeuille de l’utilisateur.",
+    "正式说明以官方解释为准": "Les explications officielles prévalent."
   }
 }

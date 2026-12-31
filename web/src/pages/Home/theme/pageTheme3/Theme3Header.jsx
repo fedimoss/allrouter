@@ -48,12 +48,10 @@ import brandLogo from '../../../../../public/theme/theme3/allrouter-logo.svg';
 
 import './index.css';
 
-const BrandLockup = ({ logo, name, product }) => (
+const BrandLockup = ({ logo, name }) => (
   <Link className='brand-lockup' to='/' aria-label={`${name} 首页`}>
     <img src={logo} alt='' width='32' height='32' />
     <span>{name}</span>
-    {/* product 仅在特定页面(如 /code-plan)传入,用于在站名右侧标注子产品名 */}
-    {product ? <span className='brand-lockup__product'>{product}</span> : null}
   </Link>
 );
 
@@ -207,7 +205,6 @@ const DesignLangToggle = ({ currentLang, onChange }) => {
 const HeaderView = ({
   logo,
   name,
-  product,
   menuOpen,
   setMenuOpen,
   isLoggedIn,
@@ -242,7 +239,7 @@ const HeaderView = ({
   return (
     <>
       <header className='site-header' lang={currentLang}>
-        <BrandLockup logo={logo} name={name} product={product} />
+        <BrandLockup logo={logo} name={name} />
         <nav className='desktop-nav' aria-label='主导航'>
           {navLinks.map((link) => {
             const isActive = isLinkActive(link);
@@ -378,9 +375,6 @@ const Theme3Header = () => {
   const isSelfUseMode = statusState?.status?.self_use_mode_enabled || false;
   const logo = getLogo() || brandLogo;
   const systemName = getSystemName() || 'AllRouter.AI';
-  // 子产品名只在对应页面显示:当前路径命中 /code-plan 时,在站名右侧标注 "Code Plan"
-  const brandProduct =
-    location.pathname === CODE_PLAN_PATH ? 'Code Plan' : null;
   const docsLink = statusState?.status?.docs_link || '';
   const docsLangPrefix = i18n.language.startsWith('zh') ? 'zh' : 'en';
   const docsHref = docsLink || withBrowserBaseUrl(`/${docsLangPrefix}/docs`);
@@ -492,7 +486,6 @@ const Theme3Header = () => {
       <HeaderView
         logo={logo}
         name={systemName}
-        product={brandProduct}
         menuOpen={menuOpen}
         setMenuOpen={setMenuOpen}
         isLoggedIn={isLoggedIn}

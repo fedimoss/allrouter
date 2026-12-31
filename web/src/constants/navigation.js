@@ -32,10 +32,10 @@ export const CODE_PLAN_HOSTNAME = 'tokeasy.ai';
 // 测试阶段暂不限制域名；上线时同时取消下面两处注释即可恢复双条件。
 export function hasSubscriptionPlanNav(
   status,
-  hostname = window.location.hostname,
+  // hostname = window.location.hostname,
 ) {
   return (
-    hostname === CODE_PLAN_HOSTNAME &&
+    // hostname === CODE_PLAN_HOSTNAME &&
     Boolean(status?.subscription_plan_enabled)
   );
 }
